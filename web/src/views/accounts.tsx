@@ -3,9 +3,8 @@ import { api } from "../api";
 import type { Account, AccountEdit, AccountNew, Group, UnitsEdit } from "../contract";
 import { decimal, eur, shortDate, signedCents, units } from "../format";
 import { Form, Revealed, Sheet, useOnce, type Ctx } from "../ui";
-import { AccountFacts, GROUP, GROUPS } from "./Wealth";
+import { AccountFacts, GROUP, MONEY } from "./Wealth";
 
-const MONEY: Group[] = ["daily", "savings", "emergency"];
 const text = (f: FormData, name: string) => String(f.get(name) ?? "").trim();
 const readUnits = (value: string) => {
   const u = units(value);
@@ -20,25 +19,25 @@ function Quote({ value }: { value?: string }) {
   );
 }
 
-export function NewAccount({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
-  const [group, setGroup] = useState<Group>("daily");
-  const invest = group === "investment";
+export function NewAccount({ ctx, invest, onClose }: { ctx: Ctx; invest: boolean; onClose: () => void }) {
+  const what = invest ? "inversión" : "cuenta";
   return (
-    <Sheet title="Añadir cuenta" onClose={onClose}>
-      <Form ctx={ctx} submit="Añadir cuenta" onSubmit={async f => {
+    <Sheet title={`Añadir ${what}`} onClose={onClose}>
+      <Form ctx={ctx} submit={`Añadir ${what}`} onSubmit={async f => {
         const name = text(f, "name");
-        if (!name) throw new Error("Pon un nombre a la cuenta");
+        if (!name) throw new Error("Pon un nombre");
         const cents = signedCents(text(f, "cents"));
         if (cents === null || (invest && cents < 0)) throw new Error(invest ? "Escribe cuánto vale ahora, por ejemplo 1.200,00" : "Escribe el saldo, por ejemplo 1.200,00");
         const quote = invest ? text(f, "quote").toUpperCase() : "";
         if (invest && !quote) throw new Error("Escribe el ISIN o el símbolo");
+        const group = invest ? "investment" : (text(f, "group") as Group);
         const body: AccountNew = { name, group, cents, quote: invest ? quote : null, units: invest && text(f, "units") ? readUnits(text(f, "units")) : null };
         await api("POST", "/accounts", body);
         onClose();
-        ctx.changed({ text: "Cuenta añadida" });
+        ctx.changed({ text: `Añadida: ${name}` });
       }}>
         <label>Nombre<input name="name" maxLength={60} autoComplete="off" /></label>
-        <label>Para qué es<select value={group} onChange={e => setGroup(e.target.value as Group)}>{GROUPS.map(g => <option key={g} value={g}>{GROUP[g]}</option>)}</select></label>
+        {!invest && <label>Para qué es<select name="group">{MONEY.map(g => <option key={g} value={g}>{GROUP[g]}</option>)}</select></label>}
         <label>{invest ? "Cuánto vale ahora, en euros" : "Saldo de ahora, en euros"}<input name="cents" inputMode={invest ? "decimal" : "text"} autoComplete="off" placeholder="0,00" className="huge" />
           {!invest && <span className="meta">En descubierto, con un menos delante.</span>}</label>
         {invest && <>
@@ -106,7 +105,7 @@ export function AccountSheet({ ctx, a, onClose }: { ctx: Ctx; a: Account; onClos
             {m?.can_undo && <button className="btn" aria-disabled={busy} onClick={() => tap(() => api("DELETE", path + "/reading"), () => done({ text: "Último saldo deshecho" }))}>Deshacer último saldo</button>}
             <button className="btn danger" aria-disabled={busy} onClick={() => tap(() => api("POST", path + "/close"), () => done({ text: `Cerrada: ${a.name}`, undo: () => api("POST", path + "/reopen") }))}>Cerrar cuenta</button>
           </div>
-          <p className="meta">Cerrar la saca del total desde hoy. Su historial se queda.</p>
+          <p className="meta">Al cerrarla deja de sumar desde hoy. Su historial se queda.</p>
         </>}
       </>}
       {mode === "balance" && <Form ctx={ctx} submit="Guardar saldo" extra={back} onSubmit={async f => {

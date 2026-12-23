@@ -1,4 +1,6 @@
-# Contract v3
+# Contract v4
+
+v4 (2026-12-23): spending first. `Month` gains `previous_cents`, new `GET /api/year/{YYYY}`, and the web has new sections (see "Web sections"). Nothing stored changes.
 
 v3 (2026-12-23): accounts, investments and net worth (see "Net worth"), and four sections in the web.
 
@@ -9,6 +11,8 @@ Types live in `web/src/contract.ts`. Money is always whole cents (integers, posi
 UI text and API error messages are Spanish; code, comments and docs are English.
 The product name appears only in `Cargo.toml`, `web/src/brand.ts`, `web/index.html` / manifest and the README title. Environment variables use the neutral prefix `APP_`.
 Tests, demo data and docs use made-up card endings only: 1111, 2222 (debit), 3333 (credit); 9999 is an untracked card.
+
+Figures come from the server. The web only adds or subtracts whole cents it already shows (this month against `previous_cents`, a total per half of the net worth, the market result of the investments); it never decides what counts and never averages.
 
 ## Facts, not verdicts
 
@@ -74,6 +78,7 @@ Dot and FINO may read the same mailbox, so the key belongs to the message, never
 |---|---|
 | `POST /api/session`, `DELETE /api/session` | as in Subs |
 | `GET /api/month/{YYYY-MM}` | → `Month` |
+| `GET /api/year/{YYYY}` | → `Year`; 400 before 2000, in the future or not a year |
 | `GET /api/history?months=12` | → `HistoryMonth[]`, oldest first, up to the current month |
 | `GET /api/payments?q=&month=&category=&before=` | → `{items: Payment[], next: string \| null}`, newest first, 50 per page |
 | `POST /api/payments` | `PaymentEdit` → 201 `{id}` |
@@ -86,6 +91,9 @@ Dot and FINO may read the same mailbox, so the key belongs to the message, never
 | `GET /api/settings` | → `Settings` |
 | `PUT /api/settings/cards` | `Card[]` → 204 |
 | `PUT /api/rules`, `DELETE /api/rules/{id}` | `{merchant, category}` → 204 |
+
+`Month.previous_cents` is what the month before had spent by the same day while the month is under way, and all of it afterwards; null when nothing counted then.
+`Year` adds up what counts, by month, category and merchant (exact name; empty when it could not be read). Months run up to the current one. Averages use whole months only, from the first with payments; null without any.
 
 Errors: `{"error": "texto"}`; 400 bad data, 401 sign in, 403 expired Access, 404, 409, 429.
 
@@ -188,6 +196,13 @@ Dot neither sees these two tools in `tools/list` nor can call them.
 
 ## Web sections
 
-Four sections plus the add button: `Inicio` (left this month, net worth total, things to review, latest payments), `Gastos` (month, pockets and history), `Patrimonio`, `Revisar` (unchanged). Settings stay behind the gear.
-Old addresses keep working: `#/mes`, `#/bolsillos`, `#/bolsillos/{id}`, `#/historial`.
+Spending comes first; accounts and investments are apart and never show on opening.
+
+- `Mes` (opens first): spent so far, against the month before; things to review; where it goes; latest payments. What is left appears only with a salary, which is optional. `Bolsillos` and `Pagos` are two more ways to look at it.
+- `Año`: spent in the year, by month, category and shop. A category opens the same page for itself.
+- `Inversiones`: value, market result, evolution and each holding.
+- `Ahorro`: money accounts, emergency fund and evolution. The total of everything is behind "Ver todo junto".
+- `Revisar` and settings: buttons at the top on phones, in the side rail on wide screens.
+
+Addresses: `#/mes`, `#/bolsillos`, `#/bolsillos/{id}`, `#/historial`, `#/historial/{search}`, `#/ano`, `#/ano/{id}`, `#/inversiones`, `#/ahorro`, `#/revisar`, `#/ajustes`. Old ones keep working: `#/inicio` and `#/gastos` open the month, `#/patrimonio` opens savings.
 A button hides every amount; the choice stays on that device.

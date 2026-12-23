@@ -66,7 +66,7 @@ with sync_playwright() as p:
     def shots():
         for width, theme in ((390, "light"), (390, "dark"), (1440, "light"), (1440, "dark")):
             ctx, page = new(width, theme)
-            for view in ("inicio", "patrimonio", "mes", "bolsillos", "bolsillos/ocio", "historial", "revisar", "ajustes"):
+            for view in ("mes", "bolsillos", "bolsillos/ocio", "historial", "ano", "ano/comida", "inversiones", "ahorro", "revisar", "ajustes"):
                 go(page, view)
                 wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
                 check(f"{width} {theme} {view} fits", wide <= 0, wide)
@@ -77,14 +77,14 @@ with sync_playwright() as p:
         ctx, page = new(record_video_dir=str(out / "video"), record_video_size={"width": 390, "height": 844})
         page.goto(base + "/#/mes")
         page.wait_for_timeout(2600)
-        page.locator(".tab-gastos").click()
-        page.wait_for_timeout(900)
         page.get_by_role("link", name="Bolsillos").click()
         page.wait_for_timeout(1800)
         page.locator(".pocket.c-comida").click()
         page.wait_for_timeout(2000)
-        page.get_by_role("link", name="Historial").click()
-        page.wait_for_timeout(1800)
+        page.locator(".tab-ano").click()
+        page.wait_for_timeout(2200)
+        page.locator("a.share.c-comida").click()
+        page.wait_for_timeout(2000)
         page.mouse.wheel(0, 500)
         page.wait_for_timeout(1500)
         ctx.close()
@@ -93,7 +93,13 @@ with sync_playwright() as p:
         ctx, page = new()
         m = get(f"/month/{NOW}")
         go(page, "mes")
-        check("main figure is what the server says", euros(m["left_cents"]) in page.locator(".hero").inner_text().replace("\xa0", " "), page.locator(".hero").inner_text())
+        check("main figure is what the server says", euros(m["spent_cents"]) in page.locator(".hero").inner_text().replace("\xa0", " "), page.locator(".hero").inner_text())
+        check("what is left comes second", f"Te quedan {euros(m['left_cents'])}" in page.locator(".hero").inner_text().replace("\xa0", " ") or m["left_cents"] < 0)
+        y = get("/year/2026")
+        for view, whole in (("ano", y), ("ano/comida", next(c for c in y["categories"] if c["category"] == "comida"))):
+            go(page, view)
+            text = page.locator("main").inner_text().replace("\xa0", " ")
+            check(f"{view} total and shops", all(euros(x) in text for x in [whole["spent_cents"], *(s["spent_cents"] for s in whole["merchants"][:8])]), text[:300])
         go(page, "bolsillos")
         text = page.locator(".pockets").inner_text().replace("\xa0", " ")
         for pocket in m["pockets"]:
@@ -195,14 +201,16 @@ with sync_playwright() as p:
         button = lambda name: page.get_by_role("button", name=name, exact=True)
 
         def add(name, group, value, quote=None, held=""):
-            button("Añadir cuenta" if page.get_by_role("button", name="Añadir cuenta", exact=True).count() else "Añadir la primera").click()
+            what = "Añadir inversión" if quote else "Añadir cuenta"
+            button(what).click()
             sheet.get_by_label("Nombre").fill(name)
-            sheet.get_by_label("Para qué es").select_option(group)
+            if not quote:
+                sheet.get_by_label("Para qué es").select_option(group)
             sheet.locator("input[name=cents]").fill(value)
             if quote:
                 sheet.locator("input[name=quote]").fill(quote)
                 sheet.locator("input[name=units]").fill(held)
-            sheet.get_by_role("button", name="Añadir cuenta").click()
+            sheet.get_by_role("button", name=what).click()
             settle(page)
 
         def open_account(name):
@@ -211,13 +219,15 @@ with sync_playwright() as p:
         def account(name):
             return next(a for a in worth()["accounts"] if a["name"] == name)
 
-        go(page, "patrimonio")
+        go(page, "ahorro")
         check("no accounts says so", "Aún no hay cuentas" in main(), main()[:200])
         add("Banco de prueba", "daily", "1.000,00")
         check("one account and its total", worth()["total_cents"] == 100000 and "1.000,00" in main(), main()[:300])
         check("no emergency account is said, never zero months", "Aún no hay fondo de emergencia apuntado" in main() and "Cubre 0" not in main())
         check("one day of history is explained", worth()["history"] and len(worth()["history"]) == 1)
 
+        go(page, "inversiones")
+        check("no investments says so", "Aún no hay inversiones" in main())
         add("Fondo de prueba", "investment", "500,00", quote="IE00B4L5Y983", held="4")
         v = account("Fondo de prueba")["investment"]
         check("before the first price, no units and no price", v["units"] is None and v["price"] is None, v)
@@ -231,6 +241,11 @@ with sync_playwright() as p:
         settle(page)
         check("a correction before the first price keeps the value", account("Fondo de prueba")["value_cents"] == 50000 and not sheet.count())
 
+        check("investments keep money accounts out", "Banco de prueba" not in main())
+        go(page, "ahorro")
+        check("savings keep investments out", "Fondo de prueba" not in main() and "1.000,00" in page.locator(".hero").inner_text(), main()[:300])
+        page.get_by_text("Ver todo junto").click()
+        check("everything together adds both", euros(worth()["total_cents"]) in main())
         open_account("Banco de prueba")
         button("Poner saldo real").click()
         sheet.locator("input[name=cents]").fill("-25,50")
@@ -270,22 +285,22 @@ with sync_playwright() as p:
         card = next(c for c in get("/settings")["cards"] if c["last4"] == "1111")
         check("the card is tied to its account", card["account_id"] == account("Banco renombrado")["id"] and "Sale de Banco renombrado" in main(), card)
 
-        go(page, "patrimonio")
+        go(page, "ahorro")
         button("Ocultar cifras").click()
         figure = re.compile(r"\d[\d.]*,\d\d")
-        for view in ("inicio", "patrimonio", "ajustes"):
+        for view in ("mes", "ano", "inversiones", "ahorro", "ajustes"):
             go(page, view)
             spoken = page.evaluate("() => document.body.innerText + ' ' + [...document.querySelectorAll('[aria-label],[aria-valuetext]')].map(e => (e.getAttribute('aria-label') || '') + (e.getAttribute('aria-valuetext') || '')).join(' ') + ' ' + [...document.querySelectorAll('.sr')].map(e => e.textContent).join(' ')")
             check(f"hidden on {view}, after a reload", not figure.search(spoken), figure.findall(spoken))
         button("Ocultar cifras").click()
-        go(page, "patrimonio")
+        go(page, "ahorro")
         check("figures come back", figure.search(main()))
 
-        for old_address, title in (("mes", "Tu mes"), ("bolsillos", "Bolsillos"), ("historial", "Historial"), ("gastos", "Tu mes")):
+        for old_address, title in (("mes", "Tu mes"), ("bolsillos", "Bolsillos"), ("historial", "Pagos"), ("gastos", "Tu mes"), ("inicio", "Tu mes"), ("patrimonio", "Ahorro")):
             go(page, old_address)
             check(f"address #/{old_address} works", page.locator("h1").inner_text() == title, page.locator("h1").inner_text())
 
-        go(page, "patrimonio")
+        go(page, "ahorro")
         page.route("**/api/accounts/**", lambda r: r.fulfill(status=500, content_type="application/json", body='{"error":"No se ha podido guardar."}'))
         expected = len(problems)
         open_account("Banco renombrado")

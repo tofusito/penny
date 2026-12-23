@@ -41,7 +41,7 @@ function normal() {
     P(10, "08:00", "Gimnasio Ribera", 3900, "salud", { receipts: [{ source: "subs", by: "dot", received_at: day(10, "08:00"), text: "" }] }),
     P(11, "", "Puesto del sábado", 800, "otros", { card_last4: null, receipts: [{ source: "manual", by: "person", received_at: day(11, "12:00"), text: "" }] }),
   ];
-  for (let m = 1; m <= 5; m++) for (const [i, c] of CATS.entries()) if ((i + m) % 7) payments.push(payment({
+  for (let m = 1; m <= 14; m++) for (const [i, c] of CATS.entries()) if ((i + m) % 7) payments.push(payment({
     occurred_at: `${shift(now, -m)}-${String(3 + i * 3).padStart(2, "0")}T12:00:00`, category: c, card_last4: i % 3 ? "1111" : "2222",
     merchant: ["Recibo del piso", "Mercado del Puente", "Tranvía municipal", "Teatro Corral", "Zapatería Lis", "Óptica Sur", "Hostal Mirador", "Kiosco Plaza"][i],
     amount_cents: [9500, 14200, 3100, 2800, 4600, 1900, 7300, 900][i] + m * 137 * (i % 3),

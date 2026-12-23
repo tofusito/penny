@@ -1,4 +1,4 @@
-// Shared contract, v3. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
+// Shared contract, v4. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
 export type Category = "casa" | "comida" | "transporte" | "ocio" | "compras" | "salud" | "viajes" | "otros";
 export type Kind = "purchase" | "refund" | "settlement" | "transfer";
 export type Source = "manual" | "wallet" | "notification" | "email" | "subs" | "other";
@@ -30,7 +30,7 @@ export interface Payment {
   receipts: Receipt[];
 }
 export interface Plan {
-  /** Null until the person sets it: show setup, never a made-up figure. */
+  /** Null until the person sets it: show no figure, never a made-up one. */
   salary_cents: number | null;
   /** Salary split. What is left is the personal allowance. */
   allocations: { name: string; cents: number; kind: "joint" | "savings" | "other" }[];
@@ -45,7 +45,9 @@ export interface Month {
   /** salary − allocations; null without salary. May be negative. */
   allowance_cents: number | null;
   spent_cents: number;
-  /** allowance − spent: the main number. */
+  /** Spent the month before: by the same day while this month is under way, all of it afterwards. Null when nothing counted then. */
+  previous_cents: number | null;
+  /** allowance − spent. */
   left_cents: number | null;
   pockets: { category: Category | null; spent_cents: number; cap_cents: number | null; count: number }[];
   payments: Payment[];
@@ -60,6 +62,21 @@ export interface HistoryMonth {
   allowance_cents: number | null;
   spent_cents: number;
   by_category: Partial<Record<Category | "none", number>>;
+}
+export interface Merchant { merchant: string; spent_cents: number; count: number }
+/** A calendar year up to the current month. Averages use whole months only, from the first one with payments; null without any. */
+export interface Year {
+  year: number;
+  today: string;
+  /** The earliest year with payments. */
+  first_year: number;
+  spent_cents: number;
+  count: number;
+  average_cents: number | null;
+  months: { month: string; spent_cents: number; by_category: Partial<Record<Category | "none", number>> }[];
+  /** Most spent first, as their shops. */
+  categories: { category: Category | null; spent_cents: number; count: number; average_cents: number | null; merchants: Merchant[] }[];
+  merchants: Merchant[];
 }
 export interface PaymentEdit {
   occurred_at: string;

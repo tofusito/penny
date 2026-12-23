@@ -686,7 +686,7 @@ fn emergency_months(c: &Connection, today: NaiveDate, emergency: i64) -> Res<Opt
     if count < 3 || sum <= 0 {
         return Ok(None);
     }
-    let tenths = (i128::from(emergency) * i128::from(count) * 10).div_euclid(sum.into());
+    let tenths = (i128::from(emergency.max(0)) * i128::from(count) * 10).div_euclid(sum.into());
     Ok(Some(tenths as f64 / 10.0))
 }
 

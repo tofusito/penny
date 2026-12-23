@@ -1,11 +1,12 @@
 # Penny
 
-Private personal expenses on your own server. Payments arrive from your iPhone and from your assistants; you see what you spent this month, what is left and what still needs your decision. The interface is in Spanish, totals are in euros and months follow Madrid time.
+Private personal expenses on your own server. Payments arrive from your iPhone and from your assistants; you see what you have spent this month, what goes in a year on each thing and what still needs your decision. The interface is in Spanish, totals are in euros and months follow Madrid time.
 
 - **One payment, many witnesses:** wallet, bank notification and email about the same purchase count once. Anything doubtful waits for you.
 - **What counts:** refunds subtract, shared payments count only your part, and credit card bills and own transfers do not count twice.
 - **Nothing is lost:** a notice that cannot be read is kept for you to complete.
-- **Net worth:** your accounts and investments, what your card payments have taken from each account since you last read its balance, and how it all evolves.
+- **Month and year:** by category and by shop, against the month before. Your salary is optional: add it to see what is left.
+- **Savings and investments, apart:** your accounts and holdings, what your card payments have taken from each account since you last read its balance, and how each evolves.
 
 It never moves money.
 
@@ -40,9 +41,9 @@ Add `_FILE` to a secret's name to read it from a file, such as a Docker secret (
 - iPhone setup: [docs/iphone.md](docs/iphone.md).
 - Assistants: MCP over `http://<your-server>:8080/mcp` with `Authorization: Bearer <key>`. They record payments, read them and suggest categories. FINO can also see the net worth and save a money account's balance. They cannot edit, delete or decide anything.
 
-## Net worth
+## Savings and investments
 
-Add your accounts and investments, and say which account each card is paid from. A balance is what you (or FINO) last read; payments made after that reading with a linked card are subtracted and the balance is marked as estimated. An investment is a number of units and a quote: an ISIN for a fund in euros, or a Yahoo Finance symbol.
+Add your accounts and investments, each in its own section, and say which account each card is paid from. A balance is what you (or FINO) last read; payments made after that reading with a linked card are subtracted and the balance is marked as estimated. An investment is a number of units and a quote: an ISIN for a fund in euros, or a Yahoo Finance symbol.
 
 **Prices and privacy.** When at least one open investment exists, the server asks `markets.ft.com` (funds) and `query1.finance.yahoo.com` (everything else, and the dollar rate) for each quote, at most every 6 hours. The request carries the quote and nothing else: no amounts, units or names. Both are public pages with no guarantee: if one fails or changes, the last price stays and is shown as old. A change of 40 % or more waits for your approval.
 

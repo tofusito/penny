@@ -22,7 +22,8 @@ export function go(hash: string) {
   }));
 }
 
-export function Pockets({ ctx, month, setMonth, open, setOpen }: { ctx: Ctx; month: string; setMonth: (m: string) => void; open: PocketId | null; setOpen: (o: Opened) => void }) {
+export function Pockets({ ctx, month, setMonth, open: asked, setOpen }: { ctx: Ctx; month: string; setMonth: (m: string) => void; open: string | null; setOpen: (o: Opened) => void }) {
+  const open = ids.find(x => x === asked) ?? null;
   const { data, stale, error, reload } = useLoad(ctx, month, () => api<Month>("GET", `/month/${month}`));
   const pocket = (id: PocketId) => {
     const category = id === "sin" ? null : id;

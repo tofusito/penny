@@ -141,6 +141,10 @@ async fn history(State(a): S, Query(s): Query<Span>) -> Res<Response> {
         .map_err(|_| invalid())?;
     Ok(Json(store::history(&a.db(), a.now().today, months)?).into_response())
 }
+async fn year(State(a): S, Path(y): Path<String>) -> Res<Response> {
+    let year = y.parse().map_err(|_| invalid())?;
+    Ok(Json(store::year(&a.db(), a.now().today, year)?).into_response())
+}
 async fn payments(State(a): S, Query(s): Query<Search>) -> Res<Response> {
     Ok(Json(store::payments(&a.db(), &s)?).into_response())
 }
@@ -300,6 +304,7 @@ pub fn router(app: Arc<App>, web_dir: &str) -> Router {
     let web = Router::new()
         .route("/month/{month}", get(month))
         .route("/history", get(history))
+        .route("/year/{year}", get(year))
         .route("/payments", get(payments).post(create))
         .route("/payments/{id}", put(update).delete(remove))
         .route("/payments/{id}/restore", post(restore))

@@ -381,6 +381,99 @@ async fn a_new_plan_does_not_rewrite_earlier_months() {
 }
 
 #[tokio::test]
+async fn a_month_compares_with_the_one_before_by_the_same_day() {
+    let t = ready().await;
+    assert_eq!(t.month("2026-12").await["previous_cents"], Value::Null);
+    for (cents, day) in [
+        (1000, "2026-11-22"),
+        (500, "2026-11-23"),
+        (300, "2026-12-05"),
+    ] {
+        t.ok("POST", "/api/payments", edit("Cosa", cents, day))
+            .await;
+    }
+    // Today is 22 December: what November spent after the 22nd does not count yet.
+    assert_eq!(t.month("2026-12").await["previous_cents"], 1000);
+    assert_eq!(t.month("2026-11").await["previous_cents"], Value::Null);
+    t.ok("POST", "/api/payments", edit("Cosa", 700, "2026-10-31"))
+        .await;
+    assert_eq!(t.month("2026-11").await["previous_cents"], 700);
+}
+
+#[tokio::test]
+async fn a_year_adds_up_by_month_category_and_shop() {
+    let t = ready().await;
+    let empty = t.get("/api/year/2026").await;
+    assert_eq!(
+        (empty["spent_cents"].clone(), empty["average_cents"].clone()),
+        (json!(0), Value::Null)
+    );
+    assert_eq!(empty["months"].as_array().unwrap().len(), 12);
+    assert_eq!(empty["first_year"], 2026);
+
+    for (shop, cents, day, category, kind) in [
+        ("Mercado Río", 9900, "2025-12-31", "comida", "purchase"),
+        ("Mercado Río", 1000, "2026-01-10", "comida", "purchase"),
+        ("MERCADO RIO", 3000, "2026-11-10", "comida", "purchase"),
+        ("Mercado Río", 500, "2026-11-12", "comida", "refund"),
+        ("Mercado Río", 200, "2026-12-01", "compras", "purchase"),
+        ("Cine", 800, "2026-12-02", "ocio", "purchase"),
+        ("Cargo", 90000, "2026-12-03", "otros", "settlement"),
+    ] {
+        let mut p = edit(shop, cents, day);
+        p["category"] = json!(category);
+        p["kind"] = json!(kind);
+        t.ok("POST", "/api/payments", p).await;
+    }
+    let y = t.get("/api/year/2026").await;
+    assert_eq!(
+        (&y["spent_cents"], &y["count"], &y["first_year"]),
+        (&json!(4500), &json!(5), &json!(2025))
+    );
+    // December is not over: 3500 between the eleven whole months.
+    assert_eq!(y["average_cents"], 318);
+    assert_eq!(y["months"][10]["spent_cents"], 2500);
+    assert_eq!(
+        y["months"][11]["by_category"],
+        json!({"compras": 200, "ocio": 800})
+    );
+    let names: Vec<_> = y["categories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| (k["category"].as_str().unwrap(), &k["spent_cents"]))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("comida", &json!(3500)),
+            ("ocio", &json!(800)),
+            ("compras", &json!(200))
+        ]
+    );
+    assert_eq!(
+        y["categories"][0]["merchants"],
+        json!([{"merchant": "Mercado Río", "spent_cents": 3500, "count": 3}])
+    );
+    assert_eq!(
+        y["merchants"],
+        json!([{"merchant": "Mercado Río", "spent_cents": 3700, "count": 4}, {"merchant": "Cine", "spent_cents": 800, "count": 1}])
+    );
+    let last = t.get("/api/year/2025").await;
+    assert_eq!(
+        (&last["spent_cents"], &last["average_cents"]),
+        (&json!(9900), &json!(9900))
+    );
+    for path in ["/api/year/2027", "/api/year/1999", "/api/year/x"] {
+        assert_eq!(
+            t.call("GET", path, Value::Null).await.0,
+            StatusCode::BAD_REQUEST,
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn rules_classify_what_comes_and_what_was_open_only() {
     let t = ready().await;
     for (merchant, day) in [

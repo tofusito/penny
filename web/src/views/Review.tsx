@@ -55,18 +55,22 @@ function Answer({ ctx, p, issue, settings, settingsError }: { ctx: Ctx; p: Payme
   const [remember, setRemember] = useState(false);
   const [currency, setCurrency] = useState(p.currency || "EUR");
   const [error, setError] = useState("");
+  // Answered: the card stays shut until fresh data arrives, so a second tap cannot answer it twice.
+  const [done, setDone] = useState(false);
+  useEffect(() => setDone(false), [p]);
 
   async function send(body: Resolution) {
     try {
       await api("POST", `/payments/${p.id}/resolve`, body);
+      setDone(true);
       ctx.changed({ text: "action" in body && body.action === "not_mine" ? `${merchantName(p)} no cuenta: no es tuyo` : "Resuelto" });
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) return ctx.changed({ text: "Ya estaba resuelto" });
       throw e;
     }
   }
-  const tap = (body: Resolution) => once(async () => { setError(""); try { await send(body); } catch (e) { setError(ctx.fail(e)); } });
-  const choice = (label: ReactNode, body: Resolution, cls = "") => <button className={"btn " + cls} aria-disabled={busy} onClick={() => tap(body)}>{label}</button>;
+  const tap = (body: Resolution) => done || once(async () => { setError(""); try { await send(body); } catch (e) { setError(ctx.fail(e)); } });
+  const choice = (label: ReactNode, body: Resolution, cls = "") => <button className={"btn " + cls} aria-disabled={busy || done} onClick={() => tap(body)}>{label}</button>;
   const amountOf = (f: FormData, name: string) => { const v = cents(String(f.get(name) ?? "")); if (v === null || v === 0) throw new Error("Escribe un importe, por ejemplo 12,50"); return v; };
   const texts = p.receipts.filter(r => r.text);
 

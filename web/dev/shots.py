@@ -1,18 +1,21 @@
 """Screenshots of every view and state, failing on console errors, overflow or clipped figures.
-Run with dev/server.mjs up: python -I dev/shots.py http://127.0.0.1:PORT OUT_DIR"""
-import sys, pathlib
+Run with dev/server.mjs up: python -I dev/shots.py http://127.0.0.1:PORT OUT_DIR [390-dark [0/3]]"""
+import re, sys, pathlib
 from playwright.sync_api import sync_playwright
 
 base, out = sys.argv[1], pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
 problems, count = [], 0
-VIEWS = {"inicio": "#/inicio", "patrimonio": "#/patrimonio", "mes": "#/mes", "bolsillos": "#/bolsillos", "bolsillo-comida": "#/bolsillos/comida", "historial": "#/historial", "revisar": "#/revisar", "ajustes": "#/ajustes"}
-STATES = [("normal", v) for v in VIEWS] + [("vacio", v) for v in VIEWS if v != "bolsillo-comida"] + [("negativo", "mes"), ("negativo", "bolsillos"), ("reparto", "mes"), ("error", "mes"), ("error", "historial"), ("error", "revisar"), ("caducada", "mes"), ("clave", "mes"), ("largo", "mes"), ("largo", "bolsillos"), ("largo", "historial"), ("largo", "ajustes"), ("largo", "inicio"), ("largo", "patrimonio"), ("negativo", "inicio"), ("negativo", "patrimonio"), ("undia", "patrimonio"), ("uno", "patrimonio"), ("uno", "inicio"), ("error", "inicio"), ("error", "patrimonio")]
+VIEWS = {"mes": "#/mes", "bolsillos": "#/bolsillos", "bolsillo-comida": "#/bolsillos/comida", "historial": "#/historial", "ano": "#/ano", "ano-comida": "#/ano/comida", "inversiones": "#/inversiones", "ahorro": "#/ahorro", "revisar": "#/revisar", "ajustes": "#/ajustes"}
+STATES = [("normal", v) for v in VIEWS] + [("vacio", v) for v in VIEWS if v != "bolsillo-comida"] + [("largo", v) for v in VIEWS if v != "revisar"] + [("error", v) for v in ("mes", "historial", "ano", "inversiones", "ahorro", "revisar")] + [
+    ("negativo", "mes"), ("negativo", "bolsillos"), ("negativo", "ano"), ("negativo", "ahorro"), ("reparto", "mes"), ("caducada", "mes"), ("clave", "mes"), ("undia", "ahorro"), ("uno", "ahorro"), ("uno", "inversiones")]
+ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else []  # one width and theme, and one share of the states, so parts can run at the same time
+if len(sys.argv) > 4: nth, parts = map(int, sys.argv[4].split("/")); STATES = STATES[nth::parts]
 
 OVERFLOW = """() => { const w = document.documentElement.clientWidth, bad = [];
   if (document.documentElement.scrollWidth > w) bad.push('page ' + document.documentElement.scrollWidth + '>' + w);
   for (const e of document.querySelectorAll('body *')) { const r = e.getBoundingClientRect();
-    if (r.width > 1 && !e.closest('.sr, .table-scroll') && (r.right > w + 1 || r.left < -1)) { bad.push(e.tagName + '.' + e.className + ' ' + Math.round(r.right)); break; } }
-  for (const e of document.querySelectorAll('.amount > span[aria-hidden], .pocket b, .row-money, .split b, dd, td, .twin strong, .case strong'))
+    if (r.width > 1 && !e.closest('.sr') && (r.right > w + 1 || r.left < -1)) { bad.push(e.tagName + '.' + e.className + ' ' + Math.round(r.right)); break; } }
+  for (const e of document.querySelectorAll('.amount > span[aria-hidden], .pocket b, .row-money, .split b, dd, td, .share-money, .twin strong, .case strong'))
     if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') bad.push('clipped ' + e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 30));
   return bad.slice(0, 4); }"""
 
@@ -32,6 +35,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch()
     for width in (390, 1440, 320):
         for theme in ("light", "dark") if width != 320 else ("light",):
+            if ONLY and f"{width}-{theme}" not in ONLY: continue
             for scen, view in STATES:
                 ctx = browser.new_context(viewport={"width": width, "height": 844 if width < 600 else 900}, color_scheme=theme, locale="es-ES", timezone_id="Europe/Madrid")
                 page = ctx.new_page(); tag = f"{width}-{'claro' if theme == 'light' else 'oscuro'}"
@@ -40,20 +44,25 @@ with sync_playwright() as p:
                 page.on("pageerror", lambda e: problems.append(f"{tag} {scen} pageerror: {e}"))
                 page.goto(f"{base}/?s={scen}{VIEWS[view]}")
                 shot(page, tag, f"{view}" if scen == "normal" else f"{scen}-{view}")
-                if scen == "normal" and view == "patrimonio":
-                    for name, tag2 in (("Banco del día a día", "hoja-cuenta"), ("Acciones de chips", "hoja-precio"), ("Plan indexado", "hoja-inversion")):
+                if scen == "normal" and view == "inversiones":
+                    for name, tag2 in (("Acciones de chips", "hoja-precio"), ("Plan indexado", "hoja-inversion")):
                         page.locator("button.account", has_text=name).click(); shot(page, tag, tag2); page.keyboard.press("Escape")
                     page.locator("button.account", has_text="Acciones de chips").click(); page.get_by_role("button", name="La acción se ha dividido").click(); shot(page, tag, "hoja-division"); page.keyboard.press("Escape")
                     page.locator("button.account", has_text="Fondo nuevo").click(); shot(page, tag, "hoja-esperando")
                     page.get_by_role("button", name="Cambiar participaciones").click(); shot(page, tag, "hoja-esperando-participaciones"); page.keyboard.press("Escape")
                     page.locator("button.account", has_text="Fondo mundial").click(); page.get_by_role("button", name="Cambiar participaciones").click(); shot(page, tag, "hoja-participaciones"); page.keyboard.press("Escape")
-                    page.locator("button.account", has_text="Banco").click(); page.get_by_role("button", name="Poner saldo real").click(); shot(page, tag, "hoja-saldo"); page.keyboard.press("Escape")
+                    page.get_by_role("button", name="Añadir inversión").click(); shot(page, tag, "hoja-inversion-nueva"); page.keyboard.press("Escape")
+                if scen == "normal" and view == "ahorro":
+                    page.locator("button.account", has_text="Banco").click(); shot(page, tag, "hoja-cuenta")
+                    page.get_by_role("button", name="Poner saldo real").click(); shot(page, tag, "hoja-saldo"); page.keyboard.press("Escape")
                     page.locator("button.account", has_text="Banco").click(); page.get_by_role("button", name="Editar", exact=True).click(); shot(page, tag, "hoja-editar"); page.keyboard.press("Escape")
-                    page.get_by_role("button", name="Añadir cuenta").click(); shot(page, tag, "hoja-cuenta-nueva")
-                    page.locator("dialog select").select_option("investment"); shot(page, tag, "hoja-inversion-nueva"); page.keyboard.press("Escape")
+                    page.get_by_role("button", name="Añadir cuenta").click(); shot(page, tag, "hoja-cuenta-nueva"); page.keyboard.press("Escape")
+                    page.get_by_text("Ver todo junto").click(); shot(page, tag, "ahorro-todo")
                     page.get_by_role("button", name="Ocultar cifras").click()
-                    for v2 in ("inicio", "patrimonio", "mes", "bolsillos", "historial", "revisar", "ajustes"):
+                    for v2 in ("mes", "bolsillos", "historial", "ano", "inversiones", "ahorro", "revisar", "ajustes"):
                         page.goto(f"{base}/#/{v2}"); shot(page, tag, f"oculto-{v2}")
+                if scen == "normal" and view == "ano":
+                    page.get_by_text("Cifras de cada mes").click(); page.get_by_role("button", name=re.compile("^Ver los .* comercios")).click(); shot(page, tag, "ano-abierto")
                 if scen == "normal" and view == "mes":
                     page.get_by_role("button", name="Añadir pago").first.click(); shot(page, tag, "hoja-alta")
                     page.keyboard.press("Escape"); page.locator(".row").first.click(); shot(page, tag, "hoja-detalle")

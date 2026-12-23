@@ -21,6 +21,30 @@ function derive(p, s) {
 }
 const value = p => (p.kind === "refund" ? -1 : 1) * (p.mine_cents ?? p.eur_cents);
 const newest = (a, b) => b.occurred_at.localeCompare(a.occurred_at) || b.id - a.id;
+const sum = list => list.reduce((t, p) => t + value(p), 0);
+/** Spent the month before, up to the same day while `m` is the current month. Null when nothing counted. */
+function before(s, m) {
+  const last = shift(m, -1), until = m === today.slice(0, 7) ? last + today.slice(7) : last + "-99";
+  const list = s.payments.filter(p => p.occurred_at.startsWith(last) && p.occurred_at.slice(0, 10) <= until && derive(p).counts);
+  return list.length ? sum(list) : null;
+}
+function shops(list) {
+  const by = Map.groupBy(list, p => p.merchant);
+  return [...by].map(([merchant, of]) => ({ merchant, spent_cents: sum(of), count: of.length })).sort((a, b) => b.spent_cents - a.spent_cents);
+}
+function year(s, y) {
+  const counted = s.payments.filter(p => derive(p).counts), now = today.slice(0, 7), list = counted.filter(p => p.occurred_at.startsWith(y + "-"));
+  const months = Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, "0")}`).filter(m => m <= now);
+  const first = list.map(p => p.occurred_at.slice(0, 7)).sort()[0], whole = first ? months.filter(m => m >= first && m < now) : [];
+  const average = of => whole.length ? Math.round(sum(of.filter(p => whole.includes(p.occurred_at.slice(0, 7)))) / whole.length) : null;
+  const by = of => [...Map.groupBy(of, p => p.category)];
+  return {
+    year: y, today, first_year: Math.min(y, ...counted.map(p => +p.occurred_at.slice(0, 4))), spent_cents: sum(list), count: list.length, average_cents: average(list),
+    months: months.map(m => { const of = list.filter(p => p.occurred_at.startsWith(m)); return { month: m, spent_cents: sum(of), by_category: Object.fromEntries(by(of).map(([c, x]) => [c ?? "none", sum(x)])) }; }),
+    categories: by(list).map(([category, of]) => ({ category, spent_cents: sum(of), count: of.length, average_cents: average(of), merchants: shops(of) })).sort((a, b) => b.spent_cents - a.spent_cents),
+    merchants: shops(list),
+  };
+}
 function month(s, m) {
   const from = Object.keys(s.plans).filter(k => k <= m).sort().at(-1) ?? null;
   const plan = from ? s.plans[from] : { salary_cents: null, allocations: [], caps: {} };
@@ -33,7 +57,7 @@ function month(s, m) {
     return { category: c, spent_cents: of.reduce((t, p) => t + value(p), 0), cap_cents: c ? plan.caps[c] ?? null : null, count: of.length };
   });
   return {
-    month: m, today, plan, plan_from: from, allowance_cents: allowance, spent_cents: spent, left_cents: allowance === null ? null : allowance - spent,
+    month: m, today, plan, plan_from: from, allowance_cents: allowance, spent_cents: spent, previous_cents: before(s, m), left_cents: allowance === null ? null : allowance - spent,
     pockets, payments: list, review_count: s.payments.filter(p => p.issues.length).length,
     uncounted_cents: list.filter(p => !p.counts && p.issues.length && p.eur_cents !== null).reduce((t, p) => t + p.eur_cents, 0), password: true,
   };
@@ -85,6 +109,7 @@ function route(s, method, url, body) {
   }
   if (!s.signed) return [401, { error: "Entra para continuar." }];
   if ((m = path.match(/^\/month\/(\d{4}-\d{2})$/))) return [200, month(s, m[1])];
+  if ((m = path.match(/^\/year\/(\d{4})$/))) return +m[1] < 2000 || +m[1] > +today.slice(0, 4) ? [400, { error: "Año no válido." }] : [200, year(s, +m[1])];
   if (path === "/history") {
     const n = +q.get("months") || 12, now = today.slice(0, 7);
     return [200, Array.from({ length: n }, (_, i) => {

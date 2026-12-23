@@ -6,22 +6,26 @@ import type { Month } from "./contract";
 import { hidden, setHidden, today } from "./format";
 import { Form, useLoad, type Ctx, type Toast } from "./ui";
 import { History } from "./views/History";
-import { Home } from "./views/Home";
 import { MonthView } from "./views/MonthView";
 import { PaymentSheet, type Opened } from "./views/payments";
-import { Pockets, type PocketId } from "./views/Pockets";
+import { Pockets } from "./views/Pockets";
 import { Review } from "./views/Review";
 import { SettingsView } from "./views/SettingsView";
-import { Wealth } from "./views/Wealth";
+import { Investments, Savings } from "./views/Wealth";
+import { YearView } from "./views/YearView";
 
-const VIEWS = { inicio: "Inicio", patrimonio: "Patrimonio", mes: "Tu mes", bolsillos: "Bolsillos", historial: "Historial", revisar: "Por revisar", ajustes: "Ajustes" } as const;
+const VIEWS = { mes: "Tu mes", bolsillos: "Bolsillos", historial: "Pagos", ano: "Tu año", inversiones: "Inversiones", ahorro: "Ahorro", revisar: "Por revisar", ajustes: "Ajustes" } as const;
 type View = keyof typeof VIEWS;
-/** Month, pockets and history make up "Gastos" and keep their old addresses. */
-const SPENDING = [["mes", "Mes"], ["bolsillos", "Bolsillos"], ["historial", "Historial"]] as const;
+/** Addresses from earlier versions. */
+const MOVED: Record<string, View> = { inicio: "mes", gastos: "mes", patrimonio: "ahorro" };
+/** Three ways to look at the month. */
+const SPENDING = [["mes", "Mes"], ["bolsillos", "Bolsillos"], ["historial", "Pagos"]] as const;
 const spending = (v: View) => SPENDING.some(([x]) => x === v);
 const route = () => {
   const [, v, sub] = location.hash.split("/");
-  return { view: (v === "gastos" ? "mes" : v && Object.hasOwn(VIEWS, v) ? v : "inicio") as View, sub: (sub || null) as PocketId | null };
+  let name: string | null = null;
+  try { name = sub ? decodeURIComponent(sub) : null; } catch { /* a broken address opens the plain view */ }
+  return { view: v && Object.hasOwn(VIEWS, v) ? (v as View) : v && Object.hasOwn(MOVED, v) ? MOVED[v] : "mes", sub: name };
 };
 
 export function App() {
@@ -31,6 +35,8 @@ export function App() {
   const [toast, setToast] = useState<(Toast & { n: number }) | null>(null);
   const [online, setOnline] = useState(navigator.onLine);
   const [month, setMonth] = useState(() => today().slice(0, 7));
+  const [year, setYear] = useState(() => +today().slice(0, 4));
+  const [pending, setPending] = useState(0);
   const [open, setOpen] = useState<Opened>(null);
   const n = useRef(0);
   const [veiled, setVeiled] = useState(hidden);
@@ -87,20 +93,22 @@ export function App() {
   return (
     <div className="shell">
       <a className="skip" href="#contenido" onClick={e => { e.preventDefault(); document.querySelector<HTMLElement>("main h1")?.focus(); }}>Saltar al contenido</a>
-      <Nav ctx={ctx} month={month} view={at.view} onAdd={() => setOpen({ mode: "new" })} />
+      <Nav ctx={ctx} month={month} view={at.view} pending={pending} setPending={setPending} onAdd={() => setOpen({ mode: "new" })} />
       <main id="contenido" className={"view view-" + at.view}>
         <div className="top">
           <span className="top-brand"><Coin />{BRAND}</span>
+          <a className="round only-phone" href="#/revisar" aria-current={at.view === "revisar" ? "page" : undefined}><span className="sr">Revisar</span><Icon of="review" /><Badge n={pending} /></a>
           <button className="round" aria-label="Ocultar cifras" aria-pressed={veiled} onClick={() => veil(!veiled)}><Icon of={veiled ? "eyeOff" : "eye"} /></button>
-          <a className="round gear" href="#/ajustes" aria-label="Ajustes" aria-current={at.view === "ajustes" ? "page" : undefined}><Icon of="settings" /></a>
+          <a className="round only-phone" href="#/ajustes" aria-label="Ajustes" aria-current={at.view === "ajustes" ? "page" : undefined}><Icon of="settings" /></a>
         </div>
         {!online && <p className="notice bad" role="alert">Sin conexión. Lo que ves puede estar atrasado y no se puede guardar.</p>}
-        {spending(at.view) && <nav className="seg subnav" aria-label="Vistas de gastos">{SPENDING.map(([v, label]) => <a key={v} href={"#/" + v} aria-current={at.view === v ? "page" : undefined}>{label}</a>)}</nav>}
-        {at.view === "inicio" && <Home ctx={ctx} setOpen={setOpen} />}
-        {at.view === "patrimonio" && <Wealth ctx={ctx} />}
+        {spending(at.view) && <nav className="seg subnav" aria-label="Vistas del mes">{SPENDING.map(([v, label]) => <a key={v} href={"#/" + v} aria-current={at.view === v ? "page" : undefined}>{label}</a>)}</nav>}
         {at.view === "mes" && <MonthView ctx={ctx} month={month} setMonth={setMonth} setOpen={setOpen} />}
         {at.view === "bolsillos" && <Pockets ctx={ctx} month={month} setMonth={setMonth} open={at.sub} setOpen={setOpen} />}
-        {at.view === "historial" && <History ctx={ctx} setOpen={setOpen} />}
+        {at.view === "historial" && <History key={at.sub ?? ""} ctx={ctx} search={at.sub ?? ""} setOpen={setOpen} />}
+        {at.view === "ano" && <YearView ctx={ctx} year={year} setYear={setYear} setMonth={setMonth} open={at.sub} />}
+        {at.view === "inversiones" && <Investments ctx={ctx} />}
+        {at.view === "ahorro" && <Savings ctx={ctx} />}
         {at.view === "revisar" && <Review ctx={ctx} />}
         {at.view === "ajustes" && <SettingsView ctx={ctx} month={month} setMonth={setMonth} onLeave={leave} />}
       </main>
@@ -116,23 +124,26 @@ export function App() {
   );
 }
 
+const Badge = ({ n }: { n: number }) => (n > 0 ? <span className="badge"><span className="sr">, </span>{n > 99 ? "99+" : n}<span className="sr"> pendientes</span></span> : null);
+
 /** Bottom bar on phones, side rail on wide screens. */
-function Nav({ ctx, month, view, onAdd }: { ctx: Ctx; month: string; view: View; onAdd: () => void }) {
+function Nav({ ctx, month, view, pending, setPending, onAdd }: { ctx: Ctx; month: string; view: View; pending: number; setPending: (n: number) => void; onAdd: () => void }) {
   const { data } = useLoad(ctx, month, () => api<Month>("GET", `/month/${month}`));
-  const count = data?.review_count ?? 0;
-  const link = (v: View, icon: Parameters<typeof Icon>[0]["of"], label: string, here = view === v, name: string = v) => (
-    <a href={"#/" + v} aria-current={here ? "page" : undefined} className={"tab tab-" + name}>
-      <span className="tab-icon"><Icon of={icon} />{v === "revisar" && count > 0 && <span className="badge"><span className="sr">, </span>{count > 99 ? "99+" : count}<span className="sr"> pendientes</span></span>}</span>
+  useEffect(() => { if (data) setPending(data.review_count); }, [data]);
+  const link = (v: View, icon: Parameters<typeof Icon>[0]["of"], label: string, here = view === v) => (
+    <a href={"#/" + v} aria-current={here ? "page" : undefined} className={"tab tab-" + v}>
+      <span className="tab-icon"><Icon of={icon} />{v === "revisar" && <Badge n={pending} />}</span>
       <span>{label}</span>
     </a>
   );
   return (
     <nav aria-label="Secciones" className="nav">
       <span className="wordmark"><Coin />{BRAND}</span>
-      {link("inicio", "home", "Inicio")}
-      {link("mes", "pockets", "Gastos", spending(view), "gastos")}
+      {link("mes", "month", "Mes", spending(view))}
+      {link("ano", "year", "Año")}
       <button className="add" aria-label="Añadir pago" onClick={onAdd}><span><Icon of="plus" /></span><span className="add-label">Añadir pago</span></button>
-      {link("patrimonio", "wealth", "Patrimonio")}
+      {link("inversiones", "invest", "Inversiones")}
+      {link("ahorro", "safe", "Ahorro")}
       {link("revisar", "review", "Revisar")}
       {link("ajustes", "settings", "Ajustes")}
     </nav>

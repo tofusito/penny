@@ -7,22 +7,18 @@ import { Amount, Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { AccountSheet, NewAccount } from "./accounts";
 import { History } from "./Evolution";
 
-export const GROUPS: Group[] = ["daily", "savings", "emergency", "investment"];
+export const MONEY: Group[] = ["daily", "savings", "emergency"];
 export const GROUP: Record<Group, string> = { daily: "Día a día", savings: "Ahorro", emergency: "Emergencia", investment: "Inversiones" };
-
-/** Only a drawing of the server's group totals; overdrawn groups have no width. Names and figures live next to it. */
-export function GroupBar({ groups }: { groups: Record<Group, number> }) {
-  if (hidden() || !GROUPS.some(g => groups[g] > 0)) return null;
-  return <span className="bar" aria-hidden="true">{GROUPS.filter(g => groups[g] > 0).map(g => <span key={g} className={"seg-" + g} style={{ flexGrow: groups[g] }} />)}</span>;
-}
+const invested = (p: { groups: Record<Group, number> }) => p.groups.investment;
+const saved = (p: { groups: Record<Group, number> }) => MONEY.reduce((t, g) => t + p.groups[g], 0);
 
 /** What the market did, in words and with an arrow: colour is never the only sign. */
-export function Market({ cents }: { cents: number }) {
+function Market({ cents, since = "" }: { cents: number; since?: string }) {
   const way = hidden() ? "flat" : cents > 0 ? "up" : cents < 0 ? "down" : "flat";
   return (
     <span className={"market " + way}>
       <Icon of={way} />
-      {hidden() ? `Mercado: ${MASK} €` : cents > 0 ? `El mercado ha sumado ${eur(cents)}` : cents < 0 ? `El mercado ha restado ${eur(-cents)}` : "El mercado no lo ha movido"}
+      {hidden() ? `Mercado: ${MASK} €` : cents > 0 ? `El mercado ha sumado ${eur(cents)}` : cents < 0 ? `El mercado ha restado ${eur(-cents)}` : "El mercado no lo ha movido"}{since}
     </span>
   );
 }
@@ -81,57 +77,63 @@ function Months({ months, has }: { months: number | null; has: boolean }) {
 
 const RANGES = [[90, "3 meses"], [365, "1 año"], [3660, "Todo"]] as const;
 
-export function Wealth({ ctx }: { ctx: Ctx }) {
+export const Investments = ({ ctx }: { ctx: Ctx }) => <Worth ctx={ctx} invest />;
+export const Savings = ({ ctx }: { ctx: Ctx }) => <Worth ctx={ctx} invest={false} />;
+
+/** Investments and money accounts: the same screen for two halves that never mix, except in "Ver todo junto". */
+function Worth({ ctx, invest }: { ctx: Ctx; invest: boolean }) {
   const [days, setDays] = useState(90);
   const { data, stale, error, reload } = useLoad(ctx, "worth" + days, () => api<NetWorth>("GET", `/networth?days=${days}`));
   const [open, setOpen] = useState<number | "new" | null>(null);
-  const opened = typeof open === "number" ? data?.accounts.find(a => a.id === open) : undefined;
-  const live = data?.accounts.filter(a => !a.closed) ?? [];
-  const closed = data?.accounts.filter(a => a.closed) ?? [];
+  const of = invest ? invested : saved, add = invest ? "Añadir inversión" : "Añadir cuenta";
+  const mine = data?.accounts.filter(a => (a.group === "investment") === invest) ?? [];
+  const opened = mine.find(a => a.id === open);
+  const live = mine.filter(a => !a.closed), closed = mine.filter(a => a.closed);
+  const priced = live.filter(a => a.investment?.price != null);
+  const rows = (of: Account[]) => <ul className="rows">{of.map(a => <AccountRow key={a.id} a={a} onOpen={() => setOpen(a.id)} />)}</ul>;
   return (
     <>
-      <div className="title"><h1 tabIndex={-1}>Patrimonio</h1>{data && data.accounts.length > 0 && <button className="btn pri" onClick={() => setOpen("new")}>Añadir cuenta</button>}</div>
+      <div className="title"><h1 tabIndex={-1}>{invest ? "Inversiones" : "Ahorro"}</h1>{mine.length > 0 && <button className="btn pri" onClick={() => setOpen("new")}>{add}</button>}</div>
       {error && <Failure text={error} retry={reload} />}
-      {!data ? !error && <Loading /> : !data.accounts.length ? (
-        <Empty art={<GroupArt of="savings" />} title="Aún no hay cuentas"><p>Añade dónde tienes el dinero: el banco del día a día, el colchón, tus inversiones.</p><button className="btn pri" onClick={() => setOpen("new")}>Añadir la primera</button></Empty>
+      {!data ? !error && <Loading /> : !mine.length ? (
+        <Empty art={<GroupArt of={invest ? "investment" : "savings"} />} title={invest ? "Aún no hay inversiones" : "Aún no hay cuentas"}><p>{invest ? "Añade tus fondos, acciones u oro. El precio se actualiza solo." : "Añade dónde tienes el dinero: el banco del día a día, el ahorro y el fondo de emergencia."}</p><button className="btn pri" onClick={() => setOpen("new")}>{add}</button></Empty>
       ) : (
         <div className={"wealth" + (stale ? " stale" : "")} aria-busy={stale}>
           <div className="summary">
             <section className="hero total" aria-labelledby="total">
-              <div className="hero-art"><GroupArt of="investment" /></div>
+              <div className="hero-art"><GroupArt of={invest ? "investment" : "savings"} /></div>
               <div className="hero-front">
-                <p id="total">En total</p>
-                <Amount cents={data.total_cents} />
-                <p className="hero-sub">{live.length === 1 ? "en una cuenta" : `entre ${live.length} cuentas`}</p>
+                <p id="total">{invest ? "Tus inversiones valen" : "En tus cuentas"}</p>
+                <Amount cents={of(data)} />
+                {priced.length > 0 && <Market cents={priced.reduce((t, a) => t + a.investment!.market_cents, 0)} since={hidden() ? "" : " desde que las apuntaste"} />}
               </div>
             </section>
-            <section aria-labelledby="split-groups">
-              <h2 id="split-groups" className="sr">Reparto</h2>
-              <GroupBar groups={data.groups} />
-              <ul className="groups">{GROUPS.map(g => <li key={g} className={"pocket c-" + g}>
-                <span className="pocket-art"><GroupArt of={g} /></span>
-                <span className="pocket-front"><span className="pocket-name"><i className={"seg-" + g} />{GROUP[g]}</span><b style={{ "--len": eur(data.groups[g]).length } as React.CSSProperties}>{eur(data.groups[g])}</b></span>
-              </li>)}</ul>
-            </section>
-            <Months months={data.emergency_months} has={live.some(a => a.group === "emergency")} />
-          </div>
-          <div className="side">
-            <History history={data.history} today={data.today}>
+            {!invest && <Months months={data.emergency_months} has={live.some(a => a.group === "emergency")} />}
+            <History history={data.history} of={of} today={data.today}>
               <div className="seg" role="group" aria-label="Periodo">{RANGES.map(([n, label]) => <button key={n} aria-pressed={days === n} onClick={() => setDays(n)}>{label}</button>)}</div>
             </History>
+          </div>
+          <div className="side">
             <section aria-labelledby="accounts">
-              <h2 id="accounts">Cuentas</h2>
-              {GROUPS.filter(g => live.some(a => a.group === g)).map(g => <div key={g} className="account-group">
+              <h2 id="accounts">{invest ? "Lo que tienes" : "Cuentas"}</h2>
+              {invest ? live.length > 0 && rows(live) : MONEY.filter(g => live.some(a => a.group === g)).map(g => <div key={g} className="account-group">
                 <h3>{GROUP[g]}</h3>
-                <ul className="rows">{live.filter(a => a.group === g).map(a => <AccountRow key={a.id} a={a} onOpen={() => setOpen(a.id)} />)}</ul>
+                {rows(live.filter(a => a.group === g))}
               </div>)}
-              {!live.length && <p className="meta">Todas las cuentas están cerradas.</p>}
-              {closed.length > 0 && <details className="closed"><summary>Cuentas cerradas ({closed.length})</summary><ul className="rows">{closed.map(a => <AccountRow key={a.id} a={a} onOpen={() => setOpen(a.id)} />)}</ul></details>}
+              {!live.length && <p className="meta">{invest ? "Todas las inversiones están cerradas." : "Todas las cuentas están cerradas."}</p>}
+              {closed.length > 0 && <details className="closed"><summary>{invest ? "Inversiones cerradas" : "Cuentas cerradas"} ({closed.length})</summary>{rows(closed)}</details>}
             </section>
+            {!invest && <details className="together"><summary>Ver todo junto</summary>
+              <dl className="legend">
+                <div><dt>En tus cuentas</dt><dd>{eur(saved(data))}</dd></div>
+                <div><dt>Inversiones</dt><dd>{eur(invested(data))}</dd></div>
+                <div className="strong"><dt>En total</dt><dd>{eur(data.total_cents)}</dd></div>
+              </dl>
+            </details>}
           </div>
         </div>
       )}
-      {open === "new" && <NewAccount ctx={ctx} onClose={() => setOpen(null)} />}
+      {open === "new" && <NewAccount ctx={ctx} invest={invest} onClose={() => setOpen(null)} />}
       {opened && <AccountSheet ctx={ctx} a={opened} onClose={() => setOpen(null)} />}
     </>
   );

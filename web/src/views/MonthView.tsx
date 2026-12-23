@@ -1,11 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { api } from "../api";
-import { Coin, Icon } from "../art";
-import type { Month } from "../contract";
-import { eur, hidden, monthName, monthTitle, shiftMonth, today } from "../format";
-import { Amount, Empty, Failure, Loading, Revealed, useLoad, type Ctx } from "../ui";
+import { Art, Coin, Icon } from "../art";
+import type { Category, Month } from "../contract";
+import { eur, hidden, monthName, monthTitle, NAME, shiftMonth, today } from "../format";
+import { Amount, Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { Row, type Opened } from "./payments";
-import { PlanForm } from "./plan";
 
 export function MonthPicker({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {
   const last = today().slice(0, 7);
@@ -24,7 +23,7 @@ export function MonthView({ ctx, month, setMonth, setOpen }: { ctx: Ctx; month: 
     <>
       <div className="title"><h1 tabIndex={-1}>Tu mes</h1><MonthPicker month={month} setMonth={setMonth} /></div>
       {error && <Failure text={error} retry={reload} />}
-      {!data ? !error && <Loading /> : <div className={"month" + (stale ? " stale" : "")}><Body ctx={ctx} m={data} setOpen={setOpen} /></div>}
+      {!data ? !error && <Loading /> : <div className={"month" + (stale ? " stale" : "")}><Body m={data} setOpen={setOpen} /></div>}
     </>
   );
 }
@@ -41,51 +40,73 @@ export function ToReview({ m }: { m: Month }) {
   );
 }
 
-/** The wallet with what is left of the personal allowance. */
-export function Hero({ m }: { m: Month }) {
-  const left = m.left_cents!, over = left < 0;
+/** The wallet with what has been spent; what is left of the salary comes second and only if there is one. */
+function Hero({ m }: { m: Month }) {
+  const now = m.month === m.today.slice(0, 7), left = m.left_cents;
+  const before = monthName(shiftMonth(m.month, -1)), more = m.previous_cents === null ? null : m.spent_cents - m.previous_cents;
   return (
-    <section className={"hero" + (over ? " over" : "")} aria-labelledby="hero-label">
+    <section className={"hero" + (left !== null && left < 0 ? " over" : "")} aria-labelledby="hero-label">
       <div className="hero-art"><Coin /></div>
       <div className="hero-front">
-        <p id="hero-label">{over ? "Te has pasado" : "Te quedan"}</p>
-        <Amount cents={Math.abs(left)} />
-        <p className="hero-sub">{m.allowance_cents! < 0 ? `El reparto supera tu nómina en ${eur(-m.allowance_cents!)}` : `de tu paga de ${eur(m.allowance_cents!)}`}</p>
+        <p id="hero-label">{m.spent_cents < 0 ? "Te han devuelto" : now ? "Llevas gastado" : `Gastaste en ${monthName(m.month)}`}</p>
+        <Amount cents={Math.abs(m.spent_cents)} />
+        {more !== null && !hidden() && <p className="hero-sub">{more === 0 ? "Lo mismo que" : `${eur(Math.abs(more))} ${more > 0 ? "más" : "menos"} que`} en {before}{now ? " a estas alturas" : ""}</p>}
+        {left !== null && <p className="hero-sub hero-left">{m.allowance_cents! < 0 ? `El reparto supera tu nómina en ${eur(-m.allowance_cents!)}` : left < 0 ? `Te has pasado ${eur(-left)} de tu paga` : `Te quedan ${eur(left)} de tu paga`}</p>}
       </div>
     </section>
   );
 }
 
-function Body({ ctx, m, setOpen }: { ctx: Ctx; m: Month; setOpen: (o: Opened) => void }) {
-  useEffect(() => () => { document.documentElement.classList.add("seen"); }, []);
-  const review = <ToReview m={m} />;
-  const latest = m.payments.slice(0, 6);
-  const list = (
-    <section aria-labelledby="latest">
-      <h2 id="latest">Últimos pagos</h2>
-      {latest.length ? <><ul className="rows">{latest.map(p => <Row key={p.id} p={p} date onOpen={p => setOpen({ mode: "view", p })} />)}</ul><a className="link" href="#/historial">Ver todo el historial</a></>
-        : <Empty art={<Coin />} title={`Nada apuntado en ${monthName(m.month)}`}><p>Los pagos del iPhone aparecen solos. Los de efectivo, apúntalos tú.</p><button className="btn pri" onClick={() => setOpen({ mode: "new" })}>Añadir un pago</button></Empty>}
+/** One line of "where it goes": the bar is only drawing, against the biggest one. */
+export function Share({ of, cents, top, over, children, onClick, href }: { of: Category | null; cents: number; top: number; over?: boolean; children: ReactNode; href: string; onClick?: () => void }) {
+  const key = of ?? "none";
+  return (
+    <li><a className={`row share c-${key}`} href={href} onClick={onClick}>
+      <span className="chip"><Art of={key} /></span>
+      <span className="share-main">
+        <span className="share-top"><b>{NAME[key]}</b><b className="share-money">{eur(cents)}</b></span>
+        {!hidden() && <span className="share-bar" aria-hidden="true"><span className={over ? "over" : ""} style={{ transform: `scaleX(${top > 0 ? Math.max(0, cents / top) : 0})` }} /></span>}
+        <span className={"meta" + (over ? " over" : "")}>{children}</span>
+      </span>
+    </a></li>
+  );
+}
+
+function Where({ m }: { m: Month }) {
+  const used = m.pockets.filter(p => p.count > 0).sort((a, b) => b.spent_cents - a.spent_cents);
+  if (!used.length) return null;
+  return (
+    <section aria-labelledby="where">
+      <h2 id="where">En qué se va</h2>
+      <ul className="rows">{used.map(p => {
+        const over = p.cap_cents !== null && p.spent_cents > p.cap_cents;
+        return <Share key={p.category ?? "none"} of={p.category} cents={p.spent_cents} top={used[0].spent_cents} over={over} href={`#/bolsillos/${p.category ?? "sin"}`}>
+          {p.count === 1 ? "Un pago" : `${p.count} pagos`}{p.cap_cents !== null && (over ? `, pasa del tope de ${eur(p.cap_cents)}` : `, tope ${eur(p.cap_cents)}`)}
+        </Share>;
+      })}</ul>
     </section>
   );
-  if (m.plan.salary_cents === null || m.left_cents === null || m.allowance_cents === null) {
-    return (
-      <>
-        <section className="setup">
-          <h2>Empecemos por tu nómina</h2>
-          <p>Con la nómina y el reparto, aquí verás cuánto te queda de tu paga. Sin ellos no hay cifra que enseñar.</p>
-          <Revealed show={ctx.reveal}><PlanForm key={m.month} ctx={ctx} month={m.month} plan={m.plan} /></Revealed>
-        </section>
-        <div className="side">{review}{list}</div>
-      </>
-    );
-  }
+}
+
+function Body({ m, setOpen }: { m: Month; setOpen: (o: Opened) => void }) {
+  useEffect(() => () => { document.documentElement.classList.add("seen"); }, []);
+  const latest = m.payments.slice(0, 6);
   return (
     <>
       <div className="summary">
         <Hero m={m} />
-        <Split m={m} />
+        <ToReview m={m} />
+        <Where m={m} />
       </div>
-      <div className="side">{review}{list}</div>
+      <div className="side">
+        <section aria-labelledby="latest">
+          <h2 id="latest">Últimos pagos</h2>
+          {latest.length ? <><ul className="rows">{latest.map(p => <Row key={p.id} p={p} date onOpen={p => setOpen({ mode: "view", p })} />)}</ul><a className="link" href="#/historial">Ver todos los pagos</a></>
+            : <Empty art={<Coin />} title={`Nada apuntado en ${monthName(m.month)}`}><p>Los pagos del iPhone aparecen solos. Los de efectivo, apúntalos tú.</p><button className="btn pri" onClick={() => setOpen({ mode: "new" })}>Añadir un pago</button></Empty>}
+        </section>
+        {m.plan.salary_cents !== null && m.allowance_cents !== null ? <Split m={m} />
+          : <p className="meta">Si quieres ver también cuánto te queda, <a href="#/ajustes">pon tu nómina en Ajustes</a>.</p>}
+      </div>
     </>
   );
 }

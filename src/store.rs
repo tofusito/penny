@@ -5,7 +5,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use chrono::{Days, Months, NaiveDate};
+use chrono::{Datelike, Days, Months, NaiveDate};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -1441,6 +1441,7 @@ pub struct Month {
     pub plan_from: Option<String>,
     pub allowance_cents: Option<i64>,
     pub spent_cents: i64,
+    pub previous_cents: Option<i64>,
     pub left_cents: Option<i64>,
     pub pockets: Vec<Pocket>,
     pub payments: Vec<Payment>,
@@ -1449,9 +1450,35 @@ pub struct Month {
     pub password: bool,
 }
 
+/// What the month before had spent by the same day, so that a month under way compares fairly;
+/// all of it once the month is over. None when nothing counted in that month.
+fn spent_before(all: &[Row], today: NaiveDate, start: NaiveDate) -> Option<i64> {
+    let before = (start - Months::new(1)).format("%Y-%m").to_string();
+    let last_day = if today.format("%Y-%m").to_string() == start.format("%Y-%m").to_string() {
+        format!("{:02}", today.day())
+    } else {
+        "31".into()
+    };
+    let counted: Vec<(&str, i64)> = all
+        .iter()
+        .filter(|p| p.month() == before)
+        .map(|p| (&p.occurred_at[8..10], p.verdict()))
+        .filter(|(_, v)| v.counts)
+        .map(|(day, v)| (day, v.value))
+        .collect();
+    (!counted.is_empty()).then(|| {
+        counted
+            .iter()
+            .filter(|(day, _)| *day <= last_day.as_str())
+            .map(|(_, value)| value)
+            .sum()
+    })
+}
+
 pub fn month(c: &Connection, today: NaiveDate, month: &str) -> Res<Month> {
-    month_start(month)?;
+    let start = month_start(month)?;
     let all = listed(c)?;
+    let previous_cents = spent_before(&all, today, start);
     let review_count = all
         .iter()
         .filter(|p| !p.verdict().issues.is_empty())
@@ -1489,6 +1516,7 @@ pub fn month(c: &Connection, today: NaiveDate, month: &str) -> Res<Month> {
         today,
         allowance_cents: allowance,
         spent_cents: spent,
+        previous_cents,
         left_cents: allowance.map(|a| a - spent),
         plan,
         plan_from,
@@ -1536,6 +1564,142 @@ pub fn history(c: &Connection, today: NaiveDate, months: u32) -> Res<Vec<History
             })
         })
         .collect()
+}
+
+#[derive(Serialize)]
+pub struct Merchant {
+    merchant: String,
+    spent_cents: i64,
+    count: usize,
+}
+#[derive(Serialize)]
+pub struct YearCategory {
+    category: Option<Category>,
+    spent_cents: i64,
+    count: usize,
+    average_cents: Option<i64>,
+    merchants: Vec<Merchant>,
+}
+#[derive(Serialize)]
+pub struct YearMonth {
+    month: String,
+    spent_cents: i64,
+    by_category: BTreeMap<&'static str, i64>,
+}
+#[derive(Serialize)]
+pub struct Year {
+    year: i32,
+    today: NaiveDate,
+    first_year: i32,
+    spent_cents: i64,
+    count: usize,
+    average_cents: Option<i64>,
+    months: Vec<YearMonth>,
+    categories: Vec<YearCategory>,
+    merchants: Vec<Merchant>,
+}
+
+/// Payments grouped by shop, the most expensive first. The newest spelling is the one shown.
+fn by_merchant<'a>(counted: impl Iterator<Item = &'a (&'a Row, i64)>) -> Vec<Merchant> {
+    let mut shops: BTreeMap<String, Merchant> = BTreeMap::new();
+    for (p, value) in counted {
+        let shop = shops
+            .entry(normalize(&p.merchant))
+            .or_insert_with(|| Merchant {
+                merchant: p.merchant.clone(),
+                spent_cents: 0,
+                count: 0,
+            });
+        shop.spent_cents += value;
+        shop.count += 1;
+    }
+    let mut shops: Vec<Merchant> = shops.into_values().collect();
+    shops.sort_by_key(|m| std::cmp::Reverse(m.spent_cents));
+    shops
+}
+
+/// A calendar year up to the current month: where the money went, by month, category and shop.
+pub fn year(c: &Connection, today: NaiveDate, year: i32) -> Res<Year> {
+    if !(2000..=today.year()).contains(&year) {
+        return Err(Error::bad("Ese año no se puede consultar."));
+    }
+    let now = today.format("%Y-%m").to_string();
+    let all = listed(c)?;
+    let counted: Vec<(&Row, i64)> = all
+        .iter()
+        .filter(|p| p.month() <= now.as_str())
+        .map(|p| (p, p.verdict()))
+        .filter(|(_, v)| v.counts)
+        .map(|(p, v)| (p, v.value))
+        .collect();
+    // Newest first, so the first payment ever is the last one.
+    let first_month = counted.last().map_or(now.as_str(), |(p, _)| p.month());
+    let first_year = first_month[..4].parse().unwrap_or(today.year());
+    let of_year: Vec<(&Row, i64)> = counted
+        .iter()
+        .filter(|(p, _)| p.month()[..4] == format!("{year:04}"))
+        .copied()
+        .collect();
+
+    let last = if year == today.year() {
+        today.month()
+    } else {
+        12
+    };
+    let mut months: Vec<YearMonth> = (1..=last)
+        .map(|m| YearMonth {
+            month: format!("{year:04}-{m:02}"),
+            spent_cents: 0,
+            by_category: BTreeMap::new(),
+        })
+        .collect();
+    let mut categories: BTreeMap<Option<Category>, (i64, usize)> = BTreeMap::new();
+    for (p, value) in &of_year {
+        if let Some(m) = months.iter_mut().find(|m| m.month == p.month()) {
+            m.spent_cents += value;
+            *m.by_category
+                .entry(p.category.map_or("none", Category::as_str))
+                .or_insert(0) += value;
+        }
+        let kept = categories.entry(p.category).or_default();
+        kept.0 += value;
+        kept.1 += 1;
+    }
+
+    // Averages use whole months only, from the first one with payments. The current month is not complete.
+    let whole: Vec<&YearMonth> = months
+        .iter()
+        .filter(|m| m.month.as_str() >= first_month && m.month != now)
+        .collect();
+    let average = |of: &dyn Fn(&YearMonth) -> i64| {
+        let n = whole.len() as i64;
+        (n > 0).then(|| (whole.iter().map(|m| of(m)).sum::<i64>() as f64 / n as f64).round() as i64)
+    };
+    let mut categories: Vec<YearCategory> = categories
+        .into_iter()
+        .map(|(category, (spent_cents, count))| YearCategory {
+            category,
+            spent_cents,
+            count,
+            average_cents: average(&|m| {
+                let key = category.map_or("none", Category::as_str);
+                m.by_category.get(key).copied().unwrap_or(0)
+            }),
+            merchants: by_merchant(of_year.iter().filter(|(p, _)| p.category == category)),
+        })
+        .collect();
+    categories.sort_by_key(|k| std::cmp::Reverse(k.spent_cents));
+    Ok(Year {
+        year,
+        today,
+        first_year,
+        spent_cents: of_year.iter().map(|(_, value)| value).sum(),
+        count: of_year.len(),
+        average_cents: average(&|m| m.spent_cents),
+        categories,
+        merchants: by_merchant(of_year.iter()),
+        months,
+    })
 }
 
 #[derive(Deserialize, Default)]
