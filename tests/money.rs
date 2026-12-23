@@ -153,46 +153,15 @@ async fn shared_payments_and_their_refunds() {
 }
 
 #[tokio::test]
-async fn untracked_card_stays_visible_and_is_included_when_added() {
+async fn removing_a_card_only_affects_later_payments() {
     let t = ready().await;
-    t.iphone(wallet("Tienda Ajena", "15,00 €", "•••• 9999", AT))
+    t.iphone(wallet("Tienda Uno", "15,00 €", "•••• 2222", AT))
         .await;
-    let p = t.all().await[0].clone();
-    assert_eq!(
-        (
-            p["excluded"].as_str(),
-            issues(&p).len(),
-            p["counts"].as_bool()
-        ),
-        (Some("untracked_card"), 0, Some(false))
-    );
-    let m = t.month("2026-12").await;
-    assert_eq!(
-        (
-            m["spent_cents"].as_i64(),
-            m["review_count"].as_i64(),
-            m["payments"].as_array().unwrap().len()
-        ),
-        (Some(0), Some(0), 1)
-    );
-
-    t.cards(&["1111", "2222", "3333", "9999"]).await;
-    let p = t.all().await[0].clone();
-    assert_eq!(
-        (p["excluded"].clone(), p["counts"].as_bool(), issues(&p)),
-        (Value::Null, Some(true), vec!["category"])
-    );
-    // Removing it only affects what comes later.
     t.cards(&["1111"]).await;
     assert_eq!(t.month("2026-12").await["spent_cents"], 1500);
-    t.iphone(wallet(
-        "Tienda Ajena",
-        "1,00 €",
-        "9999",
-        "2026-12-21T10:00:00",
-    ))
-    .await;
-    assert_eq!(t.all().await[1]["excluded"], "untracked_card");
+    let later = wallet("Tienda Uno", "1,00 €", "2222", "2026-12-21T10:00:00");
+    t.iphone_raw(later.to_string().as_bytes()).await;
+    assert_eq!(t.all().await.len(), 1);
 }
 
 #[tokio::test]

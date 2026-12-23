@@ -132,6 +132,17 @@ impl Agent {
 
 // ---------- rows ----------
 
+/// What is known about the card of a payment. Stored in `untracked`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Tracking {
+    /// Configured, or no card at all.
+    Followed = 0,
+    /// Not one of the person's cards.
+    Other = 1,
+    /// It arrived while no card was configured: nobody can tell yet whose it is.
+    Waiting = 2,
+}
+
 #[derive(Clone)]
 pub(crate) struct Row {
     id: i64,
@@ -152,7 +163,9 @@ pub(crate) struct Row {
     card_answered: bool,
     share: i64,
     duplicate_of: Option<i64>,
-    untracked: bool,
+    /// The payment it may repeat is one the person can see.
+    duplicate_open: bool,
+    tracking: Tracking,
     not_mine: bool,
     deleted: bool,
     merged_into: Option<i64>,
@@ -178,7 +191,8 @@ impl Row {
             card_answered: false,
             share: 0,
             duplicate_of: None,
-            untracked: false,
+            duplicate_open: false,
+            tracking: Tracking::Followed,
             not_mine: false,
             deleted: false,
             merged_into: None,
@@ -196,23 +210,28 @@ impl Row {
     fn excluded(&self) -> Option<Excluded> {
         if self.not_mine {
             Some(Excluded::Person)
-        } else if self.untracked {
+        } else if self.tracking == Tracking::Other {
             Some(Excluded::UntrackedCard)
         } else {
             None
         }
     }
+    /// Somebody else's card, told by an automatic notice: kept, but shown nowhere.
+    fn hidden(&self) -> bool {
+        self.tracking == Tracking::Other && !self.manual
+    }
     pub(crate) fn verdict(&self) -> Verdict {
+        let waiting = self.tracking == Tracking::Waiting;
         judge(&Facts {
             kind: self.kind,
             amount_cents: self.amount_cents,
             eur_cents: self.eur_cents,
             mine_cents: self.mine_cents,
-            has_card: self.card_last4.is_some(),
+            has_card: self.card_last4.is_some() && !waiting,
             manual: self.manual,
-            card_answered: self.card_answered,
+            card_answered: self.card_answered && !waiting,
             share_open: self.share == 1,
-            duplicate_open: self.duplicate_of.is_some(),
+            duplicate_open: self.duplicate_open,
             has_category: self.category.is_some(),
             excluded: self.excluded(),
             deleted: self.deleted || self.merged_into.is_some(),
@@ -252,7 +271,12 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
         card_answered: r.get(16)?,
         share: r.get(17)?,
         duplicate_of: r.get(18)?,
-        untracked: r.get(19)?,
+        duplicate_open: false,
+        tracking: match r.get::<_, i64>(19)? {
+            0 => Tracking::Followed,
+            2 => Tracking::Waiting,
+            _ => Tracking::Other,
+        },
         not_mine: r.get(20)?,
         deleted: r.get(21)?,
         merged_into: r.get(22)?,
@@ -261,7 +285,17 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
 
 pub(crate) fn select(c: &Connection, filter: &str, p: impl rusqlite::Params) -> Res<Vec<Row>> {
     let mut q = c.prepare(&format!("SELECT {COLUMNS} FROM payments {filter}"))?;
-    let rows = q.query_map(p, row)?.collect::<Result<_, _>>()?;
+    let mut rows: Vec<Row> = q.query_map(p, row)?.collect::<Result<_, _>>()?;
+    for p in &mut rows {
+        if let Some(of) = p.duplicate_of {
+            // Asking about a payment that is not shown would show it.
+            p.duplicate_open = c.query_row(
+                "SELECT untracked<>1 OR manual FROM payments WHERE id=?",
+                [follow(c, of)?],
+                |r| r.get(0),
+            )?;
+        }
+    }
     Ok(rows)
 }
 fn get(c: &Connection, id: i64) -> Res<Option<Row>> {
@@ -275,11 +309,13 @@ fn live(c: &Connection, id: i64) -> Res<Row> {
 }
 /// Every payment still shown, newest first.
 fn listed(c: &Connection) -> Res<Vec<Row>> {
-    select(
+    let mut all = select(
         c,
         "WHERE deleted=0 AND merged_into IS NULL ORDER BY occurred_at DESC, id DESC",
         [],
-    )
+    )?;
+    all.retain(|p| !p.hidden());
+    Ok(all)
 }
 /// Where a payment ended up after being joined with others.
 fn follow(c: &Connection, mut id: i64) -> Res<i64> {
@@ -310,7 +346,7 @@ fn save(c: &Connection, p: &Row) -> Res<()> {
         params![
             p.id, p.occurred_at, p.at_utc, p.merchant, p.kind.as_str(), p.amount_cents, p.currency, p.eur_cents, p.mine_cents, p.card_last4,
             p.category.map(Category::as_str), p.proposal.map(|x| x.0.as_str()), p.proposal.map(|x| x.1.as_str()), p.note, p.manual,
-            p.edited, p.card_answered, p.share, p.duplicate_of, p.untracked, p.not_mine, p.deleted, p.merged_into
+            p.edited, p.card_answered, p.share, p.duplicate_of, p.tracking as i64, p.not_mine, p.deleted, p.merged_into
         ],
     )?;
     Ok(())
@@ -379,6 +415,16 @@ fn configured(c: &Connection, last4: &str) -> Res<bool> {
         [last4],
         |r| r.get(0),
     )?)
+}
+/// Whose card an automatic notice names. Without any card configured there is nothing to compare with.
+fn tracking(c: &Connection, last4: &str) -> Res<Tracking> {
+    Ok(if configured(c, last4)? {
+        Tracking::Followed
+    } else if cards(c)?.is_empty() {
+        Tracking::Waiting
+    } else {
+        Tracking::Other
+    })
 }
 pub(crate) fn four_digits(s: &str) -> bool {
     s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit())
@@ -472,10 +518,13 @@ pub enum Outcome {
     Merged,
     /// Stored and waiting for the person.
     Review,
+    /// Paid with a card that is not the person's: nothing to see and nothing to retry.
+    Ignored,
 }
 
 pub struct Received {
-    pub id: i64,
+    /// None when ignored.
+    pub id: Option<i64>,
     pub outcome: Outcome,
     pub counts: bool,
     pub issues: Vec<Issue>,
@@ -591,7 +640,7 @@ fn understand(c: &Connection, today: NaiveDate, by: Agent, i: &PaymentIn) -> Res
         None => None,
     };
     if let Some(card) = &p.card_last4 {
-        p.untracked = !configured(c, card)?;
+        p.tracking = tracking(c, card)?;
     }
     if kind.sign() != 0 {
         p.category = rule;
@@ -618,7 +667,8 @@ fn ask_whose(c: &Connection, p: &mut Row) -> Res<()> {
     Ok(())
 }
 
-/// Payments that could be this one told again, closest first. Deleted and excluded ones too.
+/// Payments that could be this one told again, closest first. Deleted and excluded ones too; those
+/// that are not shown, only when there is no other.
 fn candidates(c: &Connection, p: &Row) -> Res<Vec<Row>> {
     let Some(amount) = p.amount_cents else {
         return Ok(Vec::new());
@@ -634,6 +684,9 @@ fn candidates(c: &Connection, p: &Row) -> Res<Vec<Row>> {
         .filter(|o| apart(p, o) <= 86_400)
         .filter(|o| !matches!((&p.card_last4, &o.card_last4), (Some(a), Some(b)) if a != b))
         .collect();
+    if near.iter().any(|o| !o.hidden()) {
+        near.retain(|o| !o.hidden());
+    }
     near.sort_by_key(|o| (o.deleted, apart(p, o), o.id));
     Ok(near)
 }
@@ -655,7 +708,7 @@ fn join_or_ask(p: &Row, mut near: Vec<Row>) -> Route {
         } else {
             similar(&p.merchant, &o.merchant) && (close || same_day)
         };
-        !o.deleted && merchant
+        !o.deleted && !o.hidden() && merchant
     };
     match near.first() {
         Some(_) if clear => Route::Join(Box::new(near.remove(0))),
@@ -683,7 +736,7 @@ fn route_source(c: &Connection, by: Agent, i: &PaymentIn, p: &Row) -> Res<Route>
     Ok(match seen(c, i, timed)? {
         Seen::Retry(id) => Route::Already { id, attach: false },
         // The iPhone cannot act on an error, so both stay; an agent can, so it gets one.
-        Seen::MayRepeat(_) if i.external_id.is_some() && by != Agent::Iphone => {
+        Seen::MayRepeat(_) if i.external_id.is_some() && by != Agent::Iphone && !p.hidden() => {
             return Err(Error::conflict("Ese external_id ya se usó con otros datos. No se ha guardado nada: repite con los mismos datos o usa otro id si es otro pago."))
         }
         Seen::MayRepeat(id) => Route::New(Some(id)),
@@ -842,7 +895,7 @@ fn fill(c: &Connection, into: &mut Row, from: &Row) -> Res<()> {
     if into.card_last4.is_none() && !into.card_answered {
         if let Some(card) = &from.card_last4 {
             into.card_last4 = Some(card.clone());
-            into.untracked = !configured(c, card)?;
+            into.tracking = tracking(c, card)?;
         }
     }
     if into.category.is_none() && into.kind.sign() != 0 {
@@ -865,6 +918,16 @@ pub fn receive(c: &mut Connection, now: Now, by: Agent, i: &PaymentIn) -> Res<Re
         Some(keys) => route_email(&tx, by, i, &p, keys)?,
         None => route_source(&tx, by, i, &p)?,
     };
+    let ignored = Received {
+        id: None,
+        outcome: Outcome::Ignored,
+        counts: false,
+        issues: Vec::new(),
+    };
+    // Another card never makes a payment nor touches one, unless this very notice was already stored.
+    if p.hidden() && !matches!(route, Route::Already { .. }) {
+        return Ok(ignored);
+    }
     let receipt = |id: i64| {
         add_receipt(
             &tx,
@@ -902,15 +965,19 @@ pub fn receive(c: &mut Connection, now: Now, by: Agent, i: &PaymentIn) -> Res<Re
             (id, Outcome::Created)
         }
     };
-    let verdict = get(&tx, id)?.ok_or_else(Error::internal)?.verdict();
+    let saved = get(&tx, id)?.ok_or_else(Error::internal)?;
+    let verdict = saved.verdict();
     tx.commit()?;
+    if saved.hidden() {
+        return Ok(ignored);
+    }
     let outcome = if outcome == Outcome::Created && !verdict.issues.is_empty() {
         Outcome::Review
     } else {
         outcome
     };
     Ok(Received {
-        id,
+        id: Some(id),
         outcome,
         counts: verdict.counts,
         issues: verdict.issues,
@@ -1038,9 +1105,10 @@ fn apply(c: &Connection, p: &mut Row, e: &PaymentEdit) -> Res<()> {
     }
     // Removing a card only affects new payments: only a changed card is looked up again.
     if e.card_last4 != p.card_last4 || p.id == 0 {
-        p.untracked = match &e.card_last4 {
-            Some(d) => !configured(c, d)?,
-            None => false,
+        p.tracking = match &e.card_last4 {
+            Some(d) if p.manual && !configured(c, d)? => Tracking::Other,
+            Some(d) if !p.manual => tracking(c, d)?,
+            _ => Tracking::Followed,
         };
     }
     p.merchant = e.merchant.trim().to_string();
@@ -1212,9 +1280,9 @@ pub fn resolve(c: &mut Connection, id: i64, r: &Resolution) -> Res<()> {
         Resolution::Fx(eur) => p.eur_cents = Some(positive(*eur)?),
         Resolution::Card(card) => {
             p.card_answered = true;
-            p.untracked = match card {
-                Some(d) => !configured(&tx, d)?,
-                None => false,
+            p.tracking = match card {
+                Some(d) => tracking(&tx, d)?,
+                None => Tracking::Followed,
             };
             p.card_last4.clone_from(card);
         }
@@ -1794,7 +1862,8 @@ pub fn between(c: &Connection, from: &str, to: &str) -> Res<Vec<Entry>> {
     if !(0..31).contains(&(last - first).num_days()) {
         return Err(Error::bad("El rango va de «desde» a «hasta», con 31 días como máximo. Pide varios rangos si necesitas más."));
     }
-    let rows = select(c, "WHERE merged_into IS NULL AND substr(occurred_at,1,10) BETWEEN ?1 AND ?2 ORDER BY occurred_at DESC, id DESC", [from, to])?;
+    let mut rows = select(c, "WHERE merged_into IS NULL AND substr(occurred_at,1,10) BETWEEN ?1 AND ?2 ORDER BY occurred_at DESC, id DESC", [from, to])?;
+    rows.retain(|p| !p.hidden());
     rows.into_iter()
         .map(|p| {
             let v = p.verdict();
@@ -1898,6 +1967,10 @@ pub fn save_cards(c: &mut Connection, list: &[Card]) -> Res<()> {
             "UPDATE payments SET untracked=0 WHERE card_last4=?",
             [&k.last4],
         )?;
+    }
+    // What was waiting to know the person's cards and was paid with another one.
+    if !list.is_empty() {
+        tx.execute("UPDATE payments SET untracked=1 WHERE untracked=2", [])?;
     }
     tx.commit()?;
     Ok(())

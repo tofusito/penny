@@ -59,7 +59,9 @@ function Answer({ ctx, p, issue, settings, settingsError }: { ctx: Ctx; p: Payme
   const [done, setDone] = useState(false);
   useEffect(() => setDone(false), [p]);
 
+  const shut = busy || done;
   async function send(body: Resolution) {
+    if (done) return;
     try {
       await api("POST", `/payments/${p.id}/resolve`, body);
       setDone(true);
@@ -70,7 +72,7 @@ function Answer({ ctx, p, issue, settings, settingsError }: { ctx: Ctx; p: Payme
     }
   }
   const tap = (body: Resolution) => done || once(async () => { setError(""); try { await send(body); } catch (e) { setError(ctx.fail(e)); } });
-  const choice = (label: ReactNode, body: Resolution, cls = "") => <button className={"btn " + cls} aria-disabled={busy || done} onClick={() => tap(body)}>{label}</button>;
+  const choice = (label: ReactNode, body: Resolution, cls = "") => <button className={"btn " + cls} aria-disabled={shut} onClick={() => tap(body)}>{label}</button>;
   const amountOf = (f: FormData, name: string) => { const v = cents(String(f.get(name) ?? "")); if (v === null || v === 0) throw new Error("Escribe un importe, por ejemplo 12,50"); return v; };
   const texts = p.receipts.filter(r => r.text);
 
@@ -90,13 +92,22 @@ function Answer({ ctx, p, issue, settings, settingsError }: { ctx: Ctx; p: Payme
   } else if (issue === "category") {
     const proposed = p.proposal?.category;
     body = <>
-      {proposed && <button className="btn pri proposal" aria-disabled={busy} onClick={() => tap({ issue, category: proposed, remember })}><Art of={proposed} /><span><b>{NAME[proposed]}</b><span>Lo propone tu asistente</span></span></button>}
-      <div className="chips" role="group" aria-label="Bolsillos">{CATEGORIES.filter(c => c !== proposed).map(c => <button key={c} className={`pick c-${c}`} aria-disabled={busy} onClick={() => tap({ issue, category: c, remember })}><Art of={c} />{NAME[c]}</button>)}</div>
+      {proposed && <button className="btn pri proposal" aria-disabled={shut} onClick={() => tap({ issue, category: proposed, remember })}><Art of={proposed} /><span><b>{NAME[proposed]}</b><span>Lo propone tu asistente</span></span></button>}
+      <div className="chips" role="group" aria-label="Bolsillos">{CATEGORIES.filter(c => c !== proposed).map(c => <button key={c} className={`pick c-${c}`} aria-disabled={shut} onClick={() => tap({ issue, category: c, remember })}><Art of={c} />{NAME[c]}</button>)}</div>
       {p.merchant && <label className="check"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />Recordar para {p.merchant}</label>}
+    </>;
+  } else if (issue === "card" && settings && !settings.cards.length) {
+    // Without cards there is nothing to compare with: adding them answers this by itself.
+    body = <>
+      <p>{p.card_last4 ? `Llegó con una tarjeta acabada en ${p.card_last4}. ` : ""}Añade tus tarjetas en Ajustes y aquí solo quedarán tus pagos.</p>
+      <div className="choices col">
+        <a className="btn pri" href="#/ajustes">Añadir mis tarjetas</a>
+        {!p.card_last4 && choice("En efectivo, sin tarjeta", { issue, card_last4: null })}
+      </div>
     </>;
   } else if (issue === "card") {
     body = settings ? <div className="choices col">
-      {settings.cards.map(c => <button key={c.last4} className="btn" aria-disabled={busy} onClick={() => tap({ issue, card_last4: c.last4 })}>{c.name}, {c.last4} ({c.type === "credit" ? "crédito" : "débito"})</button>)}
+      {settings.cards.map(c => <button key={c.last4} className="btn" aria-disabled={shut} onClick={() => tap({ issue, card_last4: c.last4 })}>{c.name}, {c.last4} ({c.type === "credit" ? "crédito" : "débito"})</button>)}
       {choice("En efectivo, sin tarjeta", { issue, card_last4: null })}
     </div> : settingsError ? <p className="form-error">{settingsError}</p> : <Loading />;
   } else if (issue === "share") {
@@ -133,7 +144,7 @@ function Answer({ ctx, p, issue, settings, settingsError }: { ctx: Ctx; p: Payme
     <>
       {body}
       <p className="form-error" role="alert">{error}</p>
-      <button className="link not-mine" aria-disabled={busy} onClick={() => tap({ issue, action: "not_mine" })}>No es mío</button>
+      <button className="link not-mine" aria-disabled={shut} onClick={() => tap({ issue, action: "not_mine" })}>No es mío</button>
     </>
   );
 }

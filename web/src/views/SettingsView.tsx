@@ -42,7 +42,7 @@ export function SettingsView({ ctx, month, setMonth, onLeave }: { ctx: Ctx; mont
           {!s ? !settings.error && <Loading /> : <>
             <section aria-labelledby="s-cards" className="panel">
               <h2 id="s-cards">Tarjetas</h2>
-              {!s.cards.length && <p>Sin tarjetas todavía. Los pagos con una tarjeta no seguida no suman.</p>}
+              <p>{s.cards.length ? "Solo entran los avisos de pagos hechos con estas tarjetas." : "Sin tarjetas todavía. Lo que llegue espera en «Por revisar» hasta que añadas las tuyas."}</p>
               <ul className="list">{s.cards.map(c => <li key={c.last4}>
                 <button className="item" onClick={() => setCard(c)}><span className={"plastic " + c.type} aria-hidden="true">{c.last4}</span><span><b>{c.name}</b><span className="meta">Acabada en {c.last4}, {c.type === "credit" ? "crédito" : "débito"}{linked(c) ? `. Sale de ${linked(c)}` : ""}</span></span></button>
                 <button className="icon-btn" aria-label={`Quitar la tarjeta ${c.name}`} aria-disabled={busy} onClick={() => act(() => api("PUT", "/settings/cards", s.cards.filter(x => x !== c)), `Tarjeta ${c.name} quitada`, () => api("PUT", "/settings/cards", s.cards))}><Icon of="close" /></button>

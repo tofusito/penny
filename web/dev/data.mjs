@@ -63,6 +63,14 @@ export function scenario(name) {
   if (name === "negativo") { s.accounts[0].money.reading.cents = -31240; s.accounts = s.accounts.slice(0, 1); s.history = s.history.map((h, i) => point(h.date, { daily: -31240 + (s.history.length - i) * 900, savings: 0, emergency: 0, investment: 0 })); }
   if (name === "negativo") s.payments.unshift(P(0, "12:00", "Vuelos Cierzo", 98050, "viajes", { card_last4: "3333" }));
   if (name === "reparto") Object.values(s.plans)[0].allocations[0].cents = 190000;
+  if (name === "sintarjetas") {
+    s.cards = [];
+    s.payments = [
+      P(0, "09:14", "Café Lorenzo", 280, "comida", { counts: false, issues: ["card"] }),
+      P(1, "12:00", "Farmacia Olmo", 1275, "salud", { card_last4: null, counts: false, issues: ["card"] }),
+    ];
+  }
+  if (name === "devuelto") s.payments = [P(0, "09:14", "Librería Faro", 1500, "compras", { kind: "refund" })];
   if (name === "largo") {
     const long = "Cooperativa de consumo responsable y productos de proximidad de la Ribera Alta, sociedad limitada unipersonal";
     Object.assign(s.payments[0], { merchant: long, amount_cents: 123456789, eur_cents: 123456789, note: "nota_sin_espacios_".repeat(12) });

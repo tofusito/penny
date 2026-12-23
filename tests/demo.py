@@ -61,6 +61,11 @@ def manual(day, merchant, cents, category, card=None, mine=None, kind="purchase"
 if call("GET", "/api/payments")["items"]:
     sys.exit("This copy already has payments. Start an empty one.")
 
+# It arrives before any card is set up, so it waits; saving the cards hides it, because it is not one of them.
+wallet("2026-12-21", "16:00", "Tienda Ajena", 5600, "9999")
+if call("GET", "/api/review")[0]["issues"] != ["card", "category"]:
+    sys.exit("Without cards a payment has to wait.")
+
 # Accounts and investments, all invented. The fund's ISIN and the symbols do not exist.
 def account(name, group, cents, quote=None, units=None):
     return call("POST", "/api/accounts", {"name": name, "group": group, "cents": cents, "quote": quote, "units": units})["id"]
@@ -135,8 +140,8 @@ wallet("2026-12-17", "10:15", "Hotel Imaginario", 0, amount="96,00 GBP")        
 call("POST", "/ingest", {"merchant": "Kiosco Inventado", "amount": "4,20 €", "occurred_at": "2026-12-16T13:00:00"}, IPHONE)  # card
 wallet("2026-12-15", "09:30", "Restaurante Ficticio", -2000)                                                      # share
 agent(FINO, "email", "mail-floristeria", merchant="Floristeria Ejemplo", amount="22,50 €", occurred_at="2026-12-20", card_last4="2222", category="compras")  # category with proposal
-# A card that is not set up: shown, never counted.
-wallet("2026-12-21", "16:00", "Tienda Ajena", 5600, "9999")
+# Another person's card, once the cards are set up: it leaves nothing.
+wallet("2026-12-21", "16:05", "Tienda Ajena", 700, "9999")
 
 # What only time or the price reader could produce, written straight into the test database.
 if DB:

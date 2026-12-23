@@ -24,7 +24,7 @@ Wallet does not trigger on online purchases. Labels can change between iOS versi
 | `card` | Last four digits, or the card name configured in the app |
 | `text` | Whole notice, only for `notification` |
 
-The answer is always `{"saved":true}`. Anything unreadable is stored and waits in "Por revisar".
+The answer is `{"saved":true}`, or `{"saved":false,"ignored":true}` when the payment was made with a card that is not in the settings: it is left out on purpose, so do not send it again. Anything unreadable is stored and waits in "Por revisar".
 
 ## Wallet automation
 

@@ -133,6 +133,26 @@ with sync_playwright() as p:
     check("'No es mío' removes the case", page.locator(".title .meta").inner_text() != before)
     ctx.close()
 
+    # Without cards, what arrives waits and the way out is to add them
+    ctx, page = open_page("/?s=sintarjetas#/revisar"); case = page.locator(".case")
+    check("the ending it came with is shown", "acabada en 1111" in case.inner_text(), case.inner_text())
+    check("cash is not offered when there was a card", case.get_by_role("button", name=re.compile("efectivo")).count() == 0)
+    case.get_by_role("link", name="Añadir mis tarjetas").click(); settle(page)
+    check("adding cards leads to settings", "#/ajustes" in page.url and "espera en «Por revisar»" in page.inner_text("main"), page.url)
+    page.goto(base + "/#/revisar"); settle(page)
+    page.get_by_role("button", name="Dejar para luego").click(); settle(page)
+    case.get_by_role("button", name=re.compile("efectivo")).click(); settle(page)
+    check("a payment without card can still be cash", page.locator(".title .meta").inner_text() == "Queda uno", page.inner_text("main"))
+    ctx.close()
+
+    # Another person's card shows nowhere, and more refunds than purchases read as money back
+    ctx, page = open_page("/?s=normal#/historial")
+    check("another person's card is not in the list", "El Recodo" not in page.inner_text("main") and "no seguida" not in page.inner_text("main"))
+    page.goto(base + "/?s=devuelto#/ano"); settle(page)
+    card = page.locator(".year-card").inner_text().replace("\xa0", " ")
+    check("a year of refunds says money back", "Te han devuelto" in card and "-" not in card.split("€")[0] and "−" not in card.split("€")[0], card)
+    ctx.close()
+
     # Setup from nothing, then settings
     ctx, page = open_page("/?s=vacio#/mes")
     text = page.inner_text("main")

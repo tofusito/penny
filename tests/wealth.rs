@@ -179,7 +179,9 @@ async fn only_what_counts_after_the_reading_comes_out_of_the_balance() {
 
     // Waiting for a decision, not mine, another card, the card bill and an own transfer: none of them.
     paid(&t, "40,00 USD", "1111", "2026-12-14T09:00:00").await; // No euros yet.
-    paid(&t, "50,00 €", "9999", "2026-12-14T10:00:00").await;
+    let mut other = edit("Con otra tarjeta", 5000, "2026-12-14T10:00:00");
+    other["card_last4"] = json!("9999");
+    t.ok("POST", "/api/payments", other).await;
     t.iphone(wallet(
         "Liquidación tarjeta de crédito",
         "60,00 €",

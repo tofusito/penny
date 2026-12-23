@@ -7,7 +7,7 @@ base, out = sys.argv[1], pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exis
 problems, count = [], 0
 VIEWS = {"mes": "#/mes", "bolsillos": "#/bolsillos", "bolsillo-comida": "#/bolsillos/comida", "historial": "#/historial", "ano": "#/ano", "ano-comida": "#/ano/comida", "inversiones": "#/inversiones", "ahorro": "#/ahorro", "revisar": "#/revisar", "ajustes": "#/ajustes"}
 STATES = [("normal", v) for v in VIEWS] + [("vacio", v) for v in VIEWS if v != "bolsillo-comida"] + [("largo", v) for v in VIEWS if v != "revisar"] + [("error", v) for v in ("mes", "historial", "ano", "inversiones", "ahorro", "revisar")] + [
-    ("negativo", "mes"), ("negativo", "bolsillos"), ("negativo", "ano"), ("negativo", "ahorro"), ("reparto", "mes"), ("caducada", "mes"), ("clave", "mes"), ("undia", "ahorro"), ("uno", "ahorro"), ("uno", "inversiones")]
+    ("negativo", "mes"), ("negativo", "bolsillos"), ("negativo", "ano"), ("negativo", "ahorro"), ("reparto", "mes"), ("sintarjetas", "mes"), ("sintarjetas", "revisar"), ("sintarjetas", "ajustes"), ("devuelto", "mes"), ("devuelto", "ano"), ("caducada", "mes"), ("clave", "mes"), ("undia", "ahorro"), ("uno", "ahorro"), ("uno", "inversiones")]
 ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else []  # one width and theme, and one share of the states, so parts can run at the same time
 if len(sys.argv) > 4: nth, parts = map(int, sys.argv[4].split("/")); STATES = STATES[nth::parts]
 

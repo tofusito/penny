@@ -35,8 +35,8 @@ export function YearView({ ctx, year, setYear, setMonth, open }: { ctx: Ctx; yea
       ) : (
         <div className={"year" + (stale ? " stale" : "")} aria-busy={stale}>
           <section className="year-card" aria-labelledby="year-total">
-            <p id="year-total">{data.year === last ? "Llevas gastado este año" : `Gastaste en ${data.year}`}</p>
-            <Amount cents={shown.spent_cents} />
+            <p id="year-total">{shown.spent_cents < 0 ? "Te han devuelto" : data.year === last ? "Llevas gastado este año" : `Gastaste en ${data.year}`}</p>
+            <Amount cents={Math.abs(shown.spent_cents)} />
             <p className="meta">{payments(shown.count)}{usual(shown.average_cents)}</p>
             <Columns data={data} by={m => (key ? m.by_category[key] ?? 0 : m.spent_cents)} see={see} />
           </section>

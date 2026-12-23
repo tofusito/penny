@@ -20,13 +20,15 @@ function derive(p, s) {
   return p;
 }
 const value = p => (p.kind === "refund" ? -1 : 1) * (p.mine_cents ?? p.eur_cents);
+/** Another person's card, told by an automatic notice: kept, but shown nowhere. */
+const shown = p => p.excluded !== "untracked_card" || p.receipts.some(r => r.source === "manual");
 const newest = (a, b) => b.occurred_at.localeCompare(a.occurred_at) || b.id - a.id;
 const sum = list => list.reduce((t, p) => t + value(p), 0);
 /** Spent the month before, up to the same day while `m` is the current month. Null when nothing counted. */
 function before(s, m) {
   const last = shift(m, -1), until = m === today.slice(0, 7) ? last + today.slice(7) : last + "-99";
-  const list = s.payments.filter(p => p.occurred_at.startsWith(last) && p.occurred_at.slice(0, 10) <= until && derive(p).counts);
-  return list.length ? sum(list) : null;
+  const list = s.payments.filter(p => p.occurred_at.startsWith(last) && derive(p).counts);
+  return list.length ? sum(list.filter(p => p.occurred_at.slice(0, 10) <= until)) : null;
 }
 function shops(list) {
   const by = Map.groupBy(list, p => p.merchant);
@@ -48,7 +50,7 @@ function year(s, y) {
 function month(s, m) {
   const from = Object.keys(s.plans).filter(k => k <= m).sort().at(-1) ?? null;
   const plan = from ? s.plans[from] : { salary_cents: null, allocations: [], caps: {} };
-  const list = s.payments.filter(p => p.occurred_at.startsWith(m)).sort(newest);
+  const list = s.payments.filter(p => shown(p) && p.occurred_at.startsWith(m)).sort(newest);
   const counted = list.filter(p => derive(p).counts);
   const spent = counted.reduce((t, p) => t + value(p), 0);
   const allowance = plan.salary_cents === null ? null : plan.salary_cents - plan.allocations.reduce((t, a) => t + a.cents, 0);
@@ -119,7 +121,7 @@ function route(s, method, url, body) {
   }
   if (path === "/payments" && method === "GET") {
     const text = (q.get("q") ?? "").toLowerCase();
-    const all = s.payments.map(p => derive(p)).filter(p => (!text || (p.merchant + " " + p.note).toLowerCase().includes(text))
+    const all = s.payments.map(p => derive(p)).filter(p => shown(p) && (!text || (p.merchant + " " + p.note).toLowerCase().includes(text))
       && (!q.get("month") || p.occurred_at.startsWith(q.get("month"))) && (!q.get("category") || p.category === q.get("category"))).sort(newest);
     const at = +q.get("before") || 0, next = all.length > at + 50 ? String(at + 50) : null;
     return [200, { items: all.slice(at, at + 50), next }];

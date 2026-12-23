@@ -183,13 +183,14 @@ with sync_playwright() as p:
         settle(page)
         check("new salary moves this month", get(f"/month/{NOW}")["left_cents"] - left == 10000)
         check("and not the one before", get("/month/2026-11")["left_cents"] == old)
+        ajena = lambda: get(f"/payments?month={NOW}&q=ajena")["items"]
+        check("another person's card is nowhere to be seen", not ajena() and not any("Ajena" in x["merchant"] for x in get("/review") + get(f"/month/{NOW}")["payments"]), ajena())
         page.get_by_role("button", name="Añadir tarjeta").click()
         sheet.get_by_label("Nombre").fill("Nueva")
         sheet.get_by_label("Últimas 4 cifras").fill("9999")
         sheet.get_by_role("button", name="Guardar tarjeta").click()
         settle(page)
-        foreign = next(x for x in get(f"/payments?month={NOW}&q=ajena")["items"])
-        check("adding the card includes its payment", foreign["excluded"] is None, foreign)
+        check("adding the card brings back what was kept, and only that", [(x["excluded"], x["eur_cents"]) for x in ajena()] == [(None, 5600)], ajena())
         ctx.close()
 
     def networth():

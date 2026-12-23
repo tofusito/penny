@@ -278,14 +278,18 @@ async fn ingest(State(a): S, r: Request) -> Res<Json<Value>> {
     if body.is_empty() {
         return Err(Error::bad("El aviso está vacío."));
     }
-    store::receive(
+    let done = store::receive(
         &mut a.db(),
         a.now(),
         Agent::Iphone,
         &store::from_iphone(&body),
     )?;
-    // Nothing else: whoever holds this key learns nothing.
-    Ok(Json(json!({ "saved": true })))
+    // Whoever holds this key learns nothing about what is stored, only that another card is left out.
+    Ok(Json(if done.outcome == store::Outcome::Ignored {
+        json!({ "saved": false, "ignored": true })
+    } else {
+        json!({ "saved": true })
+    }))
 }
 async fn mcp_post(State(a): S, r: Request) -> Res<Response> {
     let by = a.keys.agent(r.headers()).await?;

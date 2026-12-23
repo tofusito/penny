@@ -19,7 +19,7 @@ cp .env.example .env   # set APP_PASSWORD, 12 characters or more
 docker compose up -d --build
 ```
 
-Open `http://<your-server>:8080`. The build runs the tests: if they fail, there is no image. Then add your cards (last four digits) in the settings; payments from other cards are shown but not counted.
+Open `http://<your-server>:8080`. The build runs the tests: if they fail, there is no image. Then add your cards (last four digits) in the settings; notices of payments made with any other card are ignored. Until you add the first one, everything waits in the review list.
 
 Outside your network, put it behind an HTTPS proxy or tunnel that sends `X-Forwarded-Proto: https`.
 
