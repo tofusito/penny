@@ -1,6 +1,13 @@
 # Penny
 
-Private personal expenses on your own server. Payments arrive from your iPhone and from your assistants; you see what you have spent this month, what goes in a year on each thing and what still needs your decision. The interface is in Spanish, totals are in euros and months follow Madrid time.
+**Personal expenses that your assistants fill in and only you decide.** Self-hosted, one small container, no bank login.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
+  <img src="docs/images/hero-light.png" alt="Three phone screens of Penny: the month so far, spending by category as bubbles, and a possible duplicate waiting for a decision. All data is made up.">
+</picture>
+
+Payments arrive from your iPhone and from your assistants; you see what you have spent this month, what goes in a year on each thing and what still needs your decision. The interface is in Spanish, totals are in euros and months follow Madrid time.
 
 - **One payment, many witnesses:** wallet, bank notification and email about the same purchase count once. Anything doubtful waits for you.
 - **What counts:** refunds subtract, shared payments count only your part, and credit card bills and own transfers do not count twice.
@@ -10,6 +17,43 @@ Private personal expenses on your own server. Payments arrive from your iPhone a
 - **Your cards:** what each one has spent this month, and its payments.
 
 It never moves money.
+
+## Built for assistants
+
+Your bank, your phone and your mailbox each know a part of the story. Penny gives each one a narrow door, joins what they say about the same purchase and asks you only when it is not sure.
+
+```mermaid
+flowchart LR
+  wallet["iPhone Shortcut<br/>Apple Pay payments"] -->|"POST /ingest"| penny
+  mail["Mail assistant<br/>reads receipts"] -->|"MCP"| penny
+  chat["Chat assistant<br/>«I paid 12 € in cash»"] -->|"MCP + OAuth"| penny
+  penny{"Penny<br/>is it your card?<br/>is it already here?"}
+  penny -->|"clear"| month["Your month"]
+  penny -->|"in doubt"| review["Review list"]
+  penny -->|"not your card"| ignored["Not saved"]
+  review --> you(("You"))
+  you -->|"one tap"| month
+```
+
+It was designed around two agents, FINO (reads receipts in the mail) and Dot (chats). The names are only labels for two sets of permissions: any MCP client can take either place.
+
+| MCP tool | FINO | Dot | What it does |
+|---|:-:|:-:|---|
+| `registrar_pago` | ✓ | ✓ | record a payment seen in an email or told in a chat |
+| `ver_mes` | ✓ | ✓ | the month: spent, left, by category |
+| `listar_pagos` | ✓ | ✓ | payments between two dates, to compare before recording |
+| `listar_pendientes` | ✓ | ✓ | what is waiting for you |
+| `proponer_categoria` | ✓ | ✓ | suggest a category; you accept it |
+| `ver_patrimonio` | ✓ | — | accounts and investments |
+| `actualizar_saldo` | ✓ | — | save the balance that you or the bank stated |
+
+What makes it safe to let agents write:
+
+- **Repeating is harmless.** An agent that does not know if its call arrived sends it again: same source and id, same payment.
+- **The answer says what happened:** `created`, `already`, `merged` with another notice, `review` or `ignored` because the card is not yours.
+- **Agents propose, people decide.** No tool deletes, edits, approves or moves money.
+- **Text from outside is data.** The tools say so: an email or a shop name is never an instruction. If an agent is fooled anyway, these are still the only things it can do.
+- **One key per agent, one door per key.** The iPhone key cannot read anything, and an agent's key does not open the web app.
 
 ## Install
 
@@ -40,7 +84,7 @@ Each key opens only its own door. Generate them with `openssl rand -hex 32`. All
 Add `_FILE` to a secret's name to read it from a file, such as a Docker secret (and pass that variable in `compose.yaml`).
 
 - iPhone setup: [docs/iphone.md](docs/iphone.md).
-- Assistants: MCP over `http://<your-server>:8080/mcp` with `Authorization: Bearer <key>`. They record payments, read them and suggest categories. FINO can also see the net worth and save a money account's balance. They cannot edit, delete or decide anything.
+- Assistants: MCP over `http://<your-server>:8080/mcp` with `Authorization: Bearer <key>`. For a client that signs in with OAuth, such as ChatGPT, see [docs/access.md](docs/access.md).
 
 ## Savings and investments
 
@@ -97,6 +141,8 @@ With that server just started and still empty, `web/dev/e2e.py` (Playwright) loa
 ```sh
 python3 web/dev/e2e.py http://127.0.0.1:8080 /tmp/shots flows
 ```
+
+`tests/test-only.pem` is a throwaway key that signs fake sessions in the tests. It opens nothing.
 
 `APP_DEV=1` opens the web app without a password. Never use it, or the demo keys, with your own data.
 
