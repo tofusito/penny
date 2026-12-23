@@ -46,9 +46,11 @@ fn routes() -> Vec<(&'static str, &'static str, Value)> {
         ("GET", "/api/year/2026", Value::Null),
         ("GET", "/api/payments", Value::Null),
         ("POST", "/api/payments", e.clone()),
+        ("GET", "/api/payments/1", Value::Null),
         ("PUT", "/api/payments/1", e),
         ("DELETE", "/api/payments/1", Value::Null),
         ("POST", "/api/payments/1/restore", Value::Null),
+        ("POST", "/api/payments/1/mine", Value::Null),
         ("GET", "/api/review", Value::Null),
         (
             "POST",

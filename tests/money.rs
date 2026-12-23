@@ -200,6 +200,28 @@ async fn a_missing_card_is_asked_unless_typed_by_hand() {
         (p["excluded"].as_str(), p["counts"].as_bool()),
         (Some("person"), Some(false))
     );
+
+    // A slip is not final: it waits again for exactly what it still had open.
+    let id = p["id"].as_i64().unwrap();
+    let waits = |list: Value| list.as_array().unwrap().iter().any(|r| r["id"] == id);
+    assert!(!waits(t.get("/api/review").await));
+    let path = format!("/api/payments/{id}/mine");
+    t.ok("POST", &path, Value::Null).await;
+    let p = t.all().await[1].clone();
+    assert_eq!(
+        (&p["excluded"], &p["issues"]),
+        (&Value::Null, &json!(["category"]))
+    );
+    assert!(waits(t.get("/api/review").await));
+    let (status, _) = t.call("POST", "/api/payments/999/mine", Value::Null).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Read by its number it is the same as in the list, until it is deleted.
+    let path = format!("/api/payments/{id}");
+    assert_eq!(t.get(&path).await, p);
+    t.ok("DELETE", &path, Value::Null).await;
+    let (status, _) = t.call("GET", &path, Value::Null).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

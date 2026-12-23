@@ -152,6 +152,9 @@ async fn create(State(a): S, Data(e): Data<PaymentEdit>) -> Res<Response> {
     let id = store::create(&mut a.db(), a.now(), &e)?;
     Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
 }
+async fn payment(State(a): S, Id(id): Id) -> Res<Response> {
+    Ok(Json(store::payment(&a.db(), id)?).into_response())
+}
 async fn update(State(a): S, Id(id): Id, Data(e): Data<PaymentEdit>) -> Res<StatusCode> {
     store::update(&mut a.db(), id, &e)?;
     Ok(StatusCode::NO_CONTENT)
@@ -162,6 +165,10 @@ async fn remove(State(a): S, Id(id): Id) -> Res<StatusCode> {
 }
 async fn restore(State(a): S, Id(id): Id) -> Res<StatusCode> {
     store::set_deleted(&mut a.db(), id, false)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn mine(State(a): S, Id(id): Id) -> Res<StatusCode> {
+    store::set_mine(&mut a.db(), id)?;
     Ok(StatusCode::NO_CONTENT)
 }
 async fn review(State(a): S) -> Res<Response> {
@@ -310,8 +317,9 @@ pub fn router(app: Arc<App>, web_dir: &str) -> Router {
         .route("/history", get(history))
         .route("/year/{year}", get(year))
         .route("/payments", get(payments).post(create))
-        .route("/payments/{id}", put(update).delete(remove))
+        .route("/payments/{id}", get(payment).put(update).delete(remove))
         .route("/payments/{id}/restore", post(restore))
+        .route("/payments/{id}/mine", post(mine))
         .route("/payments/{id}/resolve", post(resolve))
         .route("/review", get(review))
         .route("/plan/{month}", put(plan))

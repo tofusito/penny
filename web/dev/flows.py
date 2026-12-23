@@ -154,24 +154,100 @@ with sync_playwright() as p:
     ctx, page = open_page("/?s=normal#/revisar")
     held = []
     page.route("**/api/review", lambda r: held.append(r))
-    page.get_by_role("button", name="No es mío").click(); page.wait_for_timeout(500)
+    page.get_by_role("button", name="No es mío, no lo cuentes").click(); page.wait_for_timeout(500)
     page.get_by_role("button", name="No es mío").click(force=True); page.wait_for_timeout(200)
     check("an answered card stays shut until it changes", len(held) == 1 and sum("/resolve" in r for r in page.requests) == 1, page.requests)
     held.pop().continue_(); page.wait_for_timeout(100); page.unroute("**/api/review"); settle(page)
-    before = page.locator(".title .meta").inner_text()
+    before, name = page.locator(".title .meta").inner_text(), page.locator(".case-top b").inner_text()
     page.get_by_role("button", name="No es mío").click(); settle(page)
     check("'No es mío' removes the case", page.locator(".title .meta").inner_text() != before)
+    check("and says so", name in page.inner_text(".last") and "no es tuyo" in page.inner_text(".last"), page.inner_text(".last"))
+    page.get_by_role("button", name="Sí es mío").click(); settle(page)
+    check("'Sí es mío' brings it back to the front", page.locator(".title .meta").inner_text() == before and page.locator(".case-top b").inner_text() == name and page.locator(".last").count() == 0)
+    ctx.close()
+
+    # Card and pocket on one screen, with what that shop had last time
+    def review(name="juntos"):
+        ctx, page = open_page(f"/?s={name}#/revisar", expected=True); page.posts = []
+        page.on("request", lambda r: r.method in ("POST", "PUT", "DELETE") and page.posts.append((r.method, r.url.split("/api")[1], r.post_data_json if r.post_data else None)))
+        return ctx, page, page.locator(".case")
+    def bodies(page): return [b for _, u, b in page.posts if u.endswith("/resolve")]
+    pocket = lambda c, n: c.locator(".pick", has_text=n)
+    ctx, page, case = review()
+    check("card and pocket are asked together", page.locator("#ask").inner_text() == "¿Cómo lo apunto?")
+    check("the usual card is chosen and the usual pocket marked", case.locator(".pay[aria-pressed=true]").inner_text().count("Virtual") == 1 and "Última vez" in pocket(case, "Comida").inner_text(), case.inner_text())
+    check("the rest is listed, folded", page.locator(".waiting .row").count() == 5 and page.get_by_role("button", name="Ver los 7").count() == 1, page.inner_text(".waiting"))
+    pocket(case, "Comida").click(); settle(page)
+    check("one tap saves card, then pocket", bodies(page) == [{"issue": "card", "card_last4": "2222"}, {"issue": "category", "category": "comida", "remember": False}], page.posts)
+    check("what was stored stays in sight", "21,35 € en Comida, con Virtual" in page.inner_text(".last").replace("\xa0", " "), page.inner_text(".last"))
+    always = page.get_by_role("button", name="Siempre Mercado del Puente en Comida")
+    always.click(); settle(page)
+    check("'Siempre así' makes the rule", page.posts[-1] == ("PUT", "/rules", {"merchant": "Mercado del Puente", "category": "comida"}) and always.get_attribute("aria-pressed") == "true", page.posts[-1])
+    always.click(); settle(page)
+    check("and a second tap takes it back", page.posts[-1][0] == "DELETE" and always.get_attribute("aria-pressed") == "false", page.posts[-1])
+    page.get_by_role("button", name="Cambiar", exact=True).click(); settle(page)
+    page.locator("dialog select[name=category]").select_option("casa"); page.get_by_role("button", name="Guardar cambios").click(); settle(page)
+    check("'Cambiar' corrects it and the strip follows", "en Casa" in page.inner_text(".last"), page.inner_text(".last"))
+    # A shop without history: nothing is chosen, any order works
+    check("no history, no hints", case.locator(".usual").count() == 0 and case.locator("[aria-pressed=true]").count() == 0)
+    n = len(page.posts); pocket(case, "Ocio").click(); page.wait_for_timeout(200)
+    check("pocket first waits for the card", len(page.posts) == n and "Toca con qué pagaste" in case.inner_text(), page.posts[n:])
+    case.get_by_role("button", name=re.compile("efectivo", re.I)).click(); settle(page)
+    check("then the card saves both", bodies(page)[-2:] == [{"issue": "card", "card_last4": None}, {"issue": "category", "category": "ocio", "remember": False}], page.posts)
+    page.locator(".waiting .row").nth(2).click(); settle(page)
+    check("another one can go first", "Tienda Tres" in case.inner_text() and focused(page).startswith("H2:¿"), case.inner_text())
+    ctx.close()
+    # The pocket fails after the card was stored: the retry sends only the pocket
+    ctx, page, case = review(); lost = []
+    def drop(r):
+        if r.request.post_data_json.get("issue") == "category" and not lost: lost.append(1); return r.abort()
+        r.continue_()
+    page.route("**/resolve", drop)
+    pocket(case, "Comida").click(); settle(page)
+    check("a half save is told and the card is locked", "No hay conexión" in case.inner_text() and case.locator(".pay[aria-disabled=true]").count() == 4, case.inner_text())
+    pocket(case, "Otros").click(); settle(page)
+    check("the retry sends only the pocket", [b["issue"] for b in bodies(page)] == ["card", "category", "category"] and "en Otros, con Virtual" in page.inner_text(".last"), page.posts)
+    ctx.close()
+    # The same half save, but then it turns out not to be ours
+    ctx, page, case = review(); lost.clear(); page.route("**/resolve", drop)
+    pocket(case, "Comida").click(); settle(page)
+    page.get_by_role("button", name="No es mío, no lo cuentes").click(); settle(page)
+    check("'No es mío' still works after a half save", bodies(page)[-1] == {"issue": "category", "action": "not_mine"} and "Ya estaba" not in toast(page) and page.locator(".last").get_by_role("button", name="Sí es mío").count() == 1, page.posts)
+    ctx.close()
+    # Renamed or moved to another month from the strip, it is still there
+    ctx, page, case = review()
+    pocket(case, "Comida").click(); settle(page)
+    for field, value in (("merchant", "Nombre Nuevo"), ("date", "2026-10-05")):
+        page.locator(".last").get_by_role("button", name="Cambiar", exact=True).click(); settle(page)
+        page.locator(f"dialog input[name={field}]").fill(value); page.get_by_role("button", name="Guardar cambios").click(); settle(page)
+        check(f"the strip survives a new {field}", "Nombre Nuevo" in page.locator(".deck").inner_text() and page.locator(".last").get_by_role("button", name="Cambiar", exact=True).count() == 1, page.inner_text("main"))
+    ctx.close()
+    # Bank names without spaces, one question after another, on small phones
+    for width in (320, 360, 390):
+        ctx, page = open_page("/?s=apretado#/revisar", width)
+        wide = lambda: page.evaluate("document.documentElement.scrollWidth") > width
+        bad = ["start"] if wide() else []
+        for i in range(page.locator(".waiting .row").count()):
+            page.locator(".waiting .row").nth(i).click(); settle(page)
+            if wide(): bad.append(page.inner_text("#ask"))
+        check(f"a name without spaces fits at {width}", not bad, bad)
+        ctx.close()
+    # Answered from another device meanwhile: nothing is overwritten
+    ctx, page, case = review()
+    page.evaluate("fetch('/api/review').then(r => r.json()).then(l => fetch(`/api/payments/${l[0].id}/resolve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ issue: 'card', card_last4: '3333' }) }))"); settle(page)
+    page.posts.clear(); pocket(case, "Comida").click(); settle(page)
+    check("another device's answer wins", [b["issue"] for b in bodies(page)] == ["card"] and page.locator("#ask").inner_text() == "¿A qué bolsillo va?" and "Ya estaba" in toast(page), page.posts)
     ctx.close()
 
     # Without cards, what arrives waits and the way out is to add them
     ctx, page = open_page("/?s=sintarjetas#/revisar"); case = page.locator(".case")
     check("the ending it came with is shown", "acabada en 1111" in case.inner_text(), case.inner_text())
-    check("cash is not offered when there was a card", case.get_by_role("button", name=re.compile("efectivo")).count() == 0)
+    check("cash is not offered when there was a card", case.get_by_role("button", name=re.compile("efectivo", re.I)).count() == 0)
     case.get_by_role("link", name="Añadir mis tarjetas").click(); settle(page)
     check("adding cards leads to settings", "#/ajustes" in page.url and "espera en «Por revisar»" in page.inner_text("main"), page.url)
     page.goto(base + "/#/revisar"); settle(page)
-    page.get_by_role("button", name="Dejar para luego").click(); settle(page)
-    case.get_by_role("button", name=re.compile("efectivo")).click(); settle(page)
+    page.locator(".waiting .row").first.click(); settle(page)
+    case.get_by_role("button", name=re.compile("efectivo", re.I)).click(); settle(page)
     check("a payment without card can still be cash", page.locator(".title .meta").inner_text() == "Queda uno", page.inner_text("main"))
     ctx.close()
 

@@ -68,6 +68,8 @@ export function cents(text: string): number | null {
 }
 export const asText = (c: number | null) => (c === null ? "" : (c / 100).toFixed(2).replace(".", ","));
 
+/** The same shop written two ways, near enough to the server's rule. */
+export const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
 export const merchantName = (p: { merchant: string }) => p.merchant || "Comercio sin leer";
 /** Why a payment is left out of the totals. The server decides `counts`; this only words it. */
 export function whyNot(p: Payment): string {

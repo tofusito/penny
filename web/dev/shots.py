@@ -7,7 +7,7 @@ base, out = sys.argv[1], pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exis
 problems, count = [], 0
 VIEWS = {"mes": "#/mes", "bolsillos": "#/bolsillos", "bolsillo-comida": "#/bolsillos/comida", "historial": "#/historial", "ano": "#/ano", "ano-comida": "#/ano/comida", "inversiones": "#/inversiones", "ahorro": "#/ahorro", "revisar": "#/revisar", "ajustes": "#/ajustes"}
 STATES = [("normal", v) for v in VIEWS] + [("vacio", v) for v in VIEWS if v != "bolsillo-comida"] + [("largo", v) for v in VIEWS if v != "revisar"] + [("error", v) for v in ("mes", "historial", "ano", "inversiones", "ahorro", "revisar")] + [
-    ("negativo", "mes"), ("negativo", "bolsillos"), ("negativo", "ano"), ("negativo", "ahorro"), ("reparto", "mes"), ("sintarjetas", "mes"), ("sintarjetas", "revisar"), ("sintarjetas", "ajustes"), ("devuelto", "mes"), ("devuelto", "ano"), ("caducada", "mes"), ("clave", "mes"), ("undia", "ahorro"), ("uno", "ahorro"), ("uno", "inversiones")]
+    ("negativo", "mes"), ("negativo", "bolsillos"), ("negativo", "ano"), ("negativo", "ahorro"), ("reparto", "mes"), ("sintarjetas", "mes"), ("sintarjetas", "revisar"), ("juntos", "revisar"), ("apretado", "revisar"), ("sintarjetas", "ajustes"), ("devuelto", "mes"), ("devuelto", "ano"), ("caducada", "mes"), ("clave", "mes"), ("undia", "ahorro"), ("uno", "ahorro"), ("uno", "inversiones")]
 ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else []  # one width and theme, and one share of the states, so parts can run at the same time
 if len(sys.argv) > 4: nth, parts = map(int, sys.argv[4].split("/")); STATES = STATES[nth::parts]
 
@@ -70,13 +70,14 @@ with sync_playwright() as p:
                     page.keyboard.press("Escape"); page.locator(".row").first.click(); shot(page, tag, "hoja-detalle")
                 if scen == "normal" and view == "revisar":
                     # walk the queue so every kind of question gets a picture
-                    for _ in range(7):
-                        later = page.get_by_role("button", name="Dejar para luego")
+                    for i in range(7):
+                        row = page.locator(".waiting .row").nth(i)
                         ask = page.locator("#ask").inner_text()
                         key = {"¿Es el mismo pago?": "duplicado", "¿Cuánto fue?": "importe", "¿Cuánto fue en euros?": "cambio", "¿Con qué pagaste?": "tarjeta", "¿Qué parte de la devolución es tuya?": "devolucion", "¿A qué bolsillo va?": "categoria"}[ask]
                         shot(page, tag, f"revisar-{key}")
-                        if not later.count(): break
-                        later.click(); page.wait_for_timeout(200)
+                        if not row.count(): break
+                        row.click(); page.wait_for_timeout(200)
+                    page.locator(".pick").first.or_(page.get_by_role("button", name="Toda es mía")).or_(page.get_by_role("button", name="Efectivo")).first.click(); shot(page, tag, "revisar-respondido")
                 ctx.close()
     browser.close()
 print(f"{count} screenshots")

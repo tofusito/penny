@@ -101,9 +101,11 @@ Dot and FINO may read the same mailbox, so the key belongs to the message, never
 | `GET /api/history?months=12` | → `HistoryMonth[]`, oldest first, up to the current month |
 | `GET /api/payments?q=&month=&category=&before=` | → `{items: Payment[], next: string \| null}`, newest first, 50 per page |
 | `POST /api/payments` | `PaymentEdit` → 201 `{id}` |
+| `GET /api/payments/{id}` | → `Payment`; 404 if the list would not show it |
 | `PUT /api/payments/{id}` | `PaymentEdit` → 204. Saving clears the issues it answers |
 | `DELETE /api/payments/{id}` | → 204. Soft: a retry does not bring it back |
 | `POST /api/payments/{id}/restore` | → 204 (undo) |
+| `POST /api/payments/{id}/mine` | → 204. Takes back "not mine": it counts again, or waits for what it still had open |
 | `GET /api/review` | → `Payment[]` with open issues, newest first |
 | `POST /api/payments/{id}/resolve` | `Resolution` → 204; 409 if already resolved |
 | `PUT /api/plan/{YYYY-MM}` | `Plan` → 204. Applies from that month until the next saved plan; earlier months do not change |
@@ -221,6 +223,7 @@ Spending comes first; accounts and investments are apart and never show on openi
 - `Año`: spent in the year, by month, category and shop. A category opens the same page for itself.
 - `Inversiones`: value, market result, evolution and each holding.
 - `Ahorro`: money accounts, emergency fund and evolution. The total of everything is behind "Ver todo junto".
+- `Revisar`: one payment at a time, with everything that one tap can settle: card and pocket are asked together and saved as soon as both are known, card first. The shop's last payment marks the usual card and pocket; nothing is guessed without one. What was just answered stays on top, with a way to change it and to make it a rule; the rest of the queue is listed below.
 - `Revisar` and settings: buttons at the top on phones, in the side rail on wide screens.
 
 Addresses: `#/mes`, `#/bolsillos`, `#/bolsillos/{id}`, `#/historial`, `#/historial/{search}`, `#/ano`, `#/ano/{id}`, `#/inversiones`, `#/ahorro`, `#/revisar`, `#/ajustes`. Old ones keep working: `#/inicio` and `#/gastos` open the month, `#/patrimonio` opens savings.

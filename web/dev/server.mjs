@@ -132,6 +132,7 @@ function route(s, method, url, body) {
   }
   if ((m = path.match(/^\/payments\/(\d+)$/))) {
     const p = find(m[1]); if (!p) return miss;
+    if (method === "GET") return [200, derive(p)];
     if (method === "PUT") { save(s, p, body); return [204]; }
     s.deleted.set(p.id, p); s.payments.splice(s.payments.indexOf(p), 1); return [204];
   }
@@ -139,11 +140,15 @@ function route(s, method, url, body) {
     const p = s.deleted.get(+m[1]); if (!p) return miss;
     s.deleted.delete(p.id); s.payments.push(p); return [204];
   }
+  if ((m = path.match(/^\/payments\/(\d+)\/mine$/))) {
+    const p = find(m[1]); if (!p) return miss;
+    p.excluded = null; p.issues = p.set_aside ?? p.issues; derive(p); return [204];
+  }
   if (path === "/review") return [200, s.payments.filter(p => p.issues.length).sort(newest).map(p => derive(p))];
   if ((m = path.match(/^\/payments\/(\d+)\/resolve$/))) {
     const p = find(m[1]); if (!p) return miss;
     if (!p.issues.includes(body.issue)) return [409, { error: "Ya estaba resuelto." }];
-    if (body.action === "not_mine") { p.excluded = "person"; p.issues = []; derive(p); return [204]; }
+    if (body.action === "not_mine") { p.excluded = "person"; p.set_aside = p.issues; p.issues = []; derive(p); return [204]; }
     p.issues = p.issues.filter(i => i !== body.issue);
     if (body.issue === "duplicate") { if (body.action === "same") s.payments.splice(s.payments.indexOf(p), 1); p.duplicate_of = null; }
     if (body.issue === "category") { p.category = body.category; if (body.remember && p.merchant) rule(s, p.merchant, body.category); }

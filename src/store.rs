@@ -307,6 +307,14 @@ fn live(c: &Connection, id: i64) -> Res<Row> {
         .filter(|p| !p.deleted && p.merged_into.is_none())
         .ok_or_else(|| Error::missing("Ese pago no existe."))
 }
+/// A live payment that the app shows: not one from a card that is not followed.
+fn shown(c: &Connection, id: i64) -> Res<Row> {
+    let p = live(c, id)?;
+    if p.hidden() {
+        return Err(Error::missing("Ese pago no existe."));
+    }
+    Ok(p)
+}
 /// Every payment still shown, newest first.
 fn listed(c: &Connection) -> Res<Vec<Row>> {
     let mut all = select(
@@ -1175,6 +1183,16 @@ pub fn set_deleted(c: &mut Connection, id: i64, deleted: bool) -> Res<()> {
     Ok(())
 }
 
+/// Takes back "not mine": the payment counts again, or waits for what it still had open.
+pub fn set_mine(c: &mut Connection, id: i64) -> Res<()> {
+    let tx = write(c)?;
+    let mut p = shown(&tx, id)?;
+    p.not_mine = false;
+    save(&tx, &p)?;
+    tx.commit()?;
+    Ok(())
+}
+
 pub enum Resolution {
     Same,
     Different,
@@ -1822,6 +1840,13 @@ pub fn payments(c: &Connection, s: &Search) -> Res<Page> {
         items: views(c, &rows)?,
         next,
     })
+}
+
+/// One payment, under the same rules as the list.
+pub fn payment(c: &Connection, id: i64) -> Res<Payment> {
+    views(c, &[shown(c, id)?])?
+        .pop()
+        .ok_or_else(Error::internal)
 }
 
 pub fn review(c: &Connection) -> Res<Vec<Payment>> {

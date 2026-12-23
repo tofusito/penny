@@ -70,6 +70,19 @@ export function scenario(name) {
       P(1, "12:00", "Farmacia Olmo", 1275, "salud", { card_last4: null, counts: false, issues: ["card"] }),
     ];
   }
+  // Card and pocket missing together: a shop with history, one without, and enough others to fold the list.
+  if (name === "juntos" || name === "apretado") {
+    const both = { card_last4: null, counts: false, issues: ["card", "category"] };
+    s.payments = s.payments.filter(p => !p.issues.length);
+    s.payments.push(P(0, "09:20", "Mercado del Puente", 2135, null, both), P(0, "08:10", "Quiosco Luna", 460, null, both),
+      ...["Uno", "Dos", "Tres", "Cuatro", "Cinco", "Seis"].map((n, i) => P(1, `0${i + 1}:00`, `Tienda ${n}`, 1000 + i, null, { issues: ["category"] })));
+  }
+  // The same with a bank name that has no spaces, also as a duplicate.
+  if (name === "apretado") {
+    const tight = "PAYPAL*NORTHWINDINDUSTRIESHOLDINGSLTD", twin = s.payments.find(p => p.merchant === "Tienda Uno");
+    for (const p of s.payments.slice(-8, -5)) p.merchant = tight;
+    Object.assign(twin, { eur_cents: 1000, issues: ["duplicate"], duplicate_of: { id: 1, occurred_at: twin.occurred_at, merchant: "OTRO" + tight, eur_cents: 1000, sources: ["email"] } });
+  }
   if (name === "devuelto") s.payments = [P(0, "09:14", "Librería Faro", 1500, "compras", { kind: "refund" })];
   if (name === "largo") {
     const long = "Cooperativa de consumo responsable y productos de proximidad de la Ribera Alta, sociedad limitada unipersonal";

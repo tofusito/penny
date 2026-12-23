@@ -46,6 +46,10 @@ export function PaymentSheet({ ctx, open, setOpen }: { ctx: Ctx; open: Exclude<O
       ctx.changed({ text: `Borrado: ${merchantName(p)}`, undo: () => api("POST", `/payments/${p.id}/restore`) });
     } catch (e) { ctx.say({ text: ctx.fail(e), bad: true }); }
   });
+  const mine = () => once(async () => {
+    try { await api("POST", `/payments/${p.id}/mine`); close(); ctx.changed({ text: `${merchantName(p)} vuelve a ser tuyo` }); }
+    catch (e) { ctx.say({ text: ctx.fail(e), bad: true }); }
+  });
   return (
     <Sheet title={merchantName(p)} onClose={close}>
       <div className={`ticket c-${p.category ?? "none"}`}>
@@ -67,6 +71,7 @@ export function PaymentSheet({ ctx, open, setOpen }: { ctx: Ctx; open: Exclude<O
       <div className="actions">
         <button className="btn pri" onClick={() => setOpen({ mode: "edit", p })}>Editar</button>
         <button className="btn danger" aria-disabled={busy} onClick={remove}>Borrar</button>
+        {p.excluded === "person" && <button className="btn" aria-disabled={busy} onClick={mine}>Sí es mío</button>}
       </div>
     </Sheet>
   );

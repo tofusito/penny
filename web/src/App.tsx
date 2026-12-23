@@ -109,7 +109,7 @@ export function App() {
         {at.view === "ano" && <YearView ctx={ctx} year={year} setYear={setYear} setMonth={setMonth} open={at.sub} />}
         {at.view === "inversiones" && <Investments ctx={ctx} />}
         {at.view === "ahorro" && <Savings ctx={ctx} />}
-        {at.view === "revisar" && <Review ctx={ctx} />}
+        {at.view === "revisar" && <Review ctx={ctx} setOpen={setOpen} />}
         {at.view === "ajustes" && <SettingsView ctx={ctx} month={month} setMonth={setMonth} onLeave={leave} />}
       </main>
       {open && <PaymentSheet key={open.mode === "new" ? "new" : open.mode + open.p.id} ctx={ctx} open={open} setOpen={setOpen} />}

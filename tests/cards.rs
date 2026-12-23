@@ -167,8 +167,13 @@ async fn what_was_stored_before_is_hidden_and_never_deleted() {
     assert_eq!((t.count("payments"), t.count("receipts")), (1, 1));
     t.cards(&["1111"]).await;
     assert_eq!(seen(&t).await, 0);
+    for (method, path) in [("GET", "/api/payments/1"), ("POST", "/api/payments/1/mine")] {
+        let (status, _) = t.call(method, path, Value::Null).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");
+    }
     t.cards(&["1111", "9999"]).await;
     assert_eq!(t.all().await[0]["counts"], true);
+    assert_eq!(t.get("/api/payments/1").await, t.all().await[0]);
 }
 
 #[tokio::test]

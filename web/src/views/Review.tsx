@@ -1,88 +1,193 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
 import { Art, Coin } from "../art";
-import type { Issue, Payment, Resolution, Settings } from "../contract";
-import { asText, CATEGORIES, cents, dayTitle, eur, hidden, masked, merchantName, money, NAME, SOURCE, time } from "../format";
+import type { Category, Issue, Payment, Resolution, Settings } from "../contract";
+import { asText, CATEGORIES, cents, dayTitle, eur, hidden, masked, merchantName, money, NAME, plain, SOURCE, time, whyNot } from "../format";
 import { Empty, Failure, Form, Loading, useLoad, useOnce, type Ctx } from "../ui";
-import { CURRENCIES } from "./payments";
+import { MiniCard } from "./cards";
+import { CURRENCIES, type Opened } from "./payments";
+
+type Page = { items: Payment[]; next: string | null };
+/** What was just answered, to show it and take it back. */
+type Answered = { p: Payment; same: boolean };
 
 const ORDER: Issue[] = ["duplicate", "amount", "fx", "card", "share", "category"];
 const ASK: Record<Issue, string> = {
   duplicate: "¿Es el mismo pago?", amount: "¿Cuánto fue?", fx: "¿Cuánto fue en euros?",
   card: "¿Con qué pagaste?", share: "¿Qué parte de la devolución es tuya?", category: "¿A qué bolsillo va?",
 };
+const MISSING: Record<Issue, string> = {
+  duplicate: "Puede estar repetido", amount: "Falta el importe", fx: "Faltan los euros",
+  card: "Falta la tarjeta", share: "Falta tu parte", category: "Falta el bolsillo",
+};
+const first = (p: Payment) => ORDER.find(i => p.issues.includes(i));
+/** Card and pocket are asked together: two taps on one screen instead of two screens. */
+const together = (p: Payment, s?: Settings) => first(p) === "card" && p.issues.includes("category") && !!s?.cards.length;
+const total = (p: Payment) => (p.eur_cents !== null ? eur(p.eur_cents) : p.amount_cents !== null ? money(p.amount_cents, p.currency) : "Sin importe");
 
-export function Review({ ctx }: { ctx: Ctx }) {
+export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => void }) {
   const { data, error, reload } = useLoad(ctx, "review", () => api<Payment[]>("GET", "/review"));
   const settings = useLoad(ctx, "settings", () => api<Settings>("GET", "/settings"));
-  const [later, setLater] = useState<number[]>([]);
-  const queue = data ? [...data.filter(p => !later.includes(p.id)), ...later.flatMap(id => data.filter(p => p.id === id))] : [];
-  const p = queue[0];
-  const issue = p && ORDER.find(i => p.issues.includes(i));
+  // The one on screen stays put when new payments arrive on top.
+  const [at, setAt] = useState<number | null>(null);
+  const [answered, setAnswered] = useState<Answered | null>(null);
+  const [all, setAll] = useState(false);
+  const p = data?.find(x => x.id === at) ?? data?.[0];
+  // Only fresh data moves it: one just taken back is not in the old list yet.
+  useEffect(() => { if (p) setAt(p.id); }, [data]);
+  const issue = p && first(p);
   // After answering, focus moves to the next question.
   const heading = useRef<HTMLHeadingElement>(null);
   const seen = useRef("");
   const key = p ? `${p.id}-${issue}` : "";
+  const ready = data && (settings.data || settings.error);
   useEffect(() => {
+    if (!ready) return;
     if (seen.current && key !== seen.current) (heading.current ?? document.querySelector<HTMLElement>("main h1"))?.focus({ preventScroll: true });
-    if (data) seen.current = key || "done";
-  }, [key, data]);
+    seen.current = key || "done";
+  }, [key, !ready]);
+  const show = (id: number) => { setAt(id); scrollTo(0, 0); };
+  const rest = data?.filter(x => x !== p) ?? [];
+  const short = rest.length > 6 && !all;
 
   return (
     <>
       <div className="title"><h1 tabIndex={-1}>Por revisar</h1>{data && data.length > 0 && <span className="meta">{data.length === 1 ? "Queda uno" : `Quedan ${data.length}`}</span>}</div>
       {error && <Failure text={error} retry={reload} />}
-      {!data ? !error && <Loading />
-        : !p || !issue ? <Empty art={<Coin />} title="Todo al día"><p>No hay nada que revisar.</p><a className="btn" href="#/mes">Volver al mes</a></Empty>
-        : <div className="deck" data-more={Math.min(2, queue.length - 1)}>
-            <article key={key} className={`case c-${p.category ?? p.proposal?.category ?? "none"}`} aria-labelledby="ask">
+      <div className="deck">
+        {answered && data && !data.some(x => x.id === answered.p.id) && <Last key={answered.p.id} ctx={ctx} of={answered} settings={settings.data} setOpen={setOpen} back={() => { setAnswered(null); show(answered.p.id); }} />}
+        {!ready ? !error && <Loading />
+          : !p || !issue ? <Empty art={<Coin />} title="Todo al día"><p>No hay nada que revisar.</p><a className="btn" href="#/mes">Volver al mes</a></Empty>
+          : <article key={key} className={`case c-${p.category ?? p.proposal?.category ?? "none"}`} aria-labelledby="ask">
               <div className="case-top">
                 <Art of={p.category ?? p.proposal?.category ?? "none"} />
                 <div><b>{merchantName(p)}</b><span>{dayTitle(p.occurred_at)} {time(p.occurred_at)}</span></div>
-                <strong>{p.eur_cents !== null ? eur(p.eur_cents) : p.amount_cents !== null ? money(p.amount_cents, p.currency) : "Sin importe"}</strong>
+                <strong>{total(p)}</strong>
               </div>
-              <h2 id="ask" ref={heading} tabIndex={-1}>{ASK[issue]}</h2>
-              <Answer ctx={ctx} p={p} issue={issue} settings={settings.data} settingsError={settings.error} />
-            </article>
-            {queue.length > 1 && <button className="link later" onClick={() => setLater([...later.filter(i => i !== p.id), p.id])}>Dejar para luego</button>}
-          </div>}
+              <h2 id="ask" ref={heading} tabIndex={-1}>{together(p, settings.data) ? "¿Cómo lo apunto?" : ASK[issue]}</h2>
+              <Answer ctx={ctx} p={p} issue={issue} settings={settings.data} settingsError={settings.error} onDone={same => setAnswered({ p, same })} />
+            </article>}
+        {ready && rest.length > 0 && <section className="waiting" aria-labelledby="waiting">
+          <h2 id="waiting">También esperan</h2>
+          <ul className="rows">{(short ? rest.slice(0, 5) : rest).map(x => (
+            <li key={x.id}><button className="row" onClick={() => show(x.id)}>
+              <span className={`chip c-${x.category ?? x.proposal?.category ?? "none"}`}><Art of={x.category ?? x.proposal?.category ?? "none"} /></span>
+              <span className="row-main"><b>{merchantName(x)}</b><span className="meta">{dayTitle(x.occurred_at)}</span><span className="why">{together(x, settings.data) ? "Faltan la tarjeta y el bolsillo" : MISSING[first(x)!]}</span></span>
+              <span className="row-money"><b>{total(x)}</b></span>
+            </button></li>))}</ul>
+          {short && <button className="btn more" onClick={() => setAll(true)}>Ver los {rest.length}</button>}
+        </section>}
+      </div>
     </>
   );
 }
 
-function Answer({ ctx, p, issue, settings, settingsError }: { ctx: Ctx; p: Payment; issue: Issue; settings?: Settings; settingsError: string }) {
+/** The payment just answered, read back from the server so it always tells what was really stored. */
+function Last({ ctx, of, settings, setOpen, back }: { ctx: Ctx; of: Answered; settings?: Settings; setOpen: (o: Opened) => void; back: () => void }) {
   const [busy, once] = useOnce();
-  const [remember, setRemember] = useState(false);
+  const { data: p } = useLoad(ctx, `last-${of.p.id}`, async () => {
+    if (of.same) return null;
+    // By its number: «Cambiar» may give it another shop or month.
+    try { return await api<Payment>("GET", `/payments/${of.p.id}`); } catch (e) { if (e instanceof ApiError && e.status === 404) return null; throw e; }
+  });
+  const run = (f: () => Promise<unknown>) => once(async () => { try { await f(); } catch (e) { ctx.say({ text: ctx.fail(e), bad: true }); } });
+  if (of.same) return <div className="last" role="status"><p><b>{merchantName(of.p)}</b><span>Era el mismo: cuenta una sola vez</span></p></div>;
+  const rule = p?.merchant ? settings?.rules.find(r => plain(r.merchant) === plain(p.merchant)) : undefined;
+  const always = !!p?.category && rule?.category === p.category;
+  const card = p?.card_last4 ? settings?.cards.find(c => c.last4 === p.card_last4)?.name : "";
+  return (
+    <div className={`last c-${p?.category ?? "none"}`} role="status">
+      {p && <>
+        <p><b>{merchantName(p)}</b><span>{p.counts ? `${p.kind === "refund" ? "Devolución de " : ""}${eur(p.mine_cents ?? p.eur_cents ?? 0)} en ${p.category ? NAME[p.category] : NAME.none}${card ? `, con ${card}` : ""}` : whyNot(p)}</span></p>
+        <div>
+          {p.counts && p.category && p.merchant && settings && <button className="btn" aria-pressed={always} aria-disabled={busy} aria-label={`Siempre ${p.merchant} en ${NAME[p.category]}`}
+            onClick={() => run(async () => { await (always ? api("DELETE", `/rules/${rule!.id}`) : api("PUT", "/rules", { merchant: p.merchant, category: p.category })); ctx.changed(); })}>Siempre así</button>}
+          {p.excluded === "person" ? <button className="btn" aria-disabled={busy} onClick={() => run(async () => { await api("POST", `/payments/${p.id}/mine`); back(); ctx.changed(); })}>Sí es mío</button>
+            : <button className="btn" onClick={() => setOpen({ mode: "edit", p })}>Cambiar</button>}
+        </div>
+      </>}
+    </div>
+  );
+}
+
+function Answer({ ctx, p, issue, settings, settingsError, onDone }: { ctx: Ctx; p: Payment; issue: Issue; settings?: Settings; settingsError: string; onDone: (same: boolean) => void }) {
+  const [busy, once] = useOnce();
   const [currency, setCurrency] = useState(p.currency || "EUR");
   const [error, setError] = useState("");
   // Answered: the card stays shut until fresh data arrives, so a second tap cannot answer it twice.
   const [done, setDone] = useState(false);
   useEffect(() => setDone(false), [p]);
 
+  // Card and pocket together. `card` undefined: still to choose; null: cash.
+  const both = together(p, settings);
+  const [picked, setPicked] = useState<string | null | undefined>();
+  const [pocket, setPocket] = useState<Category>();
+  // The card is already stored and only the pocket failed: a retry must not touch it.
+  const [cardSaved, setCardSaved] = useState(false);
+  const asksHistory = !!p.merchant && (issue === "card" || issue === "category");
+  const { data: before } = useLoad(ctx, `before-${asksHistory ? p.merchant : ""}`, async () => !asksHistory ? [] :
+    (await api<Page>("GET", `/payments?${new URLSearchParams({ q: p.merchant })}`)).items.filter(x => x.id !== p.id && !x.excluded && !x.issues.length && plain(x.merchant) === plain(p.merchant)));
+  const usualCard = before?.find(x => settings?.cards.some(c => c.last4 === x.card_last4))?.card_last4 ?? undefined;
+  const usualPocket = before?.find(x => x.category)?.category ?? undefined;
+  // A pocket chosen first waits for a real tap on the card, not for a late hint.
+  const card = picked !== undefined ? picked : pocket ? undefined : usualCard;
+
   const shut = busy || done;
+  const already = () => ctx.changed({ text: "Ya estaba resuelto" });
+  const gone = (e: unknown) => e instanceof ApiError && e.status === 409;
+  const post = (body: Resolution) => api("POST", `/payments/${p.id}/resolve`, body);
+  const finish = (same = false) => { setDone(true); onDone(same); ctx.changed(); };
   async function send(body: Resolution) {
     if (done) return;
-    try {
-      await api("POST", `/payments/${p.id}/resolve`, body);
-      setDone(true);
-      ctx.changed({ text: "action" in body && body.action === "not_mine" ? `${merchantName(p)} no cuenta: no es tuyo` : "Resuelto" });
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 409) return ctx.changed({ text: "Ya estaba resuelto" });
-      throw e;
-    }
+    try { await post(body); } catch (e) { if (gone(e)) return already(); throw e; }
+    finish("action" in body && body.action === "same");
   }
-  const tap = (body: Resolution) => done || once(async () => { setError(""); try { await send(body); } catch (e) { setError(ctx.fail(e)); } });
+  const guarded = (f: () => Promise<void>) => { if (!done) once(async () => { setError(""); try { await f(); } catch (e) { setError(ctx.fail(e)); } }); };
+  const tap = (body: Resolution) => guarded(() => send(body));
+  const saveBoth = (last4: string | null, category: Category) => guarded(async () => {
+    try {
+      if (!cardSaved) { await post({ issue: "card", card_last4: last4 }); setPicked(last4); setCardSaved(true); }
+      await post({ issue: "category", category, remember: false });
+    } catch (e) { if (gone(e)) return already(); throw e; }
+    finish();
+  });
+  const pickCard = (last4: string | null) => {
+    if (shut || cardSaved) return;
+    if (!both) return tap({ issue: "card", card_last4: last4 });
+    setPicked(last4);
+    if (pocket) saveBoth(last4, pocket);
+  };
+  const pickPocket = (category: Category) => {
+    if (shut) return;
+    if (!both) return tap({ issue: "category", category, remember: false });
+    if (card === undefined) setPocket(category); else saveBoth(card, category);
+  };
   const choice = (label: ReactNode, body: Resolution, cls = "") => <button className={"btn " + cls} aria-disabled={shut} onClick={() => tap(body)}>{label}</button>;
   const amountOf = (f: FormData, name: string) => { const v = cents(String(f.get(name) ?? "")); if (v === null || v === 0) throw new Error("Escribe un importe, por ejemplo 12,50"); return v; };
   const texts = p.receipts.filter(r => r.text);
 
+  const proposed = p.proposal?.category;
+  const usual = <span className="usual">Última vez</span>;
+  const pressed = (on: boolean) => (both ? { "aria-pressed": on } : {});
+  const wallet = settings && <div className="wallet" role="group" aria-label="Con qué pagaste">
+    {settings.cards.map(c => <button key={c.last4} className="pay" {...pressed(card === c.last4)} aria-disabled={shut || cardSaved} onClick={() => pickCard(c.last4)}><MiniCard c={c} /><span>{c.name}<span className="sr"> {c.last4}</span>{usualCard === c.last4 && usual}</span></button>)}
+    <button className="pay" {...pressed(card === null)} aria-disabled={shut || cardSaved} onClick={() => pickCard(null)}><span className="plastic cash" aria-hidden="true">€</span><span>Efectivo</span></button>
+  </div>;
+  const pockets = <>
+    {proposed && <button className="btn pri proposal" aria-disabled={shut} onClick={() => pickPocket(proposed)}><Art of={proposed} /><span><b>{NAME[proposed]}</b><span>Lo propone tu asistente</span></span></button>}
+    <div className="chips" role="group" aria-label="Bolsillos">{CATEGORIES.filter(c => c !== proposed).map(c => <button key={c} className={`pick c-${c}`} {...pressed(pocket === c)} aria-disabled={shut} onClick={() => pickPocket(c)}><Art of={c} />{NAME[c]}{usualPocket === c && usual}</button>)}</div>
+  </>;
+
   let body: ReactNode;
   if (issue === "duplicate") {
     const o = p.duplicate_of;
+    // Only what differs is worth reading twice.
+    const alike = o?.eur_cents === p.eur_cents && plain(o?.merchant ?? "") === plain(p.merchant);
     const side = (title: string, date: string, merchant: string, value: number | null, sources: string[]) => (
-      <div className="twin"><span className="meta">{title}</span><b>{merchant || "Comercio sin leer"}</b><strong>{value === null ? "Sin importe" : eur(value)}</strong><span>{dayTitle(date)} {time(date)}</span><span className="meta">{[...new Set(sources)].join(", ")}</span></div>
+      <div className="twin"><span className="meta">{title}</span>{!alike && <><b>{merchant || "Comercio sin leer"}</b><strong>{value === null ? "Sin importe" : eur(value)}</strong></>}<b>{dayTitle(date)} {time(date)}</b><span>{[...new Set(sources)].join(", ")}</span></div>
     );
     body = <>
+      {o && <p>{apart(o, p)}</p>}
       <div className="twins">
         {o && side("Ya estaba", o.occurred_at, o.merchant, o.eur_cents, o.sources.map(s => SOURCE[s]))}
         {side("Acaba de llegar", p.occurred_at, p.merchant, p.eur_cents, p.receipts.map(r => SOURCE[r.source]))}
@@ -90,12 +195,7 @@ function Answer({ ctx, p, issue, settings, settingsError }: { ctx: Ctx; p: Payme
       <div className="choices">{choice("Es el mismo", { issue, action: "same" }, "pri")}{choice("Son dos", { issue, action: "different" })}</div>
     </>;
   } else if (issue === "category") {
-    const proposed = p.proposal?.category;
-    body = <>
-      {proposed && <button className="btn pri proposal" aria-disabled={shut} onClick={() => tap({ issue, category: proposed, remember })}><Art of={proposed} /><span><b>{NAME[proposed]}</b><span>Lo propone tu asistente</span></span></button>}
-      <div className="chips" role="group" aria-label="Bolsillos">{CATEGORIES.filter(c => c !== proposed).map(c => <button key={c} className={`pick c-${c}`} aria-disabled={shut} onClick={() => tap({ issue, category: c, remember })}><Art of={c} />{NAME[c]}</button>)}</div>
-      {p.merchant && <label className="check"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />Recordar para {p.merchant}</label>}
-    </>;
+    body = pockets;
   } else if (issue === "card" && settings && !settings.cards.length) {
     // Without cards there is nothing to compare with: adding them answers this by itself.
     body = <>
@@ -106,10 +206,11 @@ function Answer({ ctx, p, issue, settings, settingsError }: { ctx: Ctx; p: Payme
       </div>
     </>;
   } else if (issue === "card") {
-    body = settings ? <div className="choices col">
-      {settings.cards.map(c => <button key={c.last4} className="btn" aria-disabled={shut} onClick={() => tap({ issue, card_last4: c.last4 })}>{c.name}, {c.last4} ({c.type === "credit" ? "crédito" : "débito"})</button>)}
-      {choice("En efectivo, sin tarjeta", { issue, card_last4: null })}
-    </div> : settingsError ? <p className="form-error">{settingsError}</p> : <Loading />;
+    body = !settings ? settingsError ? <p className="form-error">{settingsError}</p> : <Loading /> : !both ? wallet : <>
+      <h3 id="wallet">Tarjeta</h3>{wallet}
+      <h3 id="pockets">Bolsillo</h3>{pockets}
+      <p className="meta" role="status">{pocket && card === undefined ? `${NAME[pocket]}, vale. Toca con qué pagaste y queda apuntado.` : ""}</p>
+    </>;
   } else if (issue === "share") {
     body = <>
       <div className="choices">{choice("Toda es mía", { issue, mine_cents: null }, "pri")}</div>
@@ -144,7 +245,17 @@ function Answer({ ctx, p, issue, settings, settingsError }: { ctx: Ctx; p: Payme
     <>
       {body}
       <p className="form-error" role="alert">{error}</p>
-      <button className="link not-mine" aria-disabled={shut} onClick={() => tap({ issue, action: "not_mine" })}>No es mío</button>
+      <button className="link not-mine" aria-disabled={shut} onClick={() => tap({ issue: cardSaved ? "category" : issue, action: "not_mine" })}>No es mío, no lo cuentes</button>
     </>
   );
+}
+
+/** Why two payments look the same, in one sentence. */
+function apart(a: { occurred_at: string; eur_cents: number | null }, b: { occurred_at: string; eur_cents: number | null }) {
+  const same = a.eur_cents !== null && a.eur_cents === b.eur_cents ? "Mismo importe" : "Se parecen";
+  if (a.occurred_at.slice(0, 10) !== b.occurred_at.slice(0, 10)) return `${same}, en días distintos.`;
+  if (!time(a.occurred_at) || !time(b.occurred_at)) return `${same}, el mismo día.`;
+  const minutes = Math.round(Math.abs(Date.parse(a.occurred_at) - Date.parse(b.occurred_at)) / 6e4);
+  if (minutes >= 60) return `${same}, el mismo día a distinta hora.`;
+  return `${same}, ${minutes < 1 ? "a la misma hora" : minutes === 1 ? "con un minuto de diferencia" : `con ${minutes} minutos de diferencia`}.`;
 }
