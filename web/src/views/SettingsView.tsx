@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { api } from "../api";
 import { Icon } from "../art";
-import type { Card, Category, Month, Settings } from "../contract";
+import type { Card, Category, Month, NetWorth, Settings } from "../contract";
 import { CATEGORIES, monthName, NAME, today } from "../format";
-import { Failure, Form, Loading, Sheet, useLoad, useOnce, type Ctx } from "../ui";
+import { Failure, Form, Loading, Sheet, useLoad, useOnce, Revealed, type Ctx } from "../ui";
 import { MonthPicker } from "./MonthView";
 import { PlanForm } from "./plan";
 
@@ -12,6 +12,9 @@ type Rule = Settings["rules"][number];
 export function SettingsView({ ctx, month, setMonth, onLeave }: { ctx: Ctx; month: string; setMonth: (m: string) => void; onLeave: () => void }) {
   const plan = useLoad(ctx, month, () => api<Month>("GET", `/month/${month}`));
   const settings = useLoad(ctx, "settings", () => api<Settings>("GET", "/settings"));
+  const worth = useLoad(ctx, "networth-cards", () => api<NetWorth>("GET", "/networth?days=1"));
+  const accounts = worth.data?.accounts.filter(a => a.money) ?? [];
+  const linked = (c: Card) => accounts.find(a => a.id === c.account_id)?.name;
   const [card, setCard] = useState<Card | "new" | null>(null);
   const [rule, setRule] = useState<Rule | "new" | null>(null);
   const [busy, once] = useOnce();
@@ -32,7 +35,7 @@ export function SettingsView({ ctx, month, setMonth, onLeave }: { ctx: Ctx; mont
           <p className="meta">Lo que guardes vale desde el mes elegido. Los anteriores no cambian.</p>
           <MonthPicker month={month} setMonth={setMonth} />
           {plan.error && <Failure text={plan.error} retry={plan.reload} />}
-          {plan.data && !plan.stale ? <PlanForm key={month} ctx={ctx} month={month} plan={plan.data.plan} /> : !plan.error && <Loading />}
+          {plan.data && !plan.stale ? <Revealed show={ctx.reveal}><PlanForm key={month} ctx={ctx} month={month} plan={plan.data.plan} /></Revealed> : !plan.error && <Loading />}
         </section>
         <div className="settings-side">
           {settings.error && <Failure text={settings.error} retry={settings.reload} />}
@@ -41,7 +44,7 @@ export function SettingsView({ ctx, month, setMonth, onLeave }: { ctx: Ctx; mont
               <h2 id="s-cards">Tarjetas</h2>
               {!s.cards.length && <p>Sin tarjetas todavía. Los pagos con una tarjeta no seguida no suman.</p>}
               <ul className="list">{s.cards.map(c => <li key={c.last4}>
-                <button className="item" onClick={() => setCard(c)}><span className={"plastic " + c.type} aria-hidden="true">{c.last4}</span><span><b>{c.name}</b><span className="meta">Acabada en {c.last4}, {c.type === "credit" ? "crédito" : "débito"}</span></span></button>
+                <button className="item" onClick={() => setCard(c)}><span className={"plastic " + c.type} aria-hidden="true">{c.last4}</span><span><b>{c.name}</b><span className="meta">Acabada en {c.last4}, {c.type === "credit" ? "crédito" : "débito"}{linked(c) ? `. Sale de ${linked(c)}` : ""}</span></span></button>
                 <button className="icon-btn" aria-label={`Quitar la tarjeta ${c.name}`} aria-disabled={busy} onClick={() => act(() => api("PUT", "/settings/cards", s.cards.filter(x => x !== c)), `Tarjeta ${c.name} quitada`, () => api("PUT", "/settings/cards", s.cards))}><Icon of="close" /></button>
               </li>)}</ul>
               <button className="btn" onClick={() => setCard("new")}>Añadir tarjeta</button>
@@ -68,13 +71,20 @@ export function SettingsView({ ctx, month, setMonth, onLeave }: { ctx: Ctx; mont
           const editing = card === "new" ? null : card.last4;
           const others = s.cards.filter(c => c.last4 !== editing);
           if (others.some(c => c.last4 === last4)) throw new Error(`Ya tienes una tarjeta acabada en ${last4}`);
-          const saved: Card = { name, last4, type: String(f.get("type")) as Card["type"] };
+          // Without the accounts list the field is left out, and the server keeps the link.
+          const account = f.get("account");
+          const saved = { name, last4, type: String(f.get("type")) as Card["type"], ...(account === null ? {} : { account_id: account ? +account : null }) } as Card;
           await api("PUT", "/settings/cards", editing === null ? [...others, saved] : s.cards.map(c => (c.last4 === editing ? saved : c)));
           setCard(null); ctx.changed({ text: "Tarjeta guardada" });
         }}>
           <label>Nombre<input name="name" maxLength={40} autoComplete="off" defaultValue={card === "new" ? "" : card.name} /></label>
           <label>Últimas 4 cifras<input name="last4" inputMode="numeric" maxLength={4} autoComplete="off" defaultValue={card === "new" ? "" : card.last4} /></label>
           <label>Tipo<select name="type" defaultValue={card === "new" ? "debit" : card.type}><option value="debit">Débito</option><option value="credit">Crédito</option></select></label>
+          {worth.data ? <label>Cuenta de la que sale<select name="account" defaultValue={card === "new" ? "" : card.account_id ?? ""}>
+            <option value="">Sin asociar</option>
+            {accounts.filter(a => !a.closed || (card !== "new" && a.id === card.account_id)).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select><span className="meta">Sus pagos se descuentan del saldo de esa cuenta.</span></label>
+            : worth.error ? <p className="form-error">No se han podido leer las cuentas. La asociación no cambia.</p> : <Loading />}
         </Form>
       </Sheet>}
 

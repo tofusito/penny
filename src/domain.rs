@@ -20,6 +20,7 @@ words!(Kind { Purchase = "purchase", Refund = "refund", Settlement = "settlement
 words!(Source { Manual = "manual", Wallet = "wallet", Notification = "notification", Email = "email", Subs = "subs", Other = "other" });
 words!(Issue { Duplicate = "duplicate", Amount = "amount", Fx = "fx", Card = "card", Share = "share", Category = "category" });
 words!(Excluded { UntrackedCard = "untracked_card", Person = "person" });
+words!(Group { Daily = "daily", Savings = "savings", Emergency = "emergency", Investment = "investment" });
 
 impl Kind {
     /// Purchases add and refunds subtract. Settlements and transfers move money already counted or still yours.
@@ -188,6 +189,15 @@ pub fn currency_code(s: &str) -> Option<String> {
 
 /// Reads `12,50 €`, `€12.50`, `1.234,56 €`, `1,234.56 USD`, `-5,00 €`. `None` when unreadable or ambiguous.
 pub fn parse_money(text: &str) -> Option<Money> {
+    read_money(text).filter(|m| m.cents > 0)
+}
+
+/// An account balance: the same reader, but zero is a real balance.
+pub fn parse_balance(text: &str) -> Option<Money> {
+    read_money(text)
+}
+
+fn read_money(text: &str) -> Option<Money> {
     // Every kind of space, including the non-breaking ones phones use.
     let mut s: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     let mut negative = false;
@@ -281,7 +291,103 @@ fn parse_number(n: &str) -> Option<i64> {
     }
     let cents =
         digits.parse::<i64>().ok()? * 100 + format!("{fraction:0<2}").parse::<i64>().ok()?;
-    (cents > 0 && cents <= MAX_CENTS).then_some(cents)
+    (cents <= MAX_CENTS).then_some(cents)
+}
+
+/// Units and prices are whole millionths, so that no value ever goes through floating point.
+pub const MICRO: i64 = 1_000_000;
+pub const MAX_UNITS: i64 = 1_000_000_000 * MICRO;
+pub const MAX_PRICE: i64 = 10_000_000 * MICRO;
+
+/// `64.11` as millionths, rounded half up. Digits and one point only.
+pub fn parse_decimal(text: &str) -> Option<i64> {
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, "0"));
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if !digits(whole) || !digits(fraction) || whole.len() > 12 {
+        return None;
+    }
+    let six: String = fraction.chars().chain("000000".chars()).take(6).collect();
+    let up = fraction.as_bytes().get(6).is_some_and(|d| *d >= b'5');
+    Some(whole.parse::<i64>().ok()? * MICRO + six.parse::<i64>().ok()? + i64::from(up))
+}
+
+/// The decimal text of a number of millionths, with at least `places` decimals.
+pub fn format_decimal(micro: i64, places: usize) -> String {
+    let fraction = format!("{:06}", micro % MICRO);
+    let keep = fraction.trim_end_matches('0').len().max(places);
+    let whole = micro / MICRO;
+    if keep == 0 {
+        whole.to_string()
+    } else {
+        format!("{whole}.{}", &fraction[..keep])
+    }
+}
+
+/// `numerator / denominator`, rounded half up. Both positive or zero.
+fn divide(numerator: i128, denominator: i128) -> i64 {
+    i64::try_from((numerator + denominator / 2) / denominator).unwrap_or(i64::MAX)
+}
+/// Cents that `units` are worth at `price`, rounded half up.
+pub fn value_cents(units: i64, price: i64) -> i64 {
+    divide(i128::from(units) * i128::from(price), 10_000_000_000)
+}
+/// The units that `cents` buy at `price`.
+pub fn units_for(cents: i64, price: i64) -> i64 {
+    divide(i128::from(cents.max(0)) * 10_000_000_000, price.into())
+}
+/// A price in dollars as euros, `rate` being the dollars that one euro costs.
+pub fn dollars_to_euros(price: i64, rate: i64) -> i64 {
+    divide(i128::from(price) * i128::from(MICRO), rate.into())
+}
+
+/// Two letters, nine letters or digits and a valid check digit.
+pub fn is_isin(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 12
+        || !b[..2].iter().all(u8::is_ascii_uppercase)
+        || !b[2..11]
+            .iter()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        || !b[11].is_ascii_digit()
+    {
+        return false;
+    }
+    // Luhn over the digits, each letter being the two digits of 10 to 35.
+    let digits: Vec<u32> = s
+        .chars()
+        .filter_map(|c| c.to_digit(36))
+        .flat_map(|n| {
+            if n < 10 {
+                vec![n]
+            } else {
+                vec![n / 10, n % 10]
+            }
+        })
+        .collect();
+    let sum: u32 = digits
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(i, d)| {
+            if i % 2 == 1 {
+                d * 2 / 10 + d * 2 % 10
+            } else {
+                *d
+            }
+        })
+        .sum();
+    sum.is_multiple_of(10)
+}
+
+/// An ISIN or a market symbol such as `NVD.DE`, in capitals. It ends up in an address: nothing else passes.
+pub fn read_quote(s: &str) -> Option<String> {
+    let q = s.trim().to_ascii_uppercase();
+    let first = q.chars().next()?;
+    let ok = q.len() <= 20
+        && (first.is_ascii_alphanumeric() || first == '^')
+        && q.chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".=^-".contains(c));
+    ok.then_some(q)
 }
 
 /// When a payment happened, in Madrid.
@@ -384,6 +490,35 @@ mod tests {
             "1.234,567",
         ] {
             assert_eq!(money(text), None, "{text:?}");
+        }
+    }
+    #[test]
+    fn units_and_prices_are_exact_and_round_half_up() {
+        assert_eq!(parse_decimal("3.5"), Some(3_500_000));
+        assert_eq!(parse_decimal("171.25999950"), Some(171_260_000));
+        assert_eq!(parse_decimal("0.0000004999"), Some(0));
+        for bad in ["", ".5", "5.", "1,5", "-1", "1e3", "1.2.3"] {
+            assert_eq!(parse_decimal(bad), None, "{bad}");
+        }
+        assert_eq!(format_decimal(3_500_000, 0), "3.5");
+        assert_eq!(format_decimal(3_000_000, 0), "3");
+        assert_eq!(format_decimal(12_500_000, 2), "12.50");
+        assert_eq!(format_decimal(1, 2), "0.000001");
+        // Exactly half a cent goes up; a hair below does not. 2.675 is the classic float trap.
+        assert_eq!(value_cents(MICRO, 2_675_000), 268);
+        assert_eq!(value_cents(MICRO, 2_674_999), 267);
+        assert_eq!(value_cents(MAX_UNITS, MAX_PRICE), 1_000_000_000_000_000_000);
+        assert_eq!(units_for(10_000, 3 * MICRO), 33_333_333);
+        assert_eq!(value_cents(units_for(10_000, 3 * MICRO), 3 * MICRO), 10_000);
+        assert_eq!(dollars_to_euros(117 * MICRO, 1_170_000), 100 * MICRO);
+    }
+    #[test]
+    fn quotes() {
+        assert!(is_isin("IE00B03HCZ61") && is_isin("US0378331005"));
+        assert!(!is_isin("IE00B03HCZ62") && !is_isin("NVD.DE"));
+        assert_eq!(read_quote(" nvd.de "), Some("NVD.DE".into()));
+        for bad in ["", "..", "A/B", "A?x=1", "A B", "ABCDEFGHIJKLMNOPQRSTU"] {
+            assert_eq!(read_quote(bad), None, "{bad}");
         }
     }
     #[test]

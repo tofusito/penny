@@ -3,13 +3,15 @@ pub mod config;
 pub mod domain;
 pub mod mcp;
 pub mod notice;
+pub mod prices;
 pub mod store;
+pub mod wealth;
 
 use auth::{cookie, Keys, WebAuth};
 use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Path, Query, Request, State},
-    http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue, StatusCode},
+    http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue, Method, StatusCode},
     middleware::{from_fn_with_state, Next},
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
@@ -26,6 +28,7 @@ use tower_http::{
     services::{ServeDir, ServeFile},
     set_header::SetResponseHeaderLayer,
 };
+use wealth::{AccountEdit, AccountNew, UnitsEdit};
 
 /// Largest body the iPhone may send.
 const INGEST_LIMIT: usize = 16 * 1024;
@@ -38,9 +41,13 @@ pub struct App {
 }
 impl App {
     pub fn now(&self) -> Now {
+        Self::clock(self.fixed_today)
+    }
+    /// The Madrid clock, with a fixed day in development and tests.
+    pub fn clock(fixed_today: Option<NaiveDate>) -> Now {
         let now = Utc::now().with_timezone(&Madrid).naive_local();
         Now {
-            today: self.fixed_today.unwrap_or(now.date()),
+            today: fixed_today.unwrap_or(now.date()),
             time: now.time(),
         }
     }
@@ -188,6 +195,71 @@ async fn delete_rule(State(a): S, Id(id): Id) -> Res<StatusCode> {
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+struct Days {
+    days: Option<String>,
+}
+async fn networth(State(a): S, Query(q): Query<Days>) -> Res<Response> {
+    let days = q
+        .days
+        .map_or(Ok(90), |d| d.parse())
+        .map_err(|_| invalid())?;
+    Ok(Json(wealth::networth(&a.db(), a.now().today, days)?).into_response())
+}
+async fn new_account(State(a): S, Data(n): Data<AccountNew>) -> Res<Response> {
+    let id = wealth::create(&mut a.db(), a.now(), &n)?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
+}
+async fn edit_account(State(a): S, Id(id): Id, Data(e): Data<AccountEdit>) -> Res<StatusCode> {
+    wealth::edit(&mut a.db(), id, &e)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+#[derive(Deserialize)]
+struct Balance {
+    cents: i64,
+}
+async fn read_balance(State(a): S, Id(id): Id, Data(b): Data<Balance>) -> Res<StatusCode> {
+    wealth::read_now(&mut a.db(), a.now(), id, b.cents)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn undo_balance(State(a): S, Id(id): Id) -> Res<StatusCode> {
+    wealth::undo_reading(&mut a.db(), id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn set_units(State(a): S, Id(id): Id, Data(u): Data<UnitsEdit>) -> Res<StatusCode> {
+    wealth::set_units(&mut a.db(), id, &u)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+#[derive(Deserialize)]
+struct Answer {
+    accept: bool,
+}
+async fn answer_price(State(a): S, Id(id): Id, Data(v): Data<Answer>) -> Res<StatusCode> {
+    wealth::answer_price(&mut a.db(), id, v.accept)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn close(State(a): S, Id(id): Id) -> Res<StatusCode> {
+    wealth::set_closed(&mut a.db(), id, Some(a.now().today))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn reopen(State(a): S, Id(id): Id) -> Res<StatusCode> {
+    wealth::set_closed(&mut a.db(), id, None)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// After any change, today's balances are written down. A failure here never undoes what was saved.
+async fn keep_history(State(a): S, r: Request, next: Next) -> Response {
+    let change = r.method() != Method::GET;
+    let response = next.run(r).await;
+    if change && response.status().is_success() {
+        let today = a.now().today;
+        if wealth::snapshot(&mut a.db(), today).is_err() {
+            eprintln!("No se ha podido guardar el historial de hoy.");
+        }
+    }
+    response
+}
+
 /// The key is checked before the body is read.
 async fn ingest(State(a): S, r: Request) -> Res<Json<Value>> {
     a.keys.iphone(r.headers())?;
@@ -238,6 +310,17 @@ pub fn router(app: Arc<App>, web_dir: &str) -> Router {
         .route("/settings/cards", put(cards))
         .route("/rules", put(save_rule))
         .route("/rules/{id}", delete(delete_rule))
+        .route("/networth", get(networth))
+        .route("/accounts", post(new_account))
+        .route("/accounts/{id}", put(edit_account))
+        .route(
+            "/accounts/{id}/reading",
+            post(read_balance).delete(undo_balance),
+        )
+        .route("/accounts/{id}/units", put(set_units))
+        .route("/accounts/{id}/price", post(answer_price))
+        .route("/accounts/{id}/close", post(close))
+        .route("/accounts/{id}/reopen", post(reopen))
         .layer(from_fn_with_state(app.clone(), web_guard))
         // The only part of the web app that can be called without a pass.
         .route("/session", post(enter).delete(leave));
@@ -251,6 +334,7 @@ pub fn router(app: Arc<App>, web_dir: &str) -> Router {
         .route("/ingest", post(ingest))
         .route("/mcp", post(mcp_post))
         .fallback_service(files)
+        .layer(from_fn_with_state(app.clone(), keep_history))
         .layer(DefaultBodyLimit::max(64 * 1024))
         .layer(h(header::CONTENT_SECURITY_POLICY, "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"))
         .layer(h(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))

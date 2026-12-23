@@ -67,6 +67,27 @@ fn routes() -> Vec<(&'static str, &'static str, Value)> {
             json!({"merchant": "A", "category": "casa"}),
         ),
         ("DELETE", "/api/rules/1", Value::Null),
+        ("GET", "/api/networth", Value::Null),
+        (
+            "POST",
+            "/api/accounts",
+            json!({"name": "A", "group": "daily", "cents": 1, "quote": null, "units": null}),
+        ),
+        (
+            "PUT",
+            "/api/accounts/1",
+            json!({"name": "A", "group": "daily", "quote": null}),
+        ),
+        ("POST", "/api/accounts/1/reading", json!({"cents": 1})),
+        ("DELETE", "/api/accounts/1/reading", Value::Null),
+        (
+            "PUT",
+            "/api/accounts/1/units",
+            json!({"units": "1", "reason": "correction"}),
+        ),
+        ("POST", "/api/accounts/1/price", json!({"accept": true})),
+        ("POST", "/api/accounts/1/close", Value::Null),
+        ("POST", "/api/accounts/1/reopen", Value::Null),
         ("POST", "/ingest", json!({"amount": "1,00 €"})),
         (
             "POST",

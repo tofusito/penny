@@ -1,6 +1,8 @@
 """The whole app in a browser against the real server, loaded with tests/demo.py. Made-up data only.
-The server runs with APP_DEV=1 and the demo keys:  python e2e.py http://127.0.0.1:PORT OUT_DIR [shots|flows]
-Each part needs its own empty server, so both can run at the same time."""
+The server runs with APP_DEV=1 and the demo keys:  python e2e.py http://127.0.0.1:PORT OUT_DIR [shots|flows|networth]
+Without a part, shots and flows run. Each part needs its own empty server, so they can run at the same time.
+"networth" creates its own accounts through the API (also works against dev/server.mjs --scenario vacio).
+Cases that need a price (trade, split, doubtful price) are in flows.py, where the price is made up."""
 import json, pathlib, re, subprocess, sys, urllib.request
 from playwright.sync_api import sync_playwright
 
@@ -8,7 +10,7 @@ base, out = sys.argv[1], pathlib.Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 root = pathlib.Path(__file__).resolve().parents[2]
 part = sys.argv[3] if len(sys.argv) > 3 else ""
-failed, problems = [], []
+failed, problems, waiting = [], [], {}
 
 
 def check(name, ok, detail=""):
@@ -25,7 +27,8 @@ def euros(c):
     return f"{abs(c) // 100:,}".replace(",", ".") + f",{abs(c) % 100:02} €"
 
 
-subprocess.run([sys.executable, "-I", str(root / "tests/demo.py"), base], check=True)
+if part != "networth":
+    subprocess.run([sys.executable, "-I", str(root / "tests/demo.py"), base], check=True)
 NOW = "2026-12"
 
 with sync_playwright() as p:
@@ -37,6 +40,10 @@ with sync_playwright() as p:
                                   is_mobile=phone, has_touch=phone, color_scheme=theme, locale="es-ES", timezone_id="Europe/Madrid", **kw)
         page = ctx.new_page()
         page.set_default_timeout(6000)
+        waiting[page] = set()
+        page.on("request", lambda r: waiting[page].add(r))
+        page.on("requestfinished", lambda r: waiting[page].discard(r))
+        page.on("requestfailed", lambda r: waiting[page].discard(r))
         page.on("console", lambda m: m.type in ("error", "warning") and problems.append(m.text))
         page.on("pageerror", lambda e: problems.append(str(e)))
         return ctx, page
@@ -48,13 +55,18 @@ with sync_playwright() as p:
         page.wait_for_timeout(1100)
 
     def settle(page):
-        page.wait_for_load_state("networkidle")
+        """Waits until every request is answered and the screen has had time to show it."""
+        page.wait_for_timeout(150)
+        for _ in range(100):
+            if not waiting[page]:
+                break
+            page.wait_for_timeout(50)
         page.wait_for_timeout(300)
 
     def shots():
         for width, theme in ((390, "light"), (390, "dark"), (1440, "light"), (1440, "dark")):
             ctx, page = new(width, theme)
-            for view in ("mes", "bolsillos", "bolsillos/ocio", "historial", "revisar", "ajustes"):
+            for view in ("inicio", "patrimonio", "mes", "bolsillos", "bolsillos/ocio", "historial", "revisar", "ajustes"):
                 go(page, view)
                 wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
                 check(f"{width} {theme} {view} fits", wide <= 0, wide)
@@ -65,11 +77,13 @@ with sync_playwright() as p:
         ctx, page = new(record_video_dir=str(out / "video"), record_video_size={"width": 390, "height": 844})
         page.goto(base + "/#/mes")
         page.wait_for_timeout(2600)
-        page.locator(".tab-bolsillos").click()
+        page.locator(".tab-gastos").click()
+        page.wait_for_timeout(900)
+        page.get_by_role("link", name="Bolsillos").click()
         page.wait_for_timeout(1800)
         page.locator(".pocket.c-comida").click()
         page.wait_for_timeout(2000)
-        page.locator(".tab-historial").click()
+        page.get_by_role("link", name="Historial").click()
         page.wait_for_timeout(1800)
         page.mouse.wheel(0, 500)
         page.wait_for_timeout(1500)
@@ -172,9 +186,122 @@ with sync_playwright() as p:
         check("adding the card includes its payment", foreign["excluded"] is None, foreign)
         ctx.close()
 
-    if part != "flows":
+    def networth():
+        ctx, page = new()
+        sheet = page.locator("dialog")
+        worth = lambda: get("/networth?days=90")
+        money = lambda c: euros(c) if c >= 0 else "-" + euros(c)
+        main = lambda: page.locator("main").inner_text().replace("\xa0", " ")
+        button = lambda name: page.get_by_role("button", name=name, exact=True)
+
+        def add(name, group, value, quote=None, held=""):
+            button("Añadir cuenta" if page.get_by_role("button", name="Añadir cuenta", exact=True).count() else "Añadir la primera").click()
+            sheet.get_by_label("Nombre").fill(name)
+            sheet.get_by_label("Para qué es").select_option(group)
+            sheet.locator("input[name=cents]").fill(value)
+            if quote:
+                sheet.locator("input[name=quote]").fill(quote)
+                sheet.locator("input[name=units]").fill(held)
+            sheet.get_by_role("button", name="Añadir cuenta").click()
+            settle(page)
+
+        def open_account(name):
+            page.locator("button.account", has_text=name).click()
+
+        def account(name):
+            return next(a for a in worth()["accounts"] if a["name"] == name)
+
+        go(page, "patrimonio")
+        check("no accounts says so", "Aún no hay cuentas" in main(), main()[:200])
+        add("Banco de prueba", "daily", "1.000,00")
+        check("one account and its total", worth()["total_cents"] == 100000 and "1.000,00" in main(), main()[:300])
+        check("no emergency account is said, never zero months", "Aún no hay fondo de emergencia apuntado" in main() and "Cubre 0" not in main())
+        check("one day of history is explained", worth()["history"] and len(worth()["history"]) == 1)
+
+        add("Fondo de prueba", "investment", "500,00", quote="IE00B4L5Y983", held="4")
+        v = account("Fondo de prueba")["investment"]
+        check("before the first price, no units and no price", v["units"] is None and v["price"] is None, v)
+        check("the wait can take an hour", "hasta una hora" in main())
+        open_account("Fondo de prueba")
+        button("Cambiar participaciones").click()
+        check("only a correction is offered before the first price",
+              sheet.locator("input[name=reason]").evaluate_all("e => e.map(x => x.value)") == ["correction"])
+        sheet.locator("input[name=units]").fill("5")
+        sheet.get_by_role("button", name="Guardar participaciones").click()
+        settle(page)
+        check("a correction before the first price keeps the value", account("Fondo de prueba")["value_cents"] == 50000 and not sheet.count())
+
+        open_account("Banco de prueba")
+        button("Poner saldo real").click()
+        sheet.locator("input[name=cents]").fill("-25,50")
+        sheet.get_by_role("button", name="Guardar saldo").click()
+        settle(page)
+        check("a negative balance is kept and named", account("Banco de prueba")["value_cents"] == -2550 and "En descubierto" in main())
+        button("Deshacer").click()
+        settle(page)
+        check("the reading can be undone", account("Banco de prueba")["value_cents"] == 100000)
+
+        open_account("Banco de prueba")
+        button("Editar").click()
+        sheet.get_by_label("Nombre").fill("Banco renombrado")
+        sheet.get_by_label("Para qué es").select_option("savings")
+        sheet.get_by_role("button", name="Guardar cuenta").click()
+        settle(page)
+        check("name and group are edited", account("Banco renombrado")["group"] == "savings")
+
+        total = worth()["total_cents"]
+        open_account("Banco renombrado")
+        button("Cerrar cuenta").click()
+        settle(page)
+        check("closing takes it out of the total", worth()["total_cents"] == total - 100000 and "Cuentas cerradas (1)" in main())
+        page.get_by_text("Cuentas cerradas (1)").press("Enter")  # the toast may still cover it
+        open_account("Banco renombrado")
+        button("Reabrir cuenta").click()
+        settle(page)
+        check("reopening brings it back", worth()["total_cents"] == total)
+
+        go(page, "ajustes")
+        button("Añadir tarjeta").click()
+        sheet.get_by_label("Nombre").fill("Enlazada")
+        sheet.get_by_label("Últimas 4 cifras").fill("1111")
+        sheet.locator("select[name=account]").select_option(label="Banco renombrado")
+        sheet.get_by_role("button", name="Guardar tarjeta").click()
+        settle(page)
+        card = next(c for c in get("/settings")["cards"] if c["last4"] == "1111")
+        check("the card is tied to its account", card["account_id"] == account("Banco renombrado")["id"] and "Sale de Banco renombrado" in main(), card)
+
+        go(page, "patrimonio")
+        button("Ocultar cifras").click()
+        figure = re.compile(r"\d[\d.]*,\d\d")
+        for view in ("inicio", "patrimonio", "ajustes"):
+            go(page, view)
+            spoken = page.evaluate("() => document.body.innerText + ' ' + [...document.querySelectorAll('[aria-label],[aria-valuetext]')].map(e => (e.getAttribute('aria-label') || '') + (e.getAttribute('aria-valuetext') || '')).join(' ') + ' ' + [...document.querySelectorAll('.sr')].map(e => e.textContent).join(' ')")
+            check(f"hidden on {view}, after a reload", not figure.search(spoken), figure.findall(spoken))
+        button("Ocultar cifras").click()
+        go(page, "patrimonio")
+        check("figures come back", figure.search(main()))
+
+        for old_address, title in (("mes", "Tu mes"), ("bolsillos", "Bolsillos"), ("historial", "Historial"), ("gastos", "Tu mes")):
+            go(page, old_address)
+            check(f"address #/{old_address} works", page.locator("h1").inner_text() == title, page.locator("h1").inner_text())
+
+        go(page, "patrimonio")
+        page.route("**/api/accounts/**", lambda r: r.fulfill(status=500, content_type="application/json", body='{"error":"No se ha podido guardar."}'))
+        expected = len(problems)
+        open_account("Banco renombrado")
+        button("Poner saldo real").click()
+        sheet.locator("input[name=cents]").fill("10,00")
+        sheet.get_by_role("button", name="Guardar saldo").click()
+        settle(page)
+        check("a failed save is explained and keeps the form", "No se ha podido guardar" in sheet.inner_text() and sheet.locator("input[name=cents]").input_value() == "10,00")
+        del problems[expected:]  # the browser logs the 500 we asked for
+        ctx.close()
+
+    if part == "networth":
+        networth()
+    if part not in ("flows", "networth"):
         shots()
-    if part != "shots":
+    if part not in ("shots", "networth"):
         flows()
     browser.close()
 

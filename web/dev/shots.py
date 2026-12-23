@@ -5,8 +5,8 @@ from playwright.sync_api import sync_playwright
 
 base, out = sys.argv[1], pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
 problems, count = [], 0
-VIEWS = {"mes": "#/mes", "bolsillos": "#/bolsillos", "bolsillo-comida": "#/bolsillos/comida", "historial": "#/historial", "revisar": "#/revisar", "ajustes": "#/ajustes"}
-STATES = [("normal", v) for v in VIEWS] + [("vacio", v) for v in VIEWS if v != "bolsillo-comida"] + [("negativo", "mes"), ("negativo", "bolsillos"), ("reparto", "mes"), ("error", "mes"), ("error", "historial"), ("error", "revisar"), ("caducada", "mes"), ("clave", "mes"), ("largo", "mes"), ("largo", "bolsillos"), ("largo", "historial"), ("largo", "ajustes")]
+VIEWS = {"inicio": "#/inicio", "patrimonio": "#/patrimonio", "mes": "#/mes", "bolsillos": "#/bolsillos", "bolsillo-comida": "#/bolsillos/comida", "historial": "#/historial", "revisar": "#/revisar", "ajustes": "#/ajustes"}
+STATES = [("normal", v) for v in VIEWS] + [("vacio", v) for v in VIEWS if v != "bolsillo-comida"] + [("negativo", "mes"), ("negativo", "bolsillos"), ("reparto", "mes"), ("error", "mes"), ("error", "historial"), ("error", "revisar"), ("caducada", "mes"), ("clave", "mes"), ("largo", "mes"), ("largo", "bolsillos"), ("largo", "historial"), ("largo", "ajustes"), ("largo", "inicio"), ("largo", "patrimonio"), ("negativo", "inicio"), ("negativo", "patrimonio"), ("undia", "patrimonio"), ("uno", "patrimonio"), ("uno", "inicio"), ("error", "inicio"), ("error", "patrimonio")]
 
 OVERFLOW = """() => { const w = document.documentElement.clientWidth, bad = [];
   if (document.documentElement.scrollWidth > w) bad.push('page ' + document.documentElement.scrollWidth + '>' + w);
@@ -40,6 +40,20 @@ with sync_playwright() as p:
                 page.on("pageerror", lambda e: problems.append(f"{tag} {scen} pageerror: {e}"))
                 page.goto(f"{base}/?s={scen}{VIEWS[view]}")
                 shot(page, tag, f"{view}" if scen == "normal" else f"{scen}-{view}")
+                if scen == "normal" and view == "patrimonio":
+                    for name, tag2 in (("Banco del día a día", "hoja-cuenta"), ("Acciones de chips", "hoja-precio"), ("Plan indexado", "hoja-inversion")):
+                        page.locator("button.account", has_text=name).click(); shot(page, tag, tag2); page.keyboard.press("Escape")
+                    page.locator("button.account", has_text="Acciones de chips").click(); page.get_by_role("button", name="La acción se ha dividido").click(); shot(page, tag, "hoja-division"); page.keyboard.press("Escape")
+                    page.locator("button.account", has_text="Fondo nuevo").click(); shot(page, tag, "hoja-esperando")
+                    page.get_by_role("button", name="Cambiar participaciones").click(); shot(page, tag, "hoja-esperando-participaciones"); page.keyboard.press("Escape")
+                    page.locator("button.account", has_text="Fondo mundial").click(); page.get_by_role("button", name="Cambiar participaciones").click(); shot(page, tag, "hoja-participaciones"); page.keyboard.press("Escape")
+                    page.locator("button.account", has_text="Banco").click(); page.get_by_role("button", name="Poner saldo real").click(); shot(page, tag, "hoja-saldo"); page.keyboard.press("Escape")
+                    page.locator("button.account", has_text="Banco").click(); page.get_by_role("button", name="Editar", exact=True).click(); shot(page, tag, "hoja-editar"); page.keyboard.press("Escape")
+                    page.get_by_role("button", name="Añadir cuenta").click(); shot(page, tag, "hoja-cuenta-nueva")
+                    page.locator("dialog select").select_option("investment"); shot(page, tag, "hoja-inversion-nueva"); page.keyboard.press("Escape")
+                    page.get_by_role("button", name="Ocultar cifras").click()
+                    for v2 in ("inicio", "patrimonio", "mes", "bolsillos", "historial", "revisar", "ajustes"):
+                        page.goto(f"{base}/#/{v2}"); shot(page, tag, f"oculto-{v2}")
                 if scen == "normal" and view == "mes":
                     page.get_by_role("button", name="Añadir pago").first.click(); shot(page, tag, "hoja-alta")
                     page.keyboard.press("Escape"); page.locator(".row").first.click(); shot(page, tag, "hoja-detalle")

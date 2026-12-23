@@ -9,10 +9,13 @@ use chrono::{Days, Months, NaiveDate};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::Path,
+};
 
 const PAGE: usize = 50;
-const SCHEMA: i64 = 1;
+const SCHEMA: i64 = 2;
 const MAX_MERCHANT: usize = 200;
 const MAX_NOTE: usize = 1000;
 
@@ -56,6 +59,9 @@ pub fn open(path: &str) -> Result<Connection, Box<dyn std::error::Error>> {
     if version > SCHEMA {
         return Err("La base de datos es de una versión más nueva. No la toco.".into());
     }
+    if version == 1 {
+        copy_before_upgrade(&c, Path::new(path))?;
+    }
     c.execute_batch(&format!(
         "BEGIN; {} PRAGMA user_version={SCHEMA}; COMMIT;",
         include_str!("schema.sql")
@@ -63,12 +69,30 @@ pub fn open(path: &str) -> Result<Connection, Box<dyn std::error::Error>> {
     Ok(c)
 }
 
+/// One consistent copy of the old data before touching it. No copy, no upgrade.
+fn copy_before_upgrade(c: &Connection, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let copy = || -> Result<(), Box<dyn std::error::Error>> {
+        let dir = path.parent().unwrap_or(Path::new("")).join("copias");
+        std::fs::create_dir_all(&dir)?;
+        let tmp = dir.join("antes-v2.tmp");
+        let _ = std::fs::remove_file(&tmp);
+        c.execute("VACUUM INTO ?", [tmp.to_str().ok_or("ruta no válida")?])?;
+        std::fs::File::open(&tmp)?.sync_all()?;
+        std::fs::rename(&tmp, dir.join("antes-v2.db"))?;
+        std::fs::File::open(&dir)?.sync_all()?;
+        Ok(())
+    };
+    copy().map_err(|_| {
+        "No he podido copiar la base de datos antes de actualizarla. No la toco.".into()
+    })
+}
+
 /// Signs this installation's passes.
 pub fn session_key(c: &Connection) -> rusqlite::Result<Vec<u8>> {
     c.query_row("SELECT secret FROM session_key", [], |r| r.get(0))
 }
 
-fn write(c: &mut Connection) -> Res<Transaction<'_>> {
+pub(crate) fn write(c: &mut Connection) -> Res<Transaction<'_>> {
     Ok(c.transaction_with_behavior(TransactionBehavior::Immediate)?)
 }
 
@@ -79,7 +103,7 @@ pub struct Now {
     pub time: chrono::NaiveTime,
 }
 impl Now {
-    fn stamp(self) -> String {
+    pub(crate) fn stamp(self) -> String {
         self.today
             .and_time(self.time)
             .format("%Y-%m-%dT%H:%M:%S")
@@ -96,7 +120,7 @@ pub enum Agent {
     Fino,
 }
 impl Agent {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Agent::Person => "person",
             Agent::Iphone => "iphone",
@@ -109,15 +133,15 @@ impl Agent {
 // ---------- rows ----------
 
 #[derive(Clone)]
-struct Row {
+pub(crate) struct Row {
     id: i64,
-    occurred_at: String,
-    at_utc: Option<i64>,
+    pub(crate) occurred_at: String,
+    pub(crate) at_utc: Option<i64>,
     merchant: String,
-    kind: Kind,
+    pub(crate) kind: Kind,
     amount_cents: Option<i64>,
     currency: String,
-    eur_cents: Option<i64>,
+    pub(crate) eur_cents: Option<i64>,
     mine_cents: Option<i64>,
     card_last4: Option<String>,
     category: Option<Category>,
@@ -160,7 +184,7 @@ impl Row {
             merged_into: None,
         }
     }
-    fn date(&self) -> NaiveDate {
+    pub(crate) fn date(&self) -> NaiveDate {
         self.occurred_at
             .get(..10)
             .and_then(|d| d.parse().ok())
@@ -178,7 +202,7 @@ impl Row {
             None
         }
     }
-    fn verdict(&self) -> Verdict {
+    pub(crate) fn verdict(&self) -> Verdict {
         judge(&Facts {
             kind: self.kind,
             amount_cents: self.amount_cents,
@@ -235,7 +259,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
     })
 }
 
-fn select(c: &Connection, filter: &str, p: impl rusqlite::Params) -> Res<Vec<Row>> {
+pub(crate) fn select(c: &Connection, filter: &str, p: impl rusqlite::Params) -> Res<Vec<Row>> {
     let mut q = c.prepare(&format!("SELECT {COLUMNS} FROM payments {filter}"))?;
     let rows = q.query_map(p, row)?.collect::<Result<_, _>>()?;
     Ok(rows)
@@ -318,6 +342,13 @@ pub struct Card {
     pub name: String,
     #[serde(rename = "type")]
     pub kind: String,
+    /// Money account its payments come out of. Absent keeps the link; `null` removes it.
+    #[serde(default, deserialize_with = "present")]
+    pub account_id: Option<Option<i64>>,
+}
+/// Tells a field sent as `null` from one that was not sent.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<i64>>, D::Error> {
+    Option::<i64>::deserialize(d).map(Some)
 }
 #[derive(Serialize)]
 pub struct Rule {
@@ -327,13 +358,16 @@ pub struct Rule {
 }
 
 fn cards(c: &Connection) -> Res<Vec<Card>> {
-    let mut q = c.prepare("SELECT last4,name,type FROM cards ORDER BY rowid")?;
+    let mut q = c.prepare(
+        "SELECT last4,name,type,account_id FROM cards LEFT JOIN card_accounts USING(last4) ORDER BY cards.rowid",
+    )?;
     let all = q
         .query_map([], |r| {
             Ok(Card {
                 last4: r.get(0)?,
                 name: r.get(1)?,
                 kind: r.get(2)?,
+                account_id: Some(r.get(3)?),
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -346,7 +380,7 @@ fn configured(c: &Connection, last4: &str) -> Res<bool> {
         |r| r.get(0),
     )?)
 }
-fn four_digits(s: &str) -> bool {
+pub(crate) fn four_digits(s: &str) -> bool {
     s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit())
 }
 /// `1111`, `•••• 1111`, `Visa 1111` or the name of a configured card. Anything else is unknown.
@@ -1340,7 +1374,7 @@ impl Plan {
             .map(|s| s - self.allocations.iter().map(|a| a.cents).sum::<i64>())
     }
 }
-fn plan_for(c: &Connection, month: &str) -> Res<(Plan, Option<String>)> {
+pub(crate) fn plan_for(c: &Connection, month: &str) -> Res<(Plan, Option<String>)> {
     let found: Option<(String, String)> = c
         .query_row(
             "SELECT month,body FROM plans WHERE month<=? ORDER BY month DESC LIMIT 1",
@@ -1468,10 +1502,10 @@ pub fn month(c: &Connection, today: NaiveDate, month: &str) -> Res<Month> {
 
 #[derive(Serialize)]
 pub struct HistoryMonth {
-    month: String,
+    pub(crate) month: String,
     allowance_cents: Option<i64>,
-    spent_cents: i64,
-    by_category: BTreeMap<&'static str, i64>,
+    pub(crate) spent_cents: i64,
+    pub(crate) by_category: BTreeMap<&'static str, i64>,
 }
 
 pub fn history(c: &Connection, today: NaiveDate, months: u32) -> Res<Vec<HistoryMonth>> {
@@ -1673,6 +1707,28 @@ pub fn save_cards(c: &mut Connection, list: &[Card]) -> Res<()> {
             "INSERT INTO cards VALUES(?,?,?)",
             params![k.last4, k.name.trim(), k.kind],
         )?;
+        match k.account_id {
+            Some(Some(account)) => {
+                let money: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM accounts WHERE id=? AND quote IS NULL)",
+                    [account],
+                    |r| r.get(0),
+                )?;
+                if !money {
+                    return Err(Error::bad(
+                        "La tarjeta solo puede ir a una cuenta de dinero que exista.",
+                    ));
+                }
+                tx.execute(
+                    "INSERT INTO card_accounts VALUES(?,?) ON CONFLICT(last4) DO UPDATE SET account_id=excluded.account_id",
+                    params![k.last4, account],
+                )?;
+            }
+            Some(None) => {
+                tx.execute("DELETE FROM card_accounts WHERE last4=?", [&k.last4])?;
+            }
+            None => {}
+        }
         // Adding a card also includes what it had already paid.
         tx.execute(
             "UPDATE payments SET untracked=0 WHERE card_last4=?",

@@ -1,11 +1,13 @@
 // Local test server: serves dist/ with the production CSP and a made-up /api. Never shipped.
-// Scenario per browser: open /?s=vacio | negativo | reparto | largo | error | caducada | clave | normal
+// Scenario per browser: open /?s=vacio | negativo | reparto | largo | error | caducada | clave | guardar | undia | uno | normal
+// --scenario NAME picks the one used without a cookie (handy for scripts that only call the API).
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { payment, scenario, shift, today } from "./data.mjs";
 
 const port = +(process.argv[process.argv.indexOf("--port") + 1] || 0) || 4178;
+const byDefault = process.argv.includes("--scenario") ? process.argv[process.argv.indexOf("--scenario") + 1] : "normal";
 const dist = new URL("../dist/", import.meta.url).pathname;
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".txt": "text/plain" };
@@ -46,6 +48,29 @@ function save(s, p, b) {
 function rule(s, merchant, category) {
   const old = s.rules.find(r => r.merchant.toLowerCase() === merchant.toLowerCase());
   if (old) old.category = category; else s.rules.push({ id: Date.now(), merchant, category });
+}
+
+const nowStamp = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid", dateStyle: "short", timeStyle: "medium" }).format(new Date()).replace(" ", "T");
+function account(s, a) {
+  if (a.investment) {
+    const { id, name, group, closed, investment: v, value: worth } = a;
+    return { id, name, group, closed, value_cents: worth, money: null, investment: { ...v, units: v.price === null ? null : v.units, market_cents: worth - v.start_cents - v.added_cents } };
+  }
+  const { reading, older } = a.money, cards = s.cards.filter(c => c.account_id === a.id).map(c => c.last4);
+  const after = p => derive(p).counts && cards.includes(p.card_last4) && (p.occurred_at.length > 10 ? p.occurred_at > reading.at : p.occurred_at > reading.at.slice(0, 10));
+  const paid = s.payments.filter(after);
+  return { id: a.id, name: a.name, group: a.group, closed: a.closed, value_cents: reading.cents - paid.reduce((t, p) => t + (p.kind === "refund" ? -p.eur_cents : p.eur_cents), 0),
+    money: { estimated: paid.length > 0, reading, can_undo: older.length > 0 }, investment: null };
+}
+function networth(s, days) {
+  const accounts = s.accounts.map(a => account(s, a)).sort((a, b) => a.closed - b.closed);
+  const groups = { daily: 0, savings: 0, emergency: 0, investment: 0 };
+  for (const a of accounts) if (!a.closed) groups[a.group] += a.value_cents;
+  const total_cents = Object.values(groups).reduce((t, v) => t + v, 0);
+  const from = new Date(Date.parse(today) - days * 864e5).toISOString().slice(0, 10);
+  const past = s.history.filter(h => h.date > from && h.date < today);
+  const history = s.history.length || accounts.length ? [...past, { date: today, total_cents, groups }] : [];
+  return { today, total_cents, groups, accounts, history, emergency_months: s.emergency == null ? null : accounts.some(a => !a.closed && a.group === "emergency") ? s.emergency : 0 };
 }
 
 function route(s, method, url, body) {
@@ -102,8 +127,43 @@ function route(s, method, url, body) {
     derive(p); return [204];
   }
   if ((m = path.match(/^\/plan\/(\d{4}-\d{2})$/))) { s.plans[m[1]] = body; return [204]; }
+  if (path === "/networth") return [200, networth(s, +q.get("days") || 90)];
+  if (path === "/accounts" && method === "POST") {
+    const a = { id: Date.now(), name: body.name, group: body.group, closed: false,
+      money: body.group === "investment" ? null : { reading: { cents: body.cents, at: nowStamp(), by: "person" }, older: [] },
+      investment: body.group === "investment" ? { quote: body.quote, units: body.units, units_estimated: false, price: null, price_date: null, price_state: "waiting", new_price: null, start_cents: body.cents, added_cents: 0 } : null };
+    if (a.investment) a.value = body.cents;
+    s.accounts.push(a); return [201, { id: a.id }];
+  }
+  if ((m = path.match(/^\/accounts\/(\d+)(?:\/(reading|units|price|close|reopen))?$/))) {
+    const a = s.accounts.find(x => x.id === +m[1]); if (!a) return [404, { error: "Esa cuenta ya no existe." }];
+    const does = m[2], v = a.investment;
+    if (!does) { a.name = body.name; a.group = body.group; if (v) v.quote = body.quote; return [204]; }
+    if (does === "close" || does === "reopen") { a.closed = does === "close"; return [204]; }
+    if (does === "reading") {
+      if (method === "DELETE") { if (!a.money.older.length) return [409, { error: "Es el único saldo: no se puede deshacer." }]; a.money.reading = a.money.older.pop(); return [204]; }
+      a.money.older.push(a.money.reading); a.money.reading = { cents: body.cents, at: nowStamp(), by: "person" }; return [204];
+    }
+    if (does === "units") {
+      if (v.price === null) {
+        if (body.reason !== "correction") return [409, { error: "Aún no ha llegado el primer precio." }];
+        v.units = body.units; v.units_estimated = false; return [204];
+      }
+      if (body.reason === "split") {
+        // Only the units change; a doubtful price is taken with them.
+        if (v.price_state === "check") { v.price = v.new_price; v.price_date = today; v.price_state = "ok"; v.new_price = null; }
+        a.value = Math.round(+body.units * +v.price * 100); v.units = body.units; v.units_estimated = false; return [204];
+      }
+      const next = Math.round(+body.units * +v.price * 100);
+      if (body.reason === "trade") v.added_cents += next - a.value; else v.start_cents += next - a.value;
+      a.value = next; v.units = body.units; v.units_estimated = false; return [204];
+    }
+    if (v.price_state !== "check") return [409, { error: "Ese precio ya estaba respondido." }];
+    if (body.accept) { v.price = v.new_price; v.price_date = today; a.value = Math.round(+v.units * +v.price * 100); }
+    v.price_state = "ok"; v.new_price = null; return [204];
+  }
   if (path === "/settings") return [200, { cards: s.cards, rules: s.rules, password: true }];
-  if (path === "/settings/cards") { s.cards = body; return [204]; }
+  if (path === "/settings/cards") { s.cards = body.map(c => ({ account_id: s.cards.find(x => x.last4 === c.last4)?.account_id ?? null, ...c })); return [204]; }
   if (path === "/rules" && method === "PUT") { rule(s, body.merchant, body.category); return [204]; }
   if ((m = path.match(/^\/rules\/(\d+)$/))) { s.rules = s.rules.filter(r => r.id !== +m[1]); return [204]; }
   return [404, { error: "No existe." }];
@@ -112,12 +172,13 @@ function route(s, method, url, body) {
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://local");
   res.setHeader("content-security-policy", CSP);
-  const name = url.searchParams.get("s") ?? /(?:^|; )s=(\w+)/.exec(req.headers.cookie ?? "")?.[1] ?? "normal";
+  const name = url.searchParams.get("s") ?? /(?:^|; )s=(\w+)/.exec(req.headers.cookie ?? "")?.[1] ?? byDefault;
   if (url.searchParams.has("s")) { states.delete(name); res.setHeader("set-cookie", `s=${name}; Path=/; SameSite=Strict`); }
   if (url.pathname.startsWith("/api/")) {
     const json = (status, data) => { res.writeHead(status, data ? { "content-type": "application/json" } : {}); res.end(data ? JSON.stringify(data) : undefined); };
     if (name === "error") return json(500, { error: "El servidor no ha podido leer tus datos." });
     if (name === "caducada") return json(403, { error: "Access expired" });
+    if (name === "guardar" && req.method !== "GET") return json(500, { error: "No se ha podido guardar. No se ha cambiado nada." });
     let raw = ""; for await (const chunk of req) raw += chunk;
     return json(...route(state(name), req.method, url, raw ? JSON.parse(raw) : undefined));
   }

@@ -224,3 +224,51 @@ fn a_newer_database_is_left_alone() {
     refused(&dir, &[("APP_DEV", "1")], "más nueva");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[tokio::test]
+async fn starting_accounts_are_imported_once_printing_only_the_count() {
+    use std::io::Write;
+    let dir = folder("import");
+    let import = |input: &str| {
+        let mut child = command(&dir, &[])
+            .arg("import-accounts")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        (out.status.success(), text(&out.stdout), text(&out.stderr))
+    };
+    let accounts = json!([{"name": "Cuenta Secreta", "group": "daily", "cents": 987654, "at": "2026-01-01T12:00:00+01:00"}]).to_string();
+    assert_eq!(
+        import(&accounts),
+        (true, "Cuentas creadas: 1\n".into(), String::new())
+    );
+    let (ok, out, error) = import(&accounts);
+    assert!(
+        !ok && out.is_empty() && error.contains("Ya hay cuentas"),
+        "{error}"
+    );
+    assert!(!error.contains("Secreta") && !error.contains("987"));
+
+    // The server finds them, and they are still there after it restarts.
+    let env = [("APP_DEV", "1")];
+    for _ in 0..2 {
+        let server = start(&dir, &env);
+        let body: Value = reqwest::get(format!("{}/api/networth", server.1))
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(body["total_cents"], 987654);
+        assert_eq!(body["history"].as_array().unwrap().len(), 1);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

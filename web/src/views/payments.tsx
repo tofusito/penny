@@ -2,8 +2,8 @@ import { useState } from "react";
 import { api } from "../api";
 import { Art } from "../art";
 import type { Card, Category, Kind, Payment, PaymentEdit, Settings } from "../contract";
-import { asText, CATEGORIES, cents, dayTitle, eur, merchantName, money, NAME, SOURCE, time, today, whyNot } from "../format";
-import { Failure, Form, Loading, Sheet, useLoad, useOnce, type Ctx } from "../ui";
+import { asText, CATEGORIES, cents, dayTitle, eur, hidden, masked, merchantName, money, NAME, SOURCE, time, today, whyNot } from "../format";
+import { Failure, Form, Loading, Sheet, useLoad, useOnce, Revealed, type Ctx } from "../ui";
 
 export function Row({ p, onOpen, date }: { p: Payment; onOpen: (p: Payment) => void; date?: boolean }) {
   const why = whyNot(p), refund = p.kind === "refund";
@@ -60,10 +60,10 @@ export function PaymentSheet({ ctx, open, setOpen }: { ctx: Ctx; open: Exclude<O
         {p.currency !== "EUR" && p.amount_cents !== null && <><dt>Original</dt><dd>{money(p.amount_cents, p.currency)}</dd><dt>En euros</dt><dd>{p.eur_cents === null ? "Falta el cambio" : eur(p.eur_cents)}</dd></>}
         {p.mine_cents !== null && <><dt>Tu parte</dt><dd>{eur(p.mine_cents)}{p.eur_cents !== null && ` de ${eur(p.eur_cents)}`}</dd></>}
         <dt>Tarjeta</dt><dd>{p.card_last4 ? `Acabada en ${p.card_last4}` : "Sin tarjeta"}</dd>
-        {p.note && <><dt>Nota</dt><dd>{p.note}</dd></>}
+        {p.note && <><dt>Nota</dt><dd>{masked(p.note)}</dd></>}
       </dl>
       {p.receipts.length > 0 && <details><summary>Lo que llegó ({p.receipts.length})</summary>
-        <ul className="receipts">{p.receipts.map((r, i) => <li key={i}><span className="meta">{SOURCE[r.source]}, {dayTitle(r.received_at)} {time(r.received_at)}</span>{r.text && <q>{r.text}</q>}</li>)}</ul></details>}
+        <ul className="receipts">{p.receipts.map((r, i) => <li key={i}><span className="meta">{SOURCE[r.source]}, {dayTitle(r.received_at)} {time(r.received_at)}</span>{r.text && <q>{masked(r.text)}</q>}</li>)}</ul></details>}
       <div className="actions">
         <button className="btn pri" onClick={() => setOpen({ mode: "edit", p })}>Editar</button>
         <button className="btn danger" aria-disabled={busy} onClick={remove}>Borrar</button>
@@ -79,7 +79,8 @@ function Editor({ ctx, p, onClose }: { ctx: Ctx; p?: Payment; onClose: () => voi
   const settings = useLoad(ctx, "settings", () => api<Settings>("GET", "/settings"));
   return (
     <Sheet title={p ? "Editar pago" : "Añadir pago"} onClose={onClose}>
-      {settings.data ? <Fields ctx={ctx} p={p} cards={settings.data.cards} onClose={onClose} />
+      {p && hidden() ? <Revealed show={ctx.reveal}>{null}</Revealed>
+        : settings.data ? <Fields ctx={ctx} p={p} cards={settings.data.cards} onClose={onClose} />
         : settings.error ? <Failure text={settings.error} retry={settings.reload} /> : <Loading />}
     </Sheet>
   );

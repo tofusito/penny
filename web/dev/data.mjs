@@ -49,14 +49,18 @@ function normal() {
   return {
     payments,
     plans: { [shift(now, -11)]: { salary_cents: 215000, allocations: [{ name: "Cuenta conjunta", cents: 90000, kind: "joint" }, { name: "Colchón", cents: 30000, kind: "savings" }, { name: "Gimnasio y seguros", cents: 9500, kind: "other" }], caps: { comida: 25000, ocio: 9000, transporte: 6000, compras: 2000 } } },
-    cards: [{ last4: "1111", name: "Diario", type: "debit" }, { last4: "2222", name: "Compartida", type: "debit" }, { last4: "3333", name: "Viajes", type: "credit" }],
+    cards: [{ last4: "1111", name: "Diario", type: "debit", account_id: 1 }, { last4: "2222", name: "Compartida", type: "debit", account_id: null }, { last4: "3333", name: "Viajes", type: "credit", account_id: 1 }],
     rules: [{ id: 1, merchant: "Café Lorenzo", category: "comida" }, { id: 2, merchant: "Tranvía municipal", category: "transporte" }],
   };
 }
 
 export function scenario(name) {
-  if (name === "vacio") { id = 0; return { payments: [], plans: {}, cards: [], rules: [] }; }
+  if (name === "vacio") { id = 0; return { payments: [], plans: {}, cards: [], rules: [], accounts: [], history: [] }; }
   const s = normal();
+  Object.assign(s, wealth());
+  if (name === "undia") { s.history = s.history.slice(-1); s.emergency = null; s.accounts = s.accounts.filter(a => a.group !== "investment"); }
+  if (name === "uno") { s.accounts = [s.accounts[0]]; s.history = []; }
+  if (name === "negativo") { s.accounts[0].money.reading.cents = -31240; s.accounts = s.accounts.slice(0, 1); s.history = s.history.map((h, i) => point(h.date, { daily: -31240 + (s.history.length - i) * 900, savings: 0, emergency: 0, investment: 0 })); }
   if (name === "negativo") s.payments.unshift(P(0, "12:00", "Vuelos Cierzo", 98050, "viajes", { card_last4: "3333" }));
   if (name === "reparto") Object.values(s.plans)[0].allocations[0].cents = 190000;
   if (name === "largo") {
@@ -66,7 +70,43 @@ export function scenario(name) {
     const plan = Object.values(s.plans)[0];
     plan.salary_cents = 999999999; plan.allocations[0].name = "Aportación mensual a la cuenta conjunta del piso nuevo";
     s.cards[0].name = "Tarjeta principal del banco de siempre"; s.rules[0].merchant = long;
+    s.accounts[0].name = "Cuenta nómina del banco de siempre con un nombre larguísimo que nadie acorta";
+    s.accounts[1].name = "cuenta_de_ahorro_sin_espacios_".repeat(3);
+    s.accounts[2].money.reading.cents = 999999999999; s.accounts[3].investment.units = "123456789.123456"; s.accounts[3].value = 888888888888; s.accounts[3].investment.added_cents = 99999999999;
+    s.accounts[5].value = 0; s.accounts[5].investment.start_cents = 0;
+    for (let i = s.accounts.length; i < 30; i++) s.accounts.push(money(100 + i, `Hucha ${i + 1}`, "savings", i % 7 ? i * 1000 : 0));
+    s.history = s.history.map(h => point(h.date, { ...h.groups, emergency: h.groups.emergency + 999999999999 }));
     for (let i = 0; i < 180; i++) s.payments.push(P(12 + (i % 15), "10:00", `Puesto ${i + 1}`, 100 + i, "otros"));
   }
   return s;
+}
+
+const stamp = back => day(back, "10:00");
+const point = (date, groups) => ({ date, groups, total_cents: Object.values(groups).reduce((t, v) => t + v, 0) });
+function money(aid, name, group, cents, back = 3, by = "person") {
+  return { id: aid, name, group, closed: false, money: { reading: { cents, at: stamp(back), by }, older: [] }, investment: null };
+}
+function fund(aid, name, value, extra) {
+  return { id: aid, name, group: "investment", closed: false, value, money: null,
+    investment: { quote: "IE00B4L5Y983", units: "120.5", units_estimated: false, price: "98.42", price_date: day(1), price_state: "ok", new_price: null, start_cents: value, added_cents: 0, ...extra } };
+}
+function wealth() {
+  const accounts = [
+    money(1, "Banco del día a día", "daily", 84250, 3, "fino"),
+    money(2, "Ahorro para el verano", "savings", 215000, 9),
+    money(3, "Colchón", "emergency", 640000, 6),
+    fund(4, "Fondo mundial", 1186000, { start_cents: 900000, added_cents: 150000 }),
+    fund(5, "Acciones de chips", 742500, { quote: "NVD.DE", units: "45", price: "165.00", price_state: "check", new_price: "82.60", start_cents: 800000 }),
+    fund(6, "Plan indexado", 350000, { units: "33.108221", units_estimated: true, price: "105.71", price_date: day(12), price_state: "stale", start_cents: 320000, added_cents: 20000 }),
+    fund(7, "Fondo nuevo", 100000, { units: null, price: null, price_date: null, price_state: "waiting" }),
+    { ...money(8, "Cuenta antigua", "savings", 0, 60), closed: true },
+  ];
+  accounts[0].money.older = [{ cents: 90000, at: stamp(20), by: "person" }];
+  const history = [];
+  for (let back = 120; back >= 0; back--) {
+    if ((back > 63 && back < 71) || back === 30 || back === 32) continue; // days the server was not running
+    const w = Math.round(Math.sin(back / 9) * 42000 + Math.sin(back / 3.1) * 11000);
+    history.push(point(day(back), { daily: 84250 + (back % 30) * 1500, savings: 215000 - back * 300, emergency: 640000 - back * 500, investment: 2378500 - back * 2100 + w }));
+  }
+  return { accounts, history, emergency: 4.2 };
 }

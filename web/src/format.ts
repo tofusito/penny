@@ -9,9 +9,32 @@ export const SOURCE: Record<Source, string> = { manual: "A mano", wallet: "Carte
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const DAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
+// "Hide figures" lives on this device. Every amount goes through these helpers.
+const KEY = "hide-figures";
+const stored = () => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } };
+let hide = stored();
+export const hidden = () => hide;
+export const setHidden = (v: boolean) => { hide = v; try { localStorage.setItem(KEY, v ? "1" : "0"); } catch { /* private mode: lasts until reload */ } };
+export const MASK = "••••";
+/** Free text that may quote figures (bank notices, notes). */
+export const masked = (text: string) => (hide ? text.replace(/\d+(?:[.,\s]\d+)*/g, MASK) : text);
+
 const number = (cents: number) => (cents / 100).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "always" } as Intl.NumberFormatOptions);
-export const eur = (cents: number) => number(cents).replace("-", "−") + " €";
-export const money = (cents: number, currency: string) => (currency === "EUR" ? eur(cents) : `${number(cents)} ${currency}`);
+export const eur = (cents: number) => (hide ? MASK : number(cents).replace("-", "−")) + " €";
+export const money = (cents: number, currency: string) => (currency === "EUR" ? eur(cents) : `${hide ? MASK : number(cents)} ${currency}`);
+/** Decimal text from the server ("1234.5") shown the Spanish way, without rounding it. */
+export const decimal = (text: string) => {
+  if (hide) return MASK;
+  const [whole, part] = text.split(".");
+  return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (part ? "," + part : "");
+};
+/** "3,5" or "1.000" to the decimal text the server takes. Null when it is not a number of units. */
+export function units(text: string): string | null {
+  let t = text.replace(/\s/g, "");
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(\.\d{3}){2,}$/.test(t)) t = t.replace(/\./g, "");
+  return /^\d{1,9}(\.\d{1,6})?$/.test(t) ? t : null;
+}
 
 export const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid" }).format(new Date());
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -28,6 +51,13 @@ export const dayTitle = (iso: string, now = today()) => {
   return `${cap(DAYS[new Date(d + "T00:00:00Z").getUTCDay()])} ${+d.slice(8)} de ${monthName(d)}${d.slice(0, 4) === now.slice(0, 4) ? "" : " de " + d.slice(0, 4)}`;
 };
 export const time = (iso: string) => (iso.length > 10 ? iso.slice(11, 16) : "");
+
+export const shortDate = (iso: string, now = today()) => `${+iso.slice(8, 10)} de ${monthName(iso)}${iso.slice(0, 4) === now.slice(0, 4) ? "" : " de " + iso.slice(0, 4)}`;
+/** Like `cents`, also accepting an overdrawn balance. */
+export const signedCents = (text: string) => {
+  const t = text.trim(), below = /^[-−]/.test(t), v = cents(below ? t.slice(1) : t);
+  return v === null ? null : below && v ? -v : v;
+};
 
 /** "12,99", "1.234,5" or "12.99" to cents. Null when it is not an amount. */
 export function cents(text: string): number | null {

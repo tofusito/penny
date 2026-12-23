@@ -2,14 +2,19 @@
 """Loads made-up data into an empty test copy, only through the public API.
 
 The copy runs with APP_DEV=1, APP_TODAY=2026-12-22 and the three keys below (or the same variables
-in this environment):  demo.py http://127.0.0.1:8080
+in this environment):  demo.py http://127.0.0.1:8080 [/path/to/app.db]
+
+With the database of that same copy (second argument, or APP_DATA), it also writes a few months of net
+worth history, older balance readings and invented prices, so that the evolution can be seen. A test copy
+never uses the network, so without them the investments stay waiting for their first price.
 """
-import json, os, sys, urllib.request
+import datetime, json, os, sqlite3, sys, urllib.request
 
 BASE = sys.argv[1].rstrip("/")
 IPHONE = os.environ.get("APP_IPHONE_KEY", "demo-iphone-key-not-a-secret-000000")
 FINO = os.environ.get("APP_FINO_KEY", "demo-fino-key-not-a-secret-00000000")
 DOT = os.environ.get("APP_DOT_KEY", "demo-dot-key-not-a-secret-000000000")
+DB = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("APP_DATA") and os.path.join(os.environ["APP_DATA"], "app.db")
 MONTHS = [f"2026-{m:02}" for m in range(7, 13)]
 NOW = "2026-12"
 
@@ -56,10 +61,23 @@ def manual(day, merchant, cents, category, card=None, mine=None, kind="purchase"
 if call("GET", "/api/payments")["items"]:
     sys.exit("This copy already has payments. Start an empty one.")
 
-# Settings: cards, plan (the salary goes up in October) and rules.
-call("PUT", "/api/settings/cards", [{"last4": "1111", "name": "Diaria", "type": "debit"},
-                                    {"last4": "2222", "name": "Recibos", "type": "debit"},
-                                    {"last4": "3333", "name": "Crédito", "type": "credit"}])
+# Accounts and investments, all invented. The fund's ISIN and the symbols do not exist.
+def account(name, group, cents, quote=None, units=None):
+    return call("POST", "/api/accounts", {"name": name, "group": group, "cents": cents, "quote": quote, "units": units})["id"]
+
+
+daily = account("Cuenta diaria", "daily", 231450)
+bills = account("Cuenta de recibos", "daily", 84000)
+savings = account("Ahorro", "savings", 612000)
+cushion = account("Colchón", "emergency", 540000)
+fund = account("Fondo Inventado", "investment", 900000, "XX0000000010", "152.5")
+share = account("Acción Inventada", "investment", 250000, "INVENTADA.DE", "40")
+index = account("Índice Ficticio", "investment", 300000, "FICTICIO.MI", "25")
+
+# Settings: cards (each one comes out of an account), plan (the salary goes up in October) and rules.
+call("PUT", "/api/settings/cards", [{"last4": "1111", "name": "Diaria", "type": "debit", "account_id": daily},
+                                    {"last4": "2222", "name": "Recibos", "type": "debit", "account_id": bills},
+                                    {"last4": "3333", "name": "Crédito", "type": "credit", "account_id": daily}])
 for month, salary in (("2026-07", 215000), ("2026-10", 228000)):
     call("PUT", f"/api/plan/{month}", {
         "salary_cents": salary,
@@ -119,6 +137,31 @@ wallet("2026-12-15", "09:30", "Restaurante Ficticio", -2000)                    
 agent(FINO, "email", "mail-floristeria", merchant="Floristeria Ejemplo", amount="22,50 €", occurred_at="2026-12-20", card_last4="2222", category="compras")  # category with proposal
 # A card that is not set up: shown, never counted.
 wallet("2026-12-21", "16:00", "Tienda Ajena", 5600, "9999")
+
+# What only time or the price reader could produce, written straight into the test database.
+if DB:
+    TODAY = datetime.date(2026, 12, 22)
+    db = sqlite3.connect(DB, timeout=10)
+    with db:
+        # Balances read on the 1st: what was paid later with a linked card has come out since.
+        for n in (daily, bills):
+            db.execute("UPDATE readings SET at='2026-12-01T09:00:00', at_utc=CAST(strftime('%s','2026-12-01T08:00:00Z') AS INTEGER) WHERE account_id=?", (n,))
+        # Units and prices are whole millionths. One price is current, one old and one jumped and waits.
+        for n, price, day in ((fund, 64_110_000, "2026-12-21"), (share, 71_300_000, "2026-12-11"), (index, 118_400_000, "2026-12-21")):
+            db.execute("UPDATE accounts SET price=?, price_date=? WHERE id=?", (price, day, n))
+        db.execute("UPDATE accounts SET new_price=?, new_date=? WHERE id=?", (68_900_000, "2026-12-22", index))
+    values = {a["id"]: (a["group"], a["value_cents"]) for a in call("GET", "/api/networth")["accounts"]}
+    with db:
+        for back in range(150, 0, -1):
+            day = TODAY - datetime.timedelta(days=back)
+            for n, (group, now) in values.items():
+                # A steady climb up to today with a small saw-tooth; investments move more.
+                swing = (back * 7 % 11 - 5) * (900 if group == "investment" else 250)
+                db.execute("INSERT OR REPLACE INTO snapshots VALUES(?,?,?,?)",
+                           (day.isoformat(), n, group, now - back * now // 1200 + swing))
+    db.close()
+    # Today's row follows the values above.
+    call("PUT", f"/api/accounts/{daily}", {"name": "Cuenta diaria", "group": "daily", "quote": None})
 
 month = call("GET", f"/api/month/{NOW}")
 waiting = sorted({issue for p in call("GET", "/api/review") for issue in p["issues"]})

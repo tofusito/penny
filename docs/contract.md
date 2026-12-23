@@ -1,4 +1,6 @@
-# Contract v2
+# Contract v3
+
+v3 (2026-12-23): accounts, investments and net worth (see "Net worth"), and four sections in the web.
 
 v2 (2026-12-23): two agents may read the same email (see "Emails"), and MCP adds `listar_pagos`. `web/src/contract.ts` does not change.
 
@@ -112,3 +114,80 @@ An Access JWT for the web audience does not open `/mcp`, nor the other way round
 - Annotations: `readOnlyHint: true` on `ver_mes`, `listar_pagos` and `listar_pendientes`; on the other two `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`.
 
 Tests required for v2: same email from Dot then FINO and the reverse, with id (different merchant spelling) and without id on one side and on both; same email after the person deleted it; two payments in one email; two emails for one payment; no card; range limits; both agent keys refused outside `/mcp`.
+
+## Net worth
+
+Everything here is separate from spending: a balance, a purchase of fund units or a market move never counts as an expense.
+
+### Accounts
+
+An account is `money` (bank balance) or `investment` (units of something with a public price). `group`: `daily`, `savings`, `emergency` for money; `investment` for investments.
+
+**Money.** A *reading* is a real balance at a moment: `{cents, at, by}`, `by` is `person` or `fino`. Readings are kept, never overwritten.
+Balance shown = latest reading − payments after it on the cards linked to that account. `estimated` is true when at least one payment was applied.
+- A payment applies when it `counts`, is not deleted and its card is linked. Use the whole charge (`eur_cents`), not `mine_cents`: the bank charged all of it. Refunds add.
+- Debit and credit purchases both apply on the purchase date. `settlement` and `transfer` never do; the next reading corrects the balance.
+- After means a later Madrid time. A payment with only a date applies only from the day after the reading.
+- A reading older than the latest is refused with 409. Reading in the future: 400. Balances may be negative.
+- The latest reading can be undone while an earlier one exists.
+
+**Investments.** `units` (up to 6 decimals, stored as integer millionths) × latest price, rounded half up to cents, computed in integers.
+- `quote` says where the price comes from: an ISIN (12 characters, valid check digit) is a fund, read from the Financial Times fund page in euros; anything else is a Yahoo Finance symbol such as `NVD.DE`.
+- Before the first price, the value is the starting value. If units were not given, the first price sets `units = value / price` and `units_estimated: true`.
+- Changing units needs a reason: `trade` (bought or sold: the difference at the current price adds to `added_cents`) or `correction` (the earlier number was wrong: changes neither `added_cents` nor the market result; move the starting value instead) or `split` (the same holding in other pieces: only the units change, and a price waiting in `check` is accepted with them). `trade` and `split` need a first price: 409.
+- `market_cents = value − starting value − added_cents`.
+
+Closing an account hides it from totals from that day; history stays. It can be reopened.
+
+### Prices
+
+- Checked at start and then hourly, but each quote is requested at most every 6 hours. Never on a page load.
+- Only two fixed HTTPS hosts, no redirects, 10 s timeout, 2 MB limit, a generic browser-like User-Agent. The request carries the quote and nothing else: never units, amounts, names or accounts.
+- Accept only a positive price with a date and a known currency (EUR, or USD converted with the Yahoo `EURUSD=X` rate of the same run; GBp and others are refused).
+- A change of 40 % or more from the last price is not applied: keep the old one and set `price_state: "check"`. The person accepts it or not (for a share split, change the units with `split` instead of accepting).
+- On failure keep the last price and its date. `price_state: "stale"` when the price date is more than 5 days old. A failure never affects payments or start-up.
+- Fetching goes behind a trait: tests use a fake and never the network. Parsers are pure functions tested with small made-up fixtures.
+
+### History
+
+One snapshot per account and Madrid day, written by the hourly task and after each change (upsert of today only). Past days are never recalculated or invented: a day without the server running is a gap.
+
+### Emergency months
+
+`emergency_months` = emergency balance ÷ average monthly outgoings, one decimal, down. Outgoings of a month = `spent_cents` + `joint` allocations of its plan. Average of the last 3 to 6 complete months with at least one counted payment; null with fewer than 3.
+
+### Routes (`/api`, person only)
+
+| Route | Body → answer |
+|---|---|
+| `GET /api/networth?days=90` | → `NetWorth` (`days` 1 to 3660) |
+| `POST /api/accounts` | `AccountNew` → 201 `{id}` |
+| `PUT /api/accounts/{id}` | `AccountEdit` → 204 |
+| `POST /api/accounts/{id}/reading` | `{cents}` → 204 (now, by the person) |
+| `DELETE /api/accounts/{id}/reading` | → 204, undo the latest reading; 409 if it is the only one |
+| `PUT /api/accounts/{id}/units` | `{units, reason}` → 204 |
+| `POST /api/accounts/{id}/price` | `{accept: boolean}` → 204, answers a `check` price |
+| `POST /api/accounts/{id}/close`, `/reopen` | → 204 |
+
+`Card` gains `account_id: number | null` (a money account). Saving cards without the field keeps the link.
+
+### MCP, FINO only
+
+Dot neither sees these two tools in `tools/list` nor can call them.
+
+- `ver_patrimonio`: the accounts (`id, name, group, value_cents, estimated, reading_at, price_date`), totals per group and `emergency_months`. Read only.
+- `actualizar_saldo`: `{cuenta: id, saldo: "1.234,56 €", fecha?: time with zone}`. Money accounts only; text amount, same reader as payments. Same account, amount and time is a no-op. A closed account is refused with 409. It records a real balance the person or the bank stated; it moves no money. Never estimate it.
+
+### Starting data
+
+`server import-accounts` reads JSON from standard input and writes all accounts in one transaction. It refuses when any account exists, prints only how many it created, and never echoes values. Shape: `[{name, group, quote?, units?, cents, at}]`.
+
+### Upgrade
+
+`user_version` goes from 1 to 2. Before upgrading an existing file, write one consistent copy `copias/antes-v2.db` and stop if it fails. No existing table loses data.
+
+## Web sections
+
+Four sections plus the add button: `Inicio` (left this month, net worth total, things to review, latest payments), `Gastos` (month, pockets and history), `Patrimonio`, `Revisar` (unchanged). Settings stay behind the gear.
+Old addresses keep working: `#/mes`, `#/bolsillos`, `#/bolsillos/{id}`, `#/historial`.
+A button hides every amount; the choice stays on that device.

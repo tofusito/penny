@@ -43,3 +43,35 @@ CREATE TABLE IF NOT EXISTS plans(month TEXT PRIMARY KEY, body TEXT NOT NULL) STR
 -- Signs the passes for password sign-in. Each installation creates its own.
 CREATE TABLE IF NOT EXISTS session_key(id INTEGER PRIMARY KEY CHECK(id=1), secret BLOB NOT NULL) STRICT;
 INSERT OR IGNORE INTO session_key VALUES(1, randomblob(32));
+
+-- Net worth (version 2). Nothing here is spending.
+CREATE TABLE IF NOT EXISTS accounts(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+  grp TEXT NOT NULL CHECK(grp IN('daily','savings','emergency','investment')),
+  -- Day it was closed: out of totals from then on.
+  closed TEXT,
+  -- Investments only (`quote` is null for money). Units and prices are whole millionths.
+  quote TEXT, units INTEGER CHECK(units >= 0), units_estimated INTEGER NOT NULL DEFAULT 0,
+  start_cents INTEGER NOT NULL DEFAULT 0, added_cents INTEGER NOT NULL DEFAULT 0,
+  price INTEGER CHECK(price > 0), price_date TEXT,
+  -- A jump that waits for the person, and the date of the last one they refused.
+  new_price INTEGER CHECK(new_price > 0), new_date TEXT, refused_date TEXT
+) STRICT;
+-- Real balances of money accounts. Never overwritten; only the latest can be undone.
+CREATE TABLE IF NOT EXISTS readings(
+  id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id),
+  cents INTEGER NOT NULL, at TEXT NOT NULL, at_utc INTEGER NOT NULL,
+  agent TEXT NOT NULL CHECK(agent IN('person','fino'))
+) STRICT;
+CREATE INDEX IF NOT EXISTS readings_by_account ON readings(account_id, at_utc);
+-- Apart from `cards`, so that removing a card keeps its saved payments applying.
+CREATE TABLE IF NOT EXISTS card_accounts(
+  last4 TEXT PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id)
+) STRICT;
+-- One row per account and Madrid day, with the group it had that day.
+CREATE TABLE IF NOT EXISTS snapshots(
+  day TEXT NOT NULL, account_id INTEGER NOT NULL REFERENCES accounts(id), grp TEXT NOT NULL, cents INTEGER NOT NULL,
+  PRIMARY KEY(day, account_id)
+) STRICT;
+-- When each quote was last asked for, so that restarts do not ask again.
+CREATE TABLE IF NOT EXISTS quote_checks(quote TEXT PRIMARY KEY, checked_at INTEGER NOT NULL) STRICT;

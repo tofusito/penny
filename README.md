@@ -5,6 +5,7 @@ Private personal expenses on your own server. Payments arrive from your iPhone a
 - **One payment, many witnesses:** wallet, bank notification and email about the same purchase count once. Anything doubtful waits for you.
 - **What counts:** refunds subtract, shared payments count only your part, and credit card bills and own transfers do not count twice.
 - **Nothing is lost:** a notice that cannot be read is kept for you to complete.
+- **Net worth:** your accounts and investments, what your card payments have taken from each account since you last read its balance, and how it all evolves.
 
 It never moves money.
 
@@ -37,7 +38,26 @@ Each key opens only its own door. Generate them with `openssl rand -hex 32`. All
 Add `_FILE` to a secret's name to read it from a file, such as a Docker secret (and pass that variable in `compose.yaml`).
 
 - iPhone setup: [docs/iphone.md](docs/iphone.md).
-- Assistants: MCP over `http://<your-server>:8080/mcp` with `Authorization: Bearer <key>`. They record payments, read them and suggest categories. They cannot edit, delete or decide anything.
+- Assistants: MCP over `http://<your-server>:8080/mcp` with `Authorization: Bearer <key>`. They record payments, read them and suggest categories. FINO can also see the net worth and save a money account's balance. They cannot edit, delete or decide anything.
+
+## Net worth
+
+Add your accounts and investments, and say which account each card is paid from. A balance is what you (or FINO) last read; payments made after that reading with a linked card are subtracted and the balance is marked as estimated. An investment is a number of units and a quote: an ISIN for a fund in euros, or a Yahoo Finance symbol.
+
+**Prices and privacy.** When at least one open investment exists, the server asks `markets.ft.com` (funds) and `query1.finance.yahoo.com` (everything else, and the dollar rate) for each quote, at most every 6 hours. The request carries the quote and nothing else: no amounts, units or names. Both are public pages with no guarantee: if one fails or changes, the last price stays and is shown as old. A change of 40 % or more waits for your approval.
+
+To load your starting accounts in one go (only while there are none), give them on standard input. `at` is when each balance or value was true:
+
+```sh
+echo '[{"name":"Example","group":"daily","cents":100000,"at":"2026-01-01T12:00:00+01:00"}]' \
+  | docker compose exec -T app /app/server import-accounts
+```
+
+`group` is `daily`, `savings`, `emergency` or `investment`; investments also take `quote` and, optionally, `units` (text, such as `"12.5"`). It prints only how many were created.
+
+## Upgrading
+
+Before the first start of a new database format, the old data is copied to `/data/copias/antes-v2.db`; if that copy fails, the server does not start and the data is left as it was. The previous version cannot open the upgraded database: to go back, stop the app, replace `/data/app.db` with that copy, delete `app.db-wal` and `app.db-shm` if present, and start the previous version. What was recorded after the upgrade is lost.
 
 ## Backups
 
@@ -67,6 +87,8 @@ docker run --rm -p 127.0.0.1:8080:8080 -e APP_DEV=1 -e APP_TODAY=2026-12-22 \
   -e APP_DOT_KEY=demo-dot-key-not-a-secret-000000000 expenses
 python3 tests/demo.py http://127.0.0.1:8080
 ```
+
+`APP_DEV=1` never asks for prices. For a few months of invented net worth history, run the server outside Docker (`APP_DATA=/tmp/penny cargo run`, with the same variables) and give the script its database: `python3 tests/demo.py http://127.0.0.1:8080 /tmp/penny/app.db`.
 
 With that server just started and still empty, `web/dev/e2e.py` (Playwright) loads the same data and checks the whole app:
 

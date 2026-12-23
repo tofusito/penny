@@ -3,20 +3,25 @@ import { api, Expired, Locked } from "./api";
 import { Coin, Icon } from "./art";
 import { BRAND } from "./brand";
 import type { Month } from "./contract";
-import { today } from "./format";
+import { hidden, setHidden, today } from "./format";
 import { Form, useLoad, type Ctx, type Toast } from "./ui";
 import { History } from "./views/History";
+import { Home } from "./views/Home";
 import { MonthView } from "./views/MonthView";
 import { PaymentSheet, type Opened } from "./views/payments";
 import { Pockets, type PocketId } from "./views/Pockets";
 import { Review } from "./views/Review";
 import { SettingsView } from "./views/SettingsView";
+import { Wealth } from "./views/Wealth";
 
-const VIEWS = { mes: "Tu mes", bolsillos: "Bolsillos", historial: "Historial", revisar: "Por revisar", ajustes: "Ajustes" } as const;
+const VIEWS = { inicio: "Inicio", patrimonio: "Patrimonio", mes: "Tu mes", bolsillos: "Bolsillos", historial: "Historial", revisar: "Por revisar", ajustes: "Ajustes" } as const;
 type View = keyof typeof VIEWS;
+/** Month, pockets and history make up "Gastos" and keep their old addresses. */
+const SPENDING = [["mes", "Mes"], ["bolsillos", "Bolsillos"], ["historial", "Historial"]] as const;
+const spending = (v: View) => SPENDING.some(([x]) => x === v);
 const route = () => {
   const [, v, sub] = location.hash.split("/");
-  return { view: (v && v in VIEWS ? v : "mes") as View, sub: (sub || null) as PocketId | null };
+  return { view: (v === "gastos" ? "mes" : v && Object.hasOwn(VIEWS, v) ? v : "inicio") as View, sub: (sub || null) as PocketId | null };
 };
 
 export function App() {
@@ -28,6 +33,8 @@ export function App() {
   const [month, setMonth] = useState(() => today().slice(0, 7));
   const [open, setOpen] = useState<Opened>(null);
   const n = useRef(0);
+  const [veiled, setVeiled] = useState(hidden);
+  const veil = useCallback((v: boolean) => { setHidden(v); setVeiled(v); }, []);
 
   const fail = useCallback((e: unknown) => {
     if (e instanceof Locked) setSession("locked");
@@ -36,9 +43,9 @@ export function App() {
   }, []);
   const say = useCallback((t: Toast) => setToast({ ...t, n: ++n.current }), []);
   const ctx = useMemo<Ctx>(() => ({
-    version, fail, say,
+    version, fail, say, reveal: () => veil(false),
     changed: t => { setVersion(v => v + 1); if (t) say(t); },
-  }), [version, fail, say]);
+  }), [version, fail, say, veil]);
 
   const first = useRef(true);
   useEffect(() => {
@@ -82,8 +89,15 @@ export function App() {
       <a className="skip" href="#contenido" onClick={e => { e.preventDefault(); document.querySelector<HTMLElement>("main h1")?.focus(); }}>Saltar al contenido</a>
       <Nav ctx={ctx} month={month} view={at.view} onAdd={() => setOpen({ mode: "new" })} />
       <main id="contenido" className={"view view-" + at.view}>
-        <a className="gear" href="#/ajustes" aria-label="Ajustes" aria-current={at.view === "ajustes" ? "page" : undefined}><Icon of="settings" /></a>
+        <div className="top">
+          <span className="top-brand"><Coin />{BRAND}</span>
+          <button className="round" aria-label="Ocultar cifras" aria-pressed={veiled} onClick={() => veil(!veiled)}><Icon of={veiled ? "eyeOff" : "eye"} /></button>
+          <a className="round gear" href="#/ajustes" aria-label="Ajustes" aria-current={at.view === "ajustes" ? "page" : undefined}><Icon of="settings" /></a>
+        </div>
         {!online && <p className="notice bad" role="alert">Sin conexión. Lo que ves puede estar atrasado y no se puede guardar.</p>}
+        {spending(at.view) && <nav className="seg subnav" aria-label="Vistas de gastos">{SPENDING.map(([v, label]) => <a key={v} href={"#/" + v} aria-current={at.view === v ? "page" : undefined}>{label}</a>)}</nav>}
+        {at.view === "inicio" && <Home ctx={ctx} setOpen={setOpen} />}
+        {at.view === "patrimonio" && <Wealth ctx={ctx} />}
         {at.view === "mes" && <MonthView ctx={ctx} month={month} setMonth={setMonth} setOpen={setOpen} />}
         {at.view === "bolsillos" && <Pockets ctx={ctx} month={month} setMonth={setMonth} open={at.sub} setOpen={setOpen} />}
         {at.view === "historial" && <History ctx={ctx} setOpen={setOpen} />}
@@ -106,8 +120,8 @@ export function App() {
 function Nav({ ctx, month, view, onAdd }: { ctx: Ctx; month: string; view: View; onAdd: () => void }) {
   const { data } = useLoad(ctx, month, () => api<Month>("GET", `/month/${month}`));
   const count = data?.review_count ?? 0;
-  const link = (v: View, icon: Parameters<typeof Icon>[0]["of"], label: string) => (
-    <a href={"#/" + v} aria-current={view === v ? "page" : undefined} className={"tab tab-" + v}>
+  const link = (v: View, icon: Parameters<typeof Icon>[0]["of"], label: string, here = view === v, name: string = v) => (
+    <a href={"#/" + v} aria-current={here ? "page" : undefined} className={"tab tab-" + name}>
       <span className="tab-icon"><Icon of={icon} />{v === "revisar" && count > 0 && <span className="badge"><span className="sr">, </span>{count > 99 ? "99+" : count}<span className="sr"> pendientes</span></span>}</span>
       <span>{label}</span>
     </a>
@@ -115,10 +129,10 @@ function Nav({ ctx, month, view, onAdd }: { ctx: Ctx; month: string; view: View;
   return (
     <nav aria-label="Secciones" className="nav">
       <span className="wordmark"><Coin />{BRAND}</span>
-      {link("mes", "month", "Mes")}
-      {link("bolsillos", "pockets", "Bolsillos")}
+      {link("inicio", "home", "Inicio")}
+      {link("mes", "pockets", "Gastos", spending(view), "gastos")}
       <button className="add" aria-label="Añadir pago" onClick={onAdd}><span><Icon of="plus" /></span><span className="add-label">Añadir pago</span></button>
-      {link("historial", "history", "Historial")}
+      {link("patrimonio", "wealth", "Patrimonio")}
       {link("revisar", "review", "Revisar")}
       {link("ajustes", "settings", "Ajustes")}
     </nav>
@@ -126,7 +140,7 @@ function Nav({ ctx, month, view, onAdd }: { ctx: Ctx; month: string; view: View;
 }
 
 function Login({ onIn }: { onIn: () => void }) {
-  const ctx: Ctx = { version: 0, changed: () => {}, say: () => {}, fail: e => (e as Error).message };
+  const ctx: Ctx = { version: 0, reveal: () => {}, changed: () => {}, say: () => {}, fail: e => (e as Error).message };
   useEffect(() => { document.title = `Entrar | ${BRAND}`; }, []);
   return (
     <main className="gate">

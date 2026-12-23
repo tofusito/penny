@@ -2,7 +2,7 @@ import { flushSync } from "react-dom";
 import { api } from "../api";
 import { Art, Icon } from "../art";
 import type { Category, Month } from "../contract";
-import { CATEGORIES, eur, monthName, NAME } from "../format";
+import { CATEGORIES, eur, hidden, monthName, NAME } from "../format";
 import { Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { MonthPicker } from "./MonthView";
 import { Row, type Opened } from "./payments";
@@ -38,7 +38,7 @@ export function Pockets({ ctx, month, setMonth, open, setOpen }: { ctx: Ctx; mon
           <span className="pocket-name">{NAME[p.key]}</span>
           <b style={{ "--len": eur(p.spent).length } as React.CSSProperties}>{eur(p.spent)}</b>
           {p.cap !== null ? <>
-            <span className="cap-bar" aria-hidden="true"><span style={{ transform: `scaleX(${p.cap ? Math.min(1, p.spent / p.cap) : p.spent ? 1 : 0})` }} /></span>
+            {!hidden() && <span className="cap-bar" aria-hidden="true"><span style={{ transform: `scaleX(${p.cap ? Math.min(1, p.spent / p.cap) : p.spent ? 1 : 0})` }} /></span>}
             <span className={"meta" + (over ? " over" : "")}>{over ? "Pasa del tope de " : "Tope "}{eur(p.cap)}</span>
           </> : <span className="meta">{p.count === 0 ? "Vacío" : p.count === 1 ? "Un pago" : `${p.count} pagos`}</span>}
         </span>

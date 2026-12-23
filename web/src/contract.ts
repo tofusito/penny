@@ -1,4 +1,4 @@
-// Shared contract, v1. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
+// Shared contract, v3. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
 export type Category = "casa" | "comida" | "transporte" | "ocio" | "compras" | "salud" | "viajes" | "otros";
 export type Kind = "purchase" | "refund" | "settlement" | "transfer";
 export type Source = "manual" | "wallet" | "notification" | "email" | "subs" | "other";
@@ -83,9 +83,56 @@ export type Resolution =
   | { issue: "card"; card_last4: string | null }
   | { issue: "share"; mine_cents: number | null }
   | { issue: Issue; action: "not_mine" };
-export interface Card { last4: string; name: string; type: "debit" | "credit" }
+export interface Card { last4: string; name: string; type: "debit" | "credit"; account_id: number | null }
 export interface Settings {
   cards: Card[];
   rules: { id: number; merchant: string; category: Category }[];
   password: boolean;
 }
+
+export type Group = "daily" | "savings" | "emergency" | "investment";
+export interface Account {
+  id: number;
+  name: string;
+  group: Group;
+  /** Negative when overdrawn. */
+  value_cents: number;
+  closed: boolean;
+  /** Only money accounts. */
+  money: {
+    /** True when payments after the reading are already taken off. */
+    estimated: boolean;
+    reading: { cents: number; at: string; by: "person" | "fino" };
+    can_undo: boolean;
+  } | null;
+  /** Only investments. */
+  investment: {
+    quote: string;
+    /** Decimal text, up to 6 places, such as `3.5`. Null until the first price. */
+    units: string | null;
+    units_estimated: boolean;
+    /** Decimal text in euros. Null until the first price. */
+    price: string | null;
+    price_date: string | null;
+    price_state: "ok" | "waiting" | "stale" | "check";
+    /** The price waiting for an answer, only with `check`. */
+    new_price: string | null;
+    start_cents: number;
+    added_cents: number;
+    market_cents: number;
+  } | null;
+}
+export interface NetWorth {
+  today: string;
+  total_cents: number;
+  groups: Record<Group, number>;
+  /** Closed ones last. */
+  accounts: Account[];
+  /** Oldest first. Missing days are gaps, never filled in. */
+  history: { date: string; total_cents: number; groups: Record<Group, number> }[];
+  emergency_months: number | null;
+}
+export interface AccountNew { name: string; group: Group; cents: number; quote: string | null; units: string | null }
+/** `group` cannot move between money and investment. */
+export interface AccountEdit { name: string; group: Group; quote: string | null }
+export interface UnitsEdit { units: string; reason: "trade" | "correction" | "split" }

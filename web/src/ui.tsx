@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Coin, Icon } from "./art";
-import { eur } from "./format";
+import { eur, hidden } from "./format";
 
 export type Toast = { text: string; undo?: () => Promise<unknown>; bad?: boolean };
 export type Ctx = {
   /** Changes after every saved change, so views read again. */
   version: number;
   changed: (toast?: Toast) => void;
+  /** Ends "hide figures". */
+  reveal: () => void;
   say: (toast: Toast) => void;
   /** Handles session errors; returns the message for anything else. */
   fail: (e: unknown) => string;
@@ -49,12 +51,18 @@ export function Amount({ cents, className = "" }: { cents: number; className?: s
   const chars = [...text];
   return (
     <span className={"amount " + className} style={{ "--len": chars.length } as React.CSSProperties}>
-      <span className="sr">{text}</span>
+      <span className="sr">{hidden() ? "Cifra oculta" : text}</span>
       <span aria-hidden="true">{chars.map((c, i) => /\d/.test(c)
         ? <span className="reel" key={chars.length - i}><span style={{ transform: `translateY(${-(ready ? +c : 0)}em)`, transitionDelay: `${i * 30}ms` }}>0<br />1<br />2<br />3<br />4<br />5<br />6<br />7<br />8<br />9</span></span>
         : <span className="sign" key={chars.length - i}>{c}</span>)}</span>
     </span>
   );
+}
+
+/** Forms that arrive filled with figures wait until the person shows them. */
+export function Revealed({ show, children }: { show: () => void; children: ReactNode }) {
+  if (!hidden()) return <>{children}</>;
+  return <div className="veil"><p>Las cifras están ocultas. Muéstralas para cambiarlas.</p><button type="button" className="btn" onClick={show}>Mostrar cifras</button></div>;
 }
 
 /** A native modal dialog: a bottom sheet on phones, a centred card on wide screens. Focus returns on close. */

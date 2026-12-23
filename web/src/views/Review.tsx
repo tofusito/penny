@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
 import { Art, Coin } from "../art";
 import type { Issue, Payment, Resolution, Settings } from "../contract";
-import { asText, CATEGORIES, cents, dayTitle, eur, merchantName, money, NAME, SOURCE, time } from "../format";
+import { asText, CATEGORIES, cents, dayTitle, eur, hidden, masked, merchantName, money, NAME, SOURCE, time } from "../format";
 import { Empty, Failure, Form, Loading, useLoad, useOnce, type Ctx } from "../ui";
 import { CURRENCIES } from "./payments";
 
@@ -106,7 +106,7 @@ function Answer({ ctx, p, issue, settings, settingsError }: { ctx: Ctx; p: Payme
     </>;
   } else {
     body = <>
-      {texts.map((r, i) => <figure key={i} className="received"><figcaption className="meta">{SOURCE[r.source]}</figcaption><blockquote>{r.text}</blockquote></figure>)}
+      {texts.map((r, i) => <figure key={i} className="received"><figcaption className="meta">{SOURCE[r.source]}</figcaption><blockquote>{masked(r.text)}</blockquote></figure>)}
       {issue === "amount" ? (
         <Form ctx={ctx} submit="Guardar importe" onSubmit={async f => {
           const amount_cents = amountOf(f, "amount");
@@ -120,7 +120,7 @@ function Answer({ ctx, p, issue, settings, settingsError }: { ctx: Ctx; p: Payme
         </Form>
       ) : (
         <Form ctx={ctx} submit="Guardar euros" onSubmit={async f => { await send({ issue: "fx", eur_cents: amountOf(f, "eur") }); }}>
-          <label>Lo que te cobraron en euros{p.amount_cents !== null && ` por ${money(p.amount_cents, p.currency)}`}<input name="eur" inputMode="decimal" autoComplete="off" className="huge" defaultValue={asText(p.eur_cents)} /></label>
+          <label>Lo que te cobraron en euros{p.amount_cents !== null && ` por ${money(p.amount_cents, p.currency)}`}<input name="eur" inputMode="decimal" autoComplete="off" className="huge" defaultValue={hidden() ? "" : asText(p.eur_cents)} /></label>
         </Form>
       )}
     </>;

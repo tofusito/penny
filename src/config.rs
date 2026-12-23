@@ -9,6 +9,8 @@ pub struct Config {
     pub web_dir: String,
     pub addr: String,
     pub today: Option<NaiveDate>,
+    /// Off in development: made-up quotes are never asked about on the network.
+    pub live_prices: bool,
     pub keys: Keys,
     web: Web,
 }
@@ -104,6 +106,7 @@ pub fn load(env: impl Fn(&str) -> Option<String>) -> Result<Config, String> {
         web_dir: var("APP_WEB").unwrap_or("/app/web".into()),
         addr: var("APP_ADDR").unwrap_or("0.0.0.0:8080".into()),
         today,
+        live_prices: !dev,
         keys: Keys {
             iphone,
             fino,

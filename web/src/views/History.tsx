@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Art, Icon } from "../art";
 import type { Category, HistoryMonth, Payment } from "../contract";
-import { CATEGORIES, cap, dayTitle, eur, monthName, monthTitle, NAME } from "../format";
+import { CATEGORIES, cap, dayTitle, eur, hidden, monthName, monthTitle, NAME } from "../format";
 import { Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { Row, type Opened } from "./payments";
 
@@ -78,14 +78,14 @@ function Compare({ months, month, setMonth }: { months: HistoryMonth[]; month: s
           <button key={m.month} aria-pressed={month === m.month} onClick={() => setMonth(month === m.month ? "" : m.month)}
             aria-label={`${monthTitle(m.month)}: gastado ${eur(m.spent_cents)}${m.allowance_cents !== null ? `, paga ${eur(m.allowance_cents)}` : ""}`}>
             <span className="column">
-              <span className={"fill" + (m.allowance_cents !== null && m.spent_cents > m.allowance_cents ? " over" : "")} style={{ height: `${(Math.max(0, m.spent_cents) / max) * 100}%` }} />
-              {m.allowance_cents !== null && <span className="goal" style={{ bottom: `${(Math.max(0, m.allowance_cents) / max) * 100}%` }} />}
+              {!hidden() && <><span className={"fill" + (m.allowance_cents !== null && m.spent_cents > m.allowance_cents ? " over" : "")} style={{ height: `${(Math.max(0, m.spent_cents) / max) * 100}%` }} />
+              {m.allowance_cents !== null && <span className="goal" style={{ bottom: `${(Math.max(0, m.allowance_cents) / max) * 100}%` }} />}</>}
             </span>
             <span>{monthName(m.month).slice(0, 3)}</span>
           </button>
         ))}
       </div>
-      <p className="meta">La raya marca la paga de cada mes.</p>
+      <p className="meta">{hidden() ? "Gráfico oculto." : "La raya marca la paga de cada mes."}</p>
       {before && <div className="table-scroll" tabIndex={0} role="region" aria-label="Tabla de gasto por categoría"><table>
         <caption className="sr">Gasto por categoría</caption>
         <thead><tr><th><span className="sr">Categoría</span></th><th>{cap(monthName(before.month))}</th><th>{cap(monthName(now.month))}</th></tr></thead>

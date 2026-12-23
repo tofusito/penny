@@ -90,7 +90,8 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Mes anterior").click(); settle(page)
     check("previous month loads", "Noviembre" in page.locator(".months").inner_text())
     page.get_by_role("button", name="Mes siguiente").click(); settle(page)
-    page.locator(".tab-bolsillos").focus(); page.keyboard.press("Enter"); settle(page)
+    page.locator(".tab-gastos").focus(); page.keyboard.press("Enter"); settle(page)
+    page.get_by_role("link", name="Bolsillos").focus(); page.keyboard.press("Enter"); settle(page)
     check("new view focuses its title", focused(page) == "H1:Bolsillos", focused(page))
     page.locator("a.pocket").nth(1).focus(); page.keyboard.press("Enter"); settle(page)
     check("pocket opens by keyboard", "bolsillos/comida" in page.url and focused(page) == "H1:Comida", focused(page))
@@ -193,6 +194,98 @@ with sync_playwright() as p:
     ctx.set_offline(False); settle(page)
     check("back online clears the notice", "Sin conexión" not in page.inner_text("main"))
     ctx.close()
+
+    # Net worth: doubtful price with its three answers, split, trade, correction
+    def fund(page, name="Acciones de chips"):
+        data = page.evaluate("() => fetch('/api/networth').then(r => r.json())")
+        return next(a for a in data["accounts"] if a["name"] == name)
+    def open_account(page, name): page.locator("button.account", has_text=name).click(); settle(page)
+
+    ctx, page = open_page("/?s=normal#/patrimonio"); d = page.locator("dialog")
+    open_account(page, "Acciones de chips")
+    for label in ("Es correcto", "No lo uses", "La acción se ha dividido"):
+        check(f"doubtful price offers: {label}", d.get_by_role("button", name=label, exact=True).count() == 1)
+    d.get_by_role("button", name="La acción se ha dividido").click()
+    check("split is preselected and the units are empty", d.locator("input[value=split]").is_checked() and d.locator("input[name=units]").input_value() == "")
+    d.locator("input[name=units]").fill("45"); d.get_by_role("button", name="Guardar participaciones").click()
+    check("a split with the same units is refused", "después de la división" in d.inner_text())
+    before = fund(page)["investment"]
+    d.locator("input[name=units]").fill("90"); d.get_by_role("button", name="Guardar participaciones").click(); settle(page)
+    after = fund(page)
+    check("split: new units and new price, no false loss", after["investment"]["units"] == "90" and after["investment"]["price"] == "82.60" and after["value_cents"] == 743400, after)
+    check("split: start and added unchanged", all(after["investment"][k] == before[k] for k in ("start_cents", "added_cents")), after)
+    check("split is sent as split", page.requests.count(f"PUT /accounts/{after['id']}/units") == 1)
+    ctx.close()
+    for label, price in (("Es correcto", "82.60"), ("No lo uses", "165.00")):
+        ctx, page = open_page("/?s=normal#/patrimonio"); d = page.locator("dialog")
+        open_account(page, "Acciones de chips")
+        d.get_by_role("button", name=label, exact=True).click(); settle(page)
+        v = fund(page)["investment"]
+        check(f"price answered with {label}", v["price"] == price and v["price_state"] == "ok", v)
+        ctx.close()
+
+    ctx, page = open_page("/?s=normal#/patrimonio"); d = page.locator("dialog")
+    for reason, held, field in (("trade", "130", "added_cents"), ("correction", "140", "start_cents")):
+        open_account(page, "Fondo mundial")
+        before = fund(page, "Fondo mundial")["investment"]
+        d.get_by_role("button", name="Cambiar participaciones").click()
+        d.locator("input[name=units]").fill(held); d.get_by_role("button", name="Guardar participaciones").click()
+        check(f"units need a reason ({reason})", "Di por qué" in d.inner_text())
+        d.locator(f"input[value={reason}]").check(); d.get_by_role("button", name="Guardar participaciones").click(); settle(page)
+        after = fund(page, "Fondo mundial")["investment"]
+        check(f"{reason} moves only {field}", after[field] != before[field] and after["market_cents"] == before["market_cents"], (before, after))
+    open_account(page, "Fondo nuevo")
+    d.get_by_role("button", name="Cambiar participaciones").click()
+    check("waiting fund: only correction", d.locator("input[name=reason]").count() == 1 and d.locator("input[value=correction]").is_checked())
+    d.get_by_role("button", name="Volver").click()
+    check("Volver returns to the account and keeps focus", focused(page) == "H2:Fondo nuevo", focused(page))
+    check("waiting fund says up to an hour", "hasta una hora" in d.inner_text())
+    page.keyboard.press("Escape"); settle(page)
+    check("Escape closes and focus returns to the row", "Fondo nuevo" in focused(page), focused(page))
+    # Keyboard only: open, save a balance, undo
+    page.locator("button.account", has_text="Banco del día a día").focus(); page.keyboard.press("Enter"); settle(page)
+    page.get_by_role("button", name="Poner saldo real").focus(); page.keyboard.press("Enter"); settle(page)
+    check("balance field has the focus", focused(page) == "INPUT:cents", focused(page))
+    page.keyboard.type("999,00"); page.keyboard.press("Enter"); settle(page)
+    check("balance saved by keyboard", fund(page, "Banco del día a día")["value_cents"] == 99900)
+    check("focus after saving is not lost", focused(page) != "BODY", focused(page))
+    ctx.close()
+
+    # No emergency account: never "covers 0 months"
+    ctx, page = open_page("/?s=normal#/patrimonio")
+    open_account(page, "Colchón"); page.get_by_role("button", name="Cerrar cuenta").click(); settle(page)
+    text = page.inner_text("main")
+    check("no emergency account is said", "Aún no hay fondo de emergencia apuntado" in text and "Cubre 0" not in text)
+    ctx.close()
+
+    # Save errors leave everything as it was
+    ctx, page = open_page("/?s=guardar#/patrimonio", expected=True); d = page.locator("dialog")
+    open_account(page, "Acciones de chips")
+    d.get_by_role("button", name="Es correcto").click(); settle(page)
+    check("failed answer is explained in the sheet", "No se ha podido guardar" in d.inner_text())
+    ctx.close()
+
+    # Hidden figures: remembered, and nothing readable in text, labels or charts
+    ctx, page = open_page("/?s=normal#/patrimonio")
+    page.get_by_role("button", name="Ocultar cifras").focus(); page.keyboard.press("Enter"); settle(page)
+    for view in ("inicio", "patrimonio", "mes", "bolsillos", "historial", "revisar", "ajustes"):
+        page.goto(base + "/#/" + view); page.reload(); settle(page)
+        spoken = page.evaluate("""() => [document.body.innerText, ...[...document.querySelectorAll('.sr')].map(e => e.textContent),
+          ...[...document.querySelectorAll('[aria-label],[aria-valuetext],[title],input,select option')].flatMap(e => [e.getAttribute('aria-label'), e.getAttribute('aria-valuetext'), e.title, e.value, e.tagName === 'OPTION' ? e.textContent : ''])].join(' ')""")
+        found = re.findall(r"\d[\d.]*,\d\d|\d+,?\d* ?€", spoken)
+        check(f"hidden figures on {view}", not found, found)
+    page.goto(base + "/#/patrimonio"); settle(page)
+    check("hidden: no value chart", page.locator(".plot polyline").count() == 0 and "Gráfico oculto" in page.inner_text("main"))
+    ctx.close()
+
+    # Offline on the net worth view
+    ctx, page = open_page("/?s=normal#/patrimonio", expected=True)
+    ctx.set_offline(True); page.wait_for_timeout(300)
+    check("offline is announced on net worth", "Sin conexión" in page.inner_text("main"))
+    open_account(page, "Banco del día a día"); page.get_by_role("button", name="Poner saldo real").click()
+    page.locator("input[name=cents]").fill("10,00"); page.get_by_role("button", name="Guardar saldo").click(); page.wait_for_timeout(600)
+    check("saving offline is explained", "No hay conexión" in page.locator("dialog").inner_text())
+    ctx.set_offline(False); ctx.close()
 
     # Reduced motion
     ctx, page = open_page("/?s=normal#/mes", reduced_motion="reduce")

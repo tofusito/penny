@@ -1,6 +1,7 @@
-use app::{config, router, store, App};
+use app::{config, prices, router, store, wealth, App};
 use std::{
     env, fs,
+    io::Read,
     path::Path,
     sync::{Arc, Mutex},
     time::Duration,
@@ -35,13 +36,53 @@ fn backup(app: &App, dir: &Path) -> Result<(), Any> {
     Ok(())
 }
 
+/// Writes down today's balances and, with a reader, brings prices up to date.
+async fn hourly(app: Arc<App>, reader: Option<prices::Web>) {
+    let mut tick = tokio::time::interval(Duration::from_secs(3600));
+    loop {
+        tick.tick().await;
+        let today = app.now().today;
+        if wealth::snapshot(&mut app.db(), today).is_err() {
+            eprintln!("No se ha podido guardar el historial de hoy.");
+        }
+        if let Some(reader) = &reader {
+            prices::refresh(&app, reader, chrono::Utc::now().timestamp()).await;
+        }
+    }
+}
+
+/// The starting accounts, from standard input. Only the count is ever printed.
+fn import() -> Result<(), Any> {
+    let dir = env::var("APP_DATA")
+        .ok()
+        .filter(|d| !d.is_empty())
+        .unwrap_or("/data".into());
+    let mut json = String::new();
+    std::io::stdin()
+        .take(64 * 1024)
+        .read_to_string(&mut json)
+        .map_err(|_| "No puedo leer las cuentas.")?;
+    let mut db = store::open(&format!("{dir}/app.db"))?;
+    let now = App::clock(None);
+    let count = wealth::import(&mut db, now, &json).map_err(|e| e.1)?;
+    wealth::snapshot(&mut db, now.today).map_err(|e| e.1)?;
+    println!("Cuentas creadas: {count}");
+    Ok(())
+}
+
 async fn run() -> Result<(), Any> {
+    match env::args().nth(1).as_deref() {
+        None => {}
+        Some("import-accounts") => return import(),
+        Some(_) => return Err("Orden desconocida. Solo existe import-accounts.".into()),
+    }
     let config = config::load(|k| env::var(k).ok())?;
     let (dir, web_dir, addr) = (
         config.data.clone(),
         config.web_dir.clone(),
         config.addr.clone(),
     );
+    let reader = config.live_prices.then(prices::Web::new);
     let db = store::open(&format!("{dir}/app.db"))?;
     let secret = store::session_key(&db)?;
     let (web, keys, fixed_today) = config.into_parts(secret);
@@ -51,6 +92,8 @@ async fn run() -> Result<(), Any> {
         keys,
         fixed_today,
     });
+
+    tokio::spawn(hourly(app.clone(), reader));
 
     let copier = app.clone();
     tokio::spawn(async move {

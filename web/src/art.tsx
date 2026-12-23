@@ -1,4 +1,4 @@
-import type { Category } from "./contract";
+import type { Category, Group } from "./contract";
 
 /* Original flat objects, 96×96. `k` is the ink outline; fills are fixed so they read on any pocket. */
 const k = { stroke: "#221B3A", strokeWidth: 3, strokeLinejoin: "round", strokeLinecap: "round" } as const;
@@ -15,6 +15,14 @@ const ART: Record<Category | "none", React.ReactNode> = {
 };
 export const Art = ({ of }: { of: Category | "none" }) => <svg className="art" viewBox="0 0 96 96" aria-hidden="true" focusable="false">{ART[of]}</svg>;
 
+const GROUP: Record<Group, React.ReactNode> = {
+  daily: <g {...k}><path d="M20 30l44-16 6 16" fill="#9DBB6A" /><rect x="10" y="30" width="76" height="54" rx="12" fill="#E8735A" /><path d="M86 46H64a11 11 0 000 22h22z" fill="#FFF8EC" /><circle cx="66" cy="57" r="4" fill="#221B3A" /></g>,
+  savings: <g {...k}><path d="M24 76l-2 12h12l4-8M62 80l4 8h12l-2-13" fill="#F2679A" /><ellipse cx="50" cy="55" rx="36" ry="28" fill="#F99BBB" /><path d="M26 34l-6-18 20 10" fill="#F99BBB" /><ellipse cx="80" cy="58" rx="10" ry="12" fill="#F2679A" /><path d="M42 36h18M14 52c-10-2-8-14 0-10" fill="none" /><circle cx="66" cy="45" r="3" fill="#221B3A" /><circle cx="51" cy="18" r="10" fill="#FFC94D" /></g>,
+  emergency: <g {...k}><path d="M48 46v30a9 9 0 01-18 0" fill="none" strokeWidth="6" /><path d="M8 50C10 26 27 12 48 12s38 14 40 38c-7-8-19-8-26 0-7-8-21-8-28 0-7-8-19-8-26 0z" fill="#31A9B8" /><path d="M34 50c0-22 6-38 14-38s14 16 14 38c-7-8-21-8-28 0z" fill="#FFF8EC" /><path d="M48 12V6" fill="none" /></g>,
+  investment: <g {...k}><path d="M48 62V36" fill="none" /><path d="M48 42C30 44 18 34 18 18c18-2 30 8 30 24z" fill="#2FA77F" /><path d="M48 36c0-18 12-28 30-26 0 18-12 28-30 26z" fill="#9DBB6A" /><path d="M24 62h48l-6 26H30z" fill="#E8735A" /><rect x="20" y="56" width="56" height="12" rx="4" fill="#F0663F" /></g>,
+};
+export const GroupArt = ({ of }: { of: Group }) => <svg className="art" viewBox="0 0 96 96" aria-hidden="true" focusable="false">{GROUP[of]}</svg>;
+
 export const Coin = () => (
   <svg className="art" viewBox="0 0 96 96" aria-hidden="true" focusable="false">
     <g {...k}><circle cx="52" cy="48" r="38" fill="#C98A1B" /><circle cx="44" cy="48" r="38" fill="#FFC94D" /><circle cx="44" cy="48" r="28" fill="none" stroke="#C98A1B" /><path d="M56 35a16 16 0 100 26M24 44h22M24 53h20" fill="none" strokeWidth="6" /></g>
@@ -27,6 +35,13 @@ const PATH = {
   history: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
   review: "M4 5h16v14H4zM8 12l3 3 5-6",
   settings: "M4 7h10M18 7h2M4 17h4M12 17h8M16 4v6M10 14v6",
+  home: "M4 11l8-7 8 7M6 10v10h12V10M10 20v-5h4v5",
+  wealth: "M4 20h16M7 20v-6M12 20V9M17 20V4",
+  eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7zM12 9a3 3 0 100 6 3 3 0 000-6z",
+  eyeOff: "M4 4l16 16M9.5 5.4A9 9 0 0112 5c6 0 10 7 10 7a17 17 0 01-2.6 3.3M6.2 6.900C3.5 8.8 2 12 2 12s4 7 10 7a10 10 0 004.3-1M9.9 9.9a3 3 0 004.2 4.2",
+  up: "M6 18L18 6M9 6h9v9",
+  down: "M6 6l12 12M9 18h9V9",
+  flat: "M5 12h14",
   plus: "M12 5v14M5 12h14",
   left: "M15 5l-7 7 7 7",
   right: "M9 5l7 7-7 7",
