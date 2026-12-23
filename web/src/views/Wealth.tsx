@@ -3,6 +3,7 @@ import { api } from "../api";
 import { GroupArt, Icon } from "../art";
 import type { Account, Group, NetWorth } from "../contract";
 import { decimal, eur, hidden, MASK, shortDate } from "../format";
+import { HoldingLogo, KIND, kindOf, KINDS } from "../holdings";
 import { Amount, Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { AccountSheet, NewAccount } from "./accounts";
 import { History } from "./Evolution";
@@ -25,7 +26,8 @@ function Market({ cents, since = "" }: { cents: number; since?: string }) {
 
 const PRICE_TAG = { ok: "", waiting: "Esperando precio", stale: "Precio atrasado", check: "Precio por confirmar" } as const;
 
-export function AccountFacts({ a }: { a: Account }) {
+/** `brief` is the list: what was put in stays for the sheet. */
+export function AccountFacts({ a, brief = false }: { a: Account; brief?: boolean }) {
   if (a.money) return (
     <>
       <span className="meta">{a.money.estimated ? "Desde el saldo del " : "Saldo del "}{shortDate(a.money.reading.at)}</span>
@@ -37,7 +39,7 @@ export function AccountFacts({ a }: { a: Account }) {
     <>
       <span className="meta">{v.price !== null && v.price_date !== null ? `Precio ${decimal(v.price)} € del ${shortDate(v.price_date)}` : v.price_state === "waiting" ? "Aún sin precio. El primero puede tardar hasta una hora." : "Aún sin precio"}</span>
       {v.price !== null && <Market cents={v.market_cents} />}
-      <span className="meta">Al empezar {eur(v.start_cents)}. Aportado después {eur(v.added_cents)}.</span>
+      {!brief && <span className="meta">Al empezar {eur(v.start_cents)}. Aportado después {eur(v.added_cents)}.</span>}
       {v.price_state !== "ok" && <span className={"why" + (v.price_state === "check" ? " ask" : "")}>{PRICE_TAG[v.price_state]}</span>}
       {v.units_estimated && <span className="why">Participaciones estimadas</span>}
     </>
@@ -47,13 +49,37 @@ export function AccountFacts({ a }: { a: Account }) {
 function AccountRow({ a, onOpen }: { a: Account; onOpen: () => void }) {
   return (
     <li>
-      <button className={"account" + (a.closed ? " out" : "")} onClick={onOpen}>
-        <span className="account-top"><b>{a.name}</b><b className={"account-value" + (a.value_cents < 0 ? " below" : "")}>{eur(a.value_cents)}</b></span>
-        {a.value_cents < 0 && <span className="why">En descubierto</span>}
-        {!a.closed && <AccountFacts a={a} />}
+      <button className={"account" + (a.investment ? " holding" : "") + (a.closed ? " out" : "")} onClick={onOpen}>
+        {a.investment && <HoldingLogo a={a} />}
+        <span className="account-main">
+          <span className="account-top"><b>{a.name}</b><b className={"account-value" + (a.value_cents < 0 ? " below" : "")}>{eur(a.value_cents)}</b></span>
+          {a.value_cents < 0 && <span className="why">En descubierto</span>}
+          {!a.closed && <AccountFacts a={a} brief />}
+        </span>
       </button>
     </li>
   );
+}
+
+const worth = (of: Account[]) => of.reduce((t, a) => t + a.value_cents, 0);
+const percent = (part: number, whole: number) => {
+  const p = (part / whole) * 100;
+  return p > 0 && p < 1 ? "menos del 1 %" : p > 99 && p < 100 ? "más del 99 %" : `${Math.round(p)} %`;
+};
+
+/** Funds, stocks and gold apart, each with its total and its weight in the whole. */
+function Holdings({ live, rows }: { live: Account[]; rows: (of: Account[]) => React.ReactNode }) {
+  const all = worth(live);
+  return KINDS.map(kind => {
+    const of = live.filter(a => kindOf(a) === kind).sort((a, b) => b.value_cents - a.value_cents), sum = worth(of);
+    return of.length > 0 && (
+      <div key={kind} className={"account-group kind " + kind}>
+        <div className="kind-top"><h3>{KIND[kind]}</h3><b>{eur(sum)}</b></div>
+        {all > 0 && !hidden() && <div className="kind-weight"><span className="share-bar" aria-hidden="true"><span style={{ transform: `scaleX(${sum / all})` }} /></span><span className="meta">{percent(sum, all)}<span className="sr"> de tus inversiones</span></span></div>}
+        {rows(of)}
+      </div>
+    );
+  });
 }
 
 function Months({ months, has }: { months: number | null; has: boolean }) {
@@ -116,7 +142,7 @@ function Worth({ ctx, invest }: { ctx: Ctx; invest: boolean }) {
           <div className="side">
             <section aria-labelledby="accounts">
               <h2 id="accounts">{invest ? "Lo que tienes" : "Cuentas"}</h2>
-              {invest ? live.length > 0 && rows(live) : MONEY.filter(g => live.some(a => a.group === g)).map(g => <div key={g} className="account-group">
+              {invest ? <Holdings live={live} rows={rows} /> : MONEY.filter(g => live.some(a => a.group === g)).map(g => <div key={g} className="account-group">
                 <h3>{GROUP[g]}</h3>
                 {rows(live.filter(a => a.group === g))}
               </div>)}

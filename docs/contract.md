@@ -14,7 +14,7 @@ UI text and API error messages are Spanish; code, comments and docs are English.
 The product name appears only in `Cargo.toml`, `web/src/brand.ts`, `web/index.html` / manifest and the README title. Environment variables use the neutral prefix `APP_`.
 Tests, demo data and docs use made-up card endings only: 1111, 2222 (debit), 3333 (credit); 9999 is an untracked card.
 
-Figures come from the server. The web only adds or subtracts whole cents it already shows (this month against `previous_cents`, a total per half of the net worth, the market result of the investments); it never decides what counts and never averages.
+Figures come from the server. The web only adds or subtracts whole cents it already shows (this month against `previous_cents`, a total per half of the net worth, the market result of the investments, the month's counted payments per card, a total and weight per kind of holding); it never decides what counts and never averages.
 
 ## Facts, not verdicts
 

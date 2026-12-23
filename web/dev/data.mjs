@@ -49,7 +49,7 @@ function normal() {
   return {
     payments,
     plans: { [shift(now, -11)]: { salary_cents: 215000, allocations: [{ name: "Cuenta conjunta", cents: 90000, kind: "joint" }, { name: "Colchón", cents: 30000, kind: "savings" }, { name: "Gimnasio y seguros", cents: 9500, kind: "other" }], caps: { comida: 25000, ocio: 9000, transporte: 6000, compras: 2000 } } },
-    cards: [{ last4: "1111", name: "Diario", type: "debit", account_id: 1 }, { last4: "2222", name: "Compartida", type: "debit", account_id: null }, { last4: "3333", name: "Viajes", type: "credit", account_id: 1 }],
+    cards: [{ last4: "1111", name: "Diario", type: "debit", account_id: 1 }, { last4: "2222", name: "Virtual", type: "debit", account_id: null }, { last4: "3333", name: "Viajes", type: "credit", account_id: 1 }],
     rules: [{ id: 1, merchant: "Café Lorenzo", category: "comida" }, { id: 2, merchant: "Tranvía municipal", category: "transporte" }],
   };
 }
@@ -107,6 +107,10 @@ function wealth() {
     fund(5, "Acciones de chips", 742500, { quote: "NVD.DE", units: "45", price: "165.00", price_state: "check", new_price: "82.60", start_cents: 800000 }),
     fund(6, "Plan indexado", 350000, { units: "33.108221", units_estimated: true, price: "105.71", price_date: day(12), price_state: "stale", start_cents: 320000, added_cents: 20000 }),
     fund(7, "Fondo nuevo", 100000, { units: null, price: null, price_date: null, price_state: "waiting" }),
+    fund(9, "Mercados emergentes", 240000, { quote: "IE00B4L5YC18", start_cents: 251000 }),
+    fund(10, "Lingote de oro", 315000, { quote: "GLD", units: "9", price: "350.00", start_cents: 300000 }),
+    fund(11, "Apple", 98000, { quote: "AAPL", units: "4", price: "245.00" }),
+    fund(12, "Cervezas del Norte", 14000, { quote: "BEER.MC", units: "10", price: "14.00", start_cents: 15000 }),
     { ...money(8, "Cuenta antigua", "savings", 0, 60), closed: true },
   ];
   accounts[0].money.older = [{ cents: 90000, at: stamp(20), by: "person" }];
@@ -114,7 +118,7 @@ function wealth() {
   for (let back = 120; back >= 0; back--) {
     if ((back > 63 && back < 71) || back === 30 || back === 32) continue; // days the server was not running
     const w = Math.round(Math.sin(back / 9) * 42000 + Math.sin(back / 3.1) * 11000);
-    history.push(point(day(back), { daily: 84250 + (back % 30) * 1500, savings: 215000 - back * 300, emergency: 640000 - back * 500, investment: 2378500 - back * 2100 + w }));
+    history.push(point(day(back), { daily: 84250 + (back % 30) * 1500, savings: 215000 - back * 300, emergency: 640000 - back * 500, investment: 3045500 - back * 2100 + w }));
   }
   return { accounts, history, emergency: 4.2 };
 }

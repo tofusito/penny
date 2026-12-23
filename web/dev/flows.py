@@ -62,6 +62,25 @@ with sync_playwright() as p:
         check(f"{width} Escape returns focus to the opener", "Añadir pago" in focused(page) and not page.locator("dialog").count(), focused(page))
         ctx.close()
 
+    # The month by card
+    ctx, page = open_page("/?s=normal#/mes"); d = page.locator("dialog")
+    faces = page.locator(".purse button")
+    check("one card each, with its finish", [f.get_attribute("class") for f in faces.all()] == ["face steel", "face white", "face graphite"])
+    check("cards fill the column", page.evaluate("() => { const w = document.querySelector('.purse').clientWidth; return w > 300 && [...document.querySelectorAll('.purse .face')].every(f => f.offsetWidth === w); }"))
+    m = page.evaluate("async () => { const s = await (await fetch('/api/settings')).json(), t = new Date().toLocaleDateString('sv', { timeZone: 'Europe/Madrid' }).slice(0, 7); return { cards: s.cards, m: await (await fetch('/api/month/' + t)).json() }; }")
+    figure = lambda t: int(re.sub(r"[^0-9-]", "", t.replace("\u2212", "-")))
+    own = [p for p in m["m"]["payments"] if p["counts"] and not p["card_last4"]]
+    value = lambda p: (-1 if p["kind"] == "refund" else 1) * (p["eur_cents"] if p["mine_cents"] is None else p["mine_cents"])
+    shown = sum(figure(t) for t in faces.locator(".face-money").all_inner_texts())
+    check("cards plus cash add up to the month", shown + sum(map(value, own)) == m["m"]["spent_cents"], f'{shown} {m["m"]["spent_cents"]}')
+    faces.first.focus(); page.keyboard.press("Enter"); settle(page)
+    check("a card opens its payments", d.locator(".row").count() > 0 and all("Tarjeta 1111" in t for t in d.locator(".row .meta:first-of-type").all_inner_texts() if "Tarjeta" in t))
+    page.keyboard.press("Escape"); settle(page)
+    check("Escape returns to the card", "Diario" in focused(page), focused(page))
+    faces.first.click(position={"x": 60, "y": 20}); settle(page); d.locator(".row").first.click(); settle(page)
+    check("a payment opens from the card", d.count() == 1 and d.get_by_role("button", name="Editar").count() == 1)
+    ctx.close()
+
     # Add, validate, double submit, edit, delete, undo
     ctx, page = open_page("/?s=normal#/mes")
     page.get_by_role("button", name="Añadir pago").first.click(); settle(page)
@@ -256,6 +275,14 @@ with sync_playwright() as p:
     def open_account(page, name): page.locator("button.account", has_text=name).click(); settle(page)
 
     ctx, page = open_page("/?s=normal#/inversiones"); d = page.locator("dialog")
+    kinds = page.locator(".account-group.kind")
+    check("holdings are split into funds, stocks and gold", kinds.locator("h3").all_inner_texts() == ["Fondos", "Acciones", "Oro"], str(kinds.locator("h3").all_inner_texts()))
+    check("each holding is in its group, largest first", [g.locator(".account-top > b:first-child").all_inner_texts() for g in kinds.all()] == [["Fondo mundial", "Plan indexado", "Mercados emergentes", "Fondo nuevo"], ["Acciones de chips", "Apple", "Cervezas del Norte"], ["Lingote de oro"]])
+    cents = lambda t: int(re.sub(r"[^0-9]", "", t))
+    groups = [cents(t) for t in page.locator(".kind-top b").all_inner_texts()]
+    check("group totals add up to their rows", groups == [sum(cents(t) for t in g.locator(".account-value").all_inner_texts()) for g in kinds.all()], str(groups))
+    check("weights are shown", [t.split(" %")[0] for t in page.locator(".kind-weight .meta").all_inner_texts()] == ["62", "28", "10"], str(page.locator(".kind-weight .meta").all_inner_texts()))
+    check("known companies carry a logo and the rest initials", page.locator(".logo:not(.drawn) svg").count() == 2 and page.locator(".logo.letters").inner_text() == "CN")
     open_account(page, "Acciones de chips")
     for label in ("Es correcto", "No lo uses", "La acción se ha dividido"):
         check(f"doubtful price offers: {label}", d.get_by_role("button", name=label, exact=True).count() == 1)

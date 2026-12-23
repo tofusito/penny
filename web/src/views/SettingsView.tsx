@@ -4,6 +4,7 @@ import { Icon } from "../art";
 import type { Card, Category, Month, NetWorth, Settings } from "../contract";
 import { CATEGORIES, monthName, NAME, today } from "../format";
 import { Failure, Form, Loading, Sheet, useLoad, useOnce, Revealed, type Ctx } from "../ui";
+import { MiniCard } from "./cards";
 import { MonthPicker } from "./MonthView";
 import { PlanForm } from "./plan";
 
@@ -44,7 +45,7 @@ export function SettingsView({ ctx, month, setMonth, onLeave }: { ctx: Ctx; mont
               <h2 id="s-cards">Tarjetas</h2>
               <p>{s.cards.length ? "Solo entran los avisos de pagos hechos con estas tarjetas." : "Sin tarjetas todavía. Lo que llegue espera en «Por revisar» hasta que añadas las tuyas."}</p>
               <ul className="list">{s.cards.map(c => <li key={c.last4}>
-                <button className="item" onClick={() => setCard(c)}><span className={"plastic " + c.type} aria-hidden="true">{c.last4}</span><span><b>{c.name}</b><span className="meta">Acabada en {c.last4}, {c.type === "credit" ? "crédito" : "débito"}{linked(c) ? `. Sale de ${linked(c)}` : ""}</span></span></button>
+                <button className="item" onClick={() => setCard(c)}><MiniCard c={c} /><span><b>{c.name}</b><span className="meta">Acabada en {c.last4}, {c.type === "credit" ? "crédito" : "débito"}{linked(c) ? `. Sale de ${linked(c)}` : ""}</span></span></button>
                 <button className="icon-btn" aria-label={`Quitar la tarjeta ${c.name}`} aria-disabled={busy} onClick={() => act(() => api("PUT", "/settings/cards", s.cards.filter(x => x !== c)), `Tarjeta ${c.name} quitada`, () => api("PUT", "/settings/cards", s.cards))}><Icon of="close" /></button>
               </li>)}</ul>
               <button className="btn" onClick={() => setCard("new")}>Añadir tarjeta</button>
@@ -77,7 +78,7 @@ export function SettingsView({ ctx, month, setMonth, onLeave }: { ctx: Ctx; mont
           await api("PUT", "/settings/cards", editing === null ? [...others, saved] : s.cards.map(c => (c.last4 === editing ? saved : c)));
           setCard(null); ctx.changed({ text: "Tarjeta guardada" });
         }}>
-          <label>Nombre<input name="name" maxLength={40} autoComplete="off" defaultValue={card === "new" ? "" : card.name} /></label>
+          <label>Nombre<input name="name" maxLength={40} autoComplete="off" defaultValue={card === "new" ? "" : card.name} /><span className="meta">Con el nombre que tiene en Cartera, Penny la reconoce al pagar con el iPhone.</span></label>
           <label>Últimas 4 cifras<input name="last4" inputMode="numeric" maxLength={4} autoComplete="off" defaultValue={card === "new" ? "" : card.last4} /></label>
           <label>Tipo<select name="type" defaultValue={card === "new" ? "debit" : card.type}><option value="debit">Débito</option><option value="credit">Crédito</option></select></label>
           {worth.data ? <label>Cuenta de la que sale<select name="account" defaultValue={card === "new" ? "" : card.account_id ?? ""}>

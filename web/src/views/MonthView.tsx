@@ -4,6 +4,7 @@ import { Art, Coin, Icon } from "../art";
 import type { Category, Month } from "../contract";
 import { eur, hidden, monthName, monthTitle, NAME, shiftMonth, today } from "../format";
 import { Amount, Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
+import { Cards } from "./cards";
 import { Row, type Opened } from "./payments";
 
 export function MonthPicker({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {
@@ -23,7 +24,7 @@ export function MonthView({ ctx, month, setMonth, setOpen }: { ctx: Ctx; month: 
     <>
       <div className="title"><h1 tabIndex={-1}>Tu mes</h1><MonthPicker month={month} setMonth={setMonth} /></div>
       {error && <Failure text={error} retry={reload} />}
-      {!data ? !error && <Loading /> : <div className={"month" + (stale ? " stale" : "")}><Body m={data} setOpen={setOpen} /></div>}
+      {!data ? !error && <Loading /> : <div className={"month" + (stale ? " stale" : "")}><Body ctx={ctx} m={data} setOpen={setOpen} /></div>}
     </>
   );
 }
@@ -88,7 +89,7 @@ function Where({ m }: { m: Month }) {
   );
 }
 
-function Body({ m, setOpen }: { m: Month; setOpen: (o: Opened) => void }) {
+function Body({ ctx, m, setOpen }: { ctx: Ctx; m: Month; setOpen: (o: Opened) => void }) {
   useEffect(() => () => { document.documentElement.classList.add("seen"); }, []);
   const latest = m.payments.slice(0, 6);
   return (
@@ -97,6 +98,7 @@ function Body({ m, setOpen }: { m: Month; setOpen: (o: Opened) => void }) {
         <Hero m={m} />
         <ToReview m={m} />
         <Where m={m} />
+        <Cards ctx={ctx} m={m} setOpen={setOpen} />
       </div>
       <div className="side">
         <section aria-labelledby="latest">

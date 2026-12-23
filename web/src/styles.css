@@ -219,7 +219,20 @@ dl:not(.legend){display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16
 .panel>.months{justify-self:start;background:var(--soft)}
 .list{display:grid;gap:4px}.list li{display:flex;align-items:center;gap:4px}
 .item{display:flex;flex:1;align-items:center;gap:12px;min-width:0;min-height:52px;padding:6px;border-radius:14px}.item>span:last-child{display:grid;min-width:0}
-.plastic{display:flex;align-items:flex-end;justify-content:center;flex:none;width:58px;height:38px;padding-bottom:3px;border-radius:8px;font-size:12px;font-weight:700;background:var(--casa)}.plastic.credit{background:var(--ocio)}
+.plastic{display:flex;align-items:flex-end;justify-content:center;flex:none;width:58px;height:38px;padding-bottom:3px;border-radius:8px;font-size:12px;font-weight:700;}
+/* Cards: one finish each, the same on any theme */
+.steel{background:linear-gradient(135deg,#6C6E75,#54565D);color:#fff}.graphite{background:linear-gradient(135deg,#4C4C4F,#242426);color:#fff}.white{background:linear-gradient(135deg,#FFFFFF,#DADCE3);color:#221B3A}
+.plastic,.face{box-shadow:inset 0 0 0 1px rgb(128 128 140/.45)}
+.purse{display:grid;max-width:420px}.purse li{height:78px}.purse li:last-child{height:auto}.purse li:focus-within{position:relative;z-index:1}
+.face{display:grid;grid-template-rows:auto auto 1fr;gap:2px;width:100%;min-height:196px;padding:16px 18px;border-radius:20px;text-align:left;transition:transform .18s var(--out)}
+.purse li+li .face{box-shadow:inset 0 0 0 1px rgb(128 128 140/.45),0 -6px 14px rgb(20 16 34/.16)}
+.face-top{display:flex;justify-content:space-between;gap:12px;min-width:0;font-size:18px}.face-top>b:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.face-money{white-space:nowrap;font-variant-numeric:tabular-nums}
+.face-sub{display:flex;justify-content:space-between;gap:12px;font-size:14px}
+.face-foot{display:flex;justify-content:space-between;align-items:flex-end;font-size:14px;font-weight:600}.face-foot svg{width:40px;fill:#E9C46A;stroke:#7A5A12;stroke-width:2}
+.face:active{transform:scale(.985)}
+dialog div.face{margin-bottom:14px}dialog div.face:active{transform:none}
+@media (hover:hover) and (pointer:fine){button.face:hover{transform:translateY(-6px)}}
 
 /* Savings and investments */
 .seg{display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--card)}
@@ -249,6 +262,16 @@ dl:not(.legend){display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16
 .axis{display:flex;justify-content:space-between;gap:10px}
 .account-group{margin-bottom:14px}.account-group h3{font-size:15px;margin:0 0 6px 8px}
 .account{display:grid;justify-items:start;gap:3px;width:100%;padding:12px 10px;border-radius:16px;transition:background-color .15s,transform .14s var(--out)}
+.account-main{display:grid;justify-items:start;gap:3px;width:100%;min-width:0}
+.account.holding{grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:start}
+.logo{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fg) 18%,transparent);font:700 17px Gabarito,system-ui,sans-serif}
+.logo svg{width:26px;height:26px}.logo.drawn svg{width:34px;height:34px}
+.logo.letters{background:var(--ocio);color:var(--fg);box-shadow:none}.logo.funds{background:var(--transporte);box-shadow:none}.logo.gold{background:var(--viajes);box-shadow:none}
+.account.out .logo{filter:grayscale(1);opacity:.6}
+.account-group.kind{margin-bottom:22px}
+.kind-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 12px;padding:0 16px 0 8px}.account-group .kind-top h3{font-size:18px;margin:0}.kind-top b{margin-left:auto;font-variant-numeric:tabular-nums}
+.kind-weight{display:flex;align-items:center;gap:10px;margin:6px 16px 10px 8px}.kind-weight .share-bar{flex:1}.kind-weight .meta{white-space:nowrap;font-variant-numeric:tabular-nums}
+.kind.funds .share-bar span{background:#2FA77F}.kind.stocks .share-bar span{background:#9B6CF0}.kind.gold .share-bar span{background:#E0A21F}
 .account:active{transform:scale(.975)}
 @media (hover:hover) and (pointer:fine){.account:hover{background:var(--soft)}}
 .account-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;width:100%;min-width:0}
@@ -334,5 +357,5 @@ dl:not(.legend){display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16
 
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-name:fade!important;animation-duration:.15s!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:0s!important}
-  .btn:active,.pick:active,.pocket:active,.row:active,.tab:active,.account:active,.add:active>span:first-child{transform:none}
+  .face,button.face:hover,.face:active,.btn:active,.pick:active,.pocket:active,.row:active,.tab:active,.account:active,.add:active>span:first-child{transform:none}
 }

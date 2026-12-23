@@ -15,7 +15,7 @@ OVERFLOW = """() => { const w = document.documentElement.clientWidth, bad = [];
   if (document.documentElement.scrollWidth > w) bad.push('page ' + document.documentElement.scrollWidth + '>' + w);
   for (const e of document.querySelectorAll('body *')) { const r = e.getBoundingClientRect();
     if (r.width > 1 && !e.closest('.sr') && (r.right > w + 1 || r.left < -1)) { bad.push(e.tagName + '.' + e.className + ' ' + Math.round(r.right)); break; } }
-  for (const e of document.querySelectorAll('.amount > span[aria-hidden], .pocket b, .row-money, .split b, dd, td, .share-money, .twin strong, .case strong'))
+  for (const e of document.querySelectorAll('.amount > span[aria-hidden], .pocket b, .row-money, .split b, dd, td, .share-money, .twin strong, .case strong, .face-money'))
     if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') bad.push('clipped ' + e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 30));
   return bad.slice(0, 4); }"""
 
@@ -52,6 +52,8 @@ with sync_playwright() as p:
                     page.get_by_role("button", name="Cambiar participaciones").click(); shot(page, tag, "hoja-esperando-participaciones"); page.keyboard.press("Escape")
                     page.locator("button.account", has_text="Fondo mundial").click(); page.get_by_role("button", name="Cambiar participaciones").click(); shot(page, tag, "hoja-participaciones"); page.keyboard.press("Escape")
                     page.get_by_role("button", name="Añadir inversión").click(); shot(page, tag, "hoja-inversion-nueva"); page.keyboard.press("Escape")
+                if scen == "normal" and view == "mes":
+                    page.locator(".purse button").first.click(position={"x": 60, "y": 20}); shot(page, tag, "hoja-tarjeta"); page.keyboard.press("Escape")
                 if scen == "normal" and view == "ahorro":
                     page.locator("button.account", has_text="Banco").click(); shot(page, tag, "hoja-cuenta")
                     page.get_by_role("button", name="Poner saldo real").click(); shot(page, tag, "hoja-saldo"); page.keyboard.press("Escape")
