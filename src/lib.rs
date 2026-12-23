@@ -28,7 +28,7 @@ use tower_http::{
     services::{ServeDir, ServeFile},
     set_header::SetResponseHeaderLayer,
 };
-use wealth::{AccountEdit, AccountNew, UnitsEdit};
+use wealth::{AccountEdit, AccountNew, GoalEdit, UnitsEdit};
 
 /// Largest body the iPhone may send.
 const INGEST_LIMIT: usize = 16 * 1024;
@@ -258,6 +258,19 @@ async fn reopen(State(a): S, Id(id): Id) -> Res<StatusCode> {
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn new_goal(State(a): S, Data(g): Data<GoalEdit>) -> Res<Response> {
+    let id = wealth::create_goal(&mut a.db(), &g)?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
+}
+async fn edit_goal(State(a): S, Id(id): Id, Data(g): Data<GoalEdit>) -> Res<StatusCode> {
+    wealth::edit_goal(&a.db(), id, &g)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn delete_goal(State(a): S, Id(id): Id) -> Res<StatusCode> {
+    wealth::delete_goal(&a.db(), id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// After any change, today's balances are written down. A failure here never undoes what was saved.
 async fn keep_history(State(a): S, r: Request, next: Next) -> Response {
     let change = r.method() != Method::GET;
@@ -338,6 +351,8 @@ pub fn router(app: Arc<App>, web_dir: &str) -> Router {
         .route("/accounts/{id}/price", post(answer_price))
         .route("/accounts/{id}/close", post(close))
         .route("/accounts/{id}/reopen", post(reopen))
+        .route("/goals", post(new_goal))
+        .route("/goals/{id}", put(edit_goal).delete(delete_goal))
         .layer(from_fn_with_state(app.clone(), web_guard))
         // The only part of the web app that can be called without a pass.
         .route("/session", post(enter).delete(leave));

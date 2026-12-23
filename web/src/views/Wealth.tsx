@@ -7,9 +7,10 @@ import { HoldingLogo, KIND, kindOf, KINDS } from "../holdings";
 import { Amount, Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { AccountSheet, NewAccount } from "./accounts";
 import { History } from "./Evolution";
+import { Goals } from "./goals";
 
-export const MONEY: Group[] = ["daily", "savings", "emergency"];
-export const GROUP: Record<Group, string> = { daily: "Día a día", savings: "Ahorro", emergency: "Emergencia", investment: "Inversiones" };
+export const MONEY: Group[] = ["daily", "savings", "reserve", "bills", "emergency"];
+export const GROUP: Record<Group, string> = { daily: "Día a día", savings: "Ahorro", reserve: "Apartado para facturas", bills: "Donde se cobran las facturas", emergency: "Emergencia", investment: "Inversiones" };
 const invested = (p: { groups: Record<Group, number> }) => p.groups.investment;
 const saved = (p: { groups: Record<Group, number> }) => MONEY.reduce((t, g) => t + p.groups[g], 0);
 
@@ -69,7 +70,7 @@ const percent = (part: number, whole: number) => {
 };
 
 /** Funds, stocks and gold apart, each with its total and its weight in the whole. */
-function Holdings({ live, rows }: { live: Account[]; rows: (of: Account[]) => React.ReactNode }) {
+function Holdings({ live, rows }: { live: Account[]; rows: Rows }) {
   const all = worth(live);
   return KINDS.map(kind => {
     const of = live.filter(a => kindOf(a) === kind).sort((a, b) => (hidden() ? a.id - b.id : b.value_cents - a.value_cents)), sum = worth(of);
@@ -83,31 +84,34 @@ function Holdings({ live, rows }: { live: Account[]; rows: (of: Account[]) => Re
   });
 }
 
-function Months({ months, has }: { months: number | null; has: boolean }) {
-  let text: string;
-  if (!has) text = "Aún no hay fondo de emergencia apuntado.";
-  else if (months === null) text = "Aún no se puede calcular: hacen falta 3 meses completos con gastos apuntados.";
-  else if (hidden()) text = `Cubre ${MASK} meses de tus gastos.`;
-  else text = `Cubre ${months.toLocaleString("es-ES", { maximumFractionDigits: 1 })} ${months === 1 ? "mes" : "meses"} de tus gastos.`;
-  // Six slots, one per month; a longer cushion fills them all and the sentence carries the figure.
-  return (
-    <section className="cushion" aria-labelledby="cushion">
-      <span className="cushion-art"><GroupArt of="emergency" /></span>
-      <div>
-        <h2 id="cushion">Fondo de emergencia</h2>
-        <p>{text}</p>
-        {has && months !== null && !hidden() && <span className="slots" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map(i => <i key={i}><span style={{ transform: `scaleX(${Math.max(0, Math.min(1, months - i))})` }} /></i>)}</span>}
-      </div>
-    </section>
-  );
-}
-
 const RANGES = [[90, "3 meses"], [365, "1 año"], [3660, "Todo"]] as const;
 
 export const Investments = ({ ctx }: { ctx: Ctx }) => <Worth ctx={ctx} invest />;
 export const Savings = ({ ctx }: { ctx: Ctx }) => <Worth ctx={ctx} invest={false} />;
 
-/** Investments and money accounts: the same screen for two halves that never mix, except in "Ver todo junto". */
+type Rows = (of: Account[]) => React.ReactNode;
+
+/** The accounts by what they are for. A purpose without accounts is not drawn. */
+function Purposes({ live, rows }: { live: Account[]; rows: Rows }) {
+  const of = (...groups: Group[]) => live.filter(a => groups.includes(a.group));
+  const byGroup = (groups: Group[]) => groups.filter(g => of(g).length).map(g => <div key={g} className="account-group"><h3>{GROUP[g]}</h3>{rows(of(g))}</div>);
+  const mine = of("daily", "savings"), bills = of("reserve", "bills"), safe = of("emergency");
+  return (
+    <>
+      {mine.length > 0 && <section aria-labelledby="yours"><h2 id="yours">Para ti</h2>{byGroup(["daily", "savings"])}</section>}
+      {bills.length > 0 && <section aria-labelledby="bills">
+        <div className="purpose"><span className="purpose-art c-bills"><GroupArt of="bills" /></span><h2 id="bills">Facturas</h2><b>{eur(worth(bills))}</b></div>
+        {byGroup(["reserve", "bills"])}
+      </section>}
+      {safe.length > 0 && <section aria-labelledby="safe">
+        <div className="purpose"><span className="purpose-art c-emergency"><GroupArt of="emergency" /></span><h2 id="safe">Emergencia</h2><span className="why">No se toca</span></div>
+        {rows(safe)}
+      </section>}
+    </>
+  );
+}
+
+/** Two halves that never mix, except in "Ver todo junto". */
 function Worth({ ctx, invest }: { ctx: Ctx; invest: boolean }) {
   const [days, setDays] = useState(90);
   const { data, stale, error, reload } = useLoad(ctx, "worth" + days, () => api<NetWorth>("GET", `/networth?days=${days}`));
@@ -117,45 +121,42 @@ function Worth({ ctx, invest }: { ctx: Ctx; invest: boolean }) {
   const opened = mine.find(a => a.id === open);
   const live = mine.filter(a => !a.closed), closed = mine.filter(a => a.closed);
   const priced = live.filter(a => a.investment?.price != null);
-  const rows = (of: Account[]) => <ul className="rows">{of.map(a => <AccountRow key={a.id} a={a} onOpen={() => setOpen(a.id)} />)}</ul>;
+  const rows: Rows = of => <ul className="rows">{of.map(a => <AccountRow key={a.id} a={a} onOpen={() => setOpen(a.id)} />)}</ul>;
+  const evolution = data && <History history={data.history} of={of} today={data.today}>
+    <div className="seg" role="group" aria-label="Periodo">{RANGES.map(([n, label]) => <button key={n} aria-pressed={days === n} onClick={() => setDays(n)}>{label}</button>)}</div>
+  </History>;
   return (
     <>
       <div className="title"><h1 tabIndex={-1}>{invest ? "Inversiones" : "Ahorro"}</h1>{mine.length > 0 && <button className="btn pri" onClick={() => setOpen("new")}>{add}</button>}</div>
       {error && <Failure text={error} retry={reload} />}
       {!data ? !error && <Loading /> : !mine.length ? (
-        <Empty art={<GroupArt of={invest ? "investment" : "savings"} />} title={invest ? "Aún no hay inversiones" : "Aún no hay cuentas"}><p>{invest ? "Añade tus fondos, acciones u oro. El precio se actualiza solo." : "Añade dónde tienes el dinero: el banco del día a día, el ahorro y el fondo de emergencia."}</p><button className="btn pri" onClick={() => setOpen("new")}>{add}</button></Empty>
+        <Empty art={<GroupArt of={invest ? "investment" : "savings"} />} title={invest ? "Aún no hay inversiones" : "Aún no hay cuentas"}><p>{invest ? "Añade tus fondos, acciones u oro. El precio se actualiza solo." : "Añade dónde tienes el dinero: el banco del día a día, el ahorro, lo de las facturas y el fondo de emergencia."}</p><button className="btn pri" onClick={() => setOpen("new")}>{add}</button></Empty>
       ) : (
         <div className={"wealth" + (stale ? " stale" : "")} aria-busy={stale}>
           <div className="summary">
             <section className="hero total" aria-labelledby="total">
               <div className="hero-art"><GroupArt of={invest ? "investment" : "savings"} /></div>
               <div className="hero-front">
-                <p id="total">{invest ? "Tus inversiones valen" : "En tus cuentas"}</p>
-                <Amount cents={of(data)} />
+                <p id="total">{invest ? "Tus inversiones valen" : "Disponible para ti"}</p>
+                <Amount cents={invest ? of(data) : data.available_cents} />
+                {!invest && <p className="hero-sub">Día a día y ahorro sin objetivo. Sin facturas ni emergencia.</p>}
                 {priced.length > 0 && <Market cents={priced.reduce((t, a) => t + a.investment!.market_cents, 0)} since={hidden() ? "" : " desde que las apuntaste"} />}
               </div>
             </section>
-            {!invest && <Months months={data.emergency_months} has={live.some(a => a.group === "emergency")} />}
-            <History history={data.history} of={of} today={data.today}>
-              <div className="seg" role="group" aria-label="Periodo">{RANGES.map(([n, label]) => <button key={n} aria-pressed={days === n} onClick={() => setDays(n)}>{label}</button>)}</div>
-            </History>
+            {invest ? evolution : (data.goals.length > 0 || live.some(a => a.group === "savings")) && <Goals ctx={ctx} data={data} />}
           </div>
           <div className="side">
-            <section aria-labelledby="accounts">
-              <h2 id="accounts">{invest ? "Lo que tienes" : "Cuentas"}</h2>
-              {invest ? <Holdings live={live} rows={rows} /> : MONEY.filter(g => live.some(a => a.group === g)).map(g => <div key={g} className="account-group">
-                <h3>{GROUP[g]}</h3>
-                {rows(live.filter(a => a.group === g))}
-              </div>)}
-              {!live.length && <p className="meta">{invest ? "Todas las inversiones están cerradas." : "Todas las cuentas están cerradas."}</p>}
-              {closed.length > 0 && <details className="closed"><summary>{invest ? "Inversiones cerradas" : "Cuentas cerradas"} ({closed.length})</summary>{rows(closed)}</details>}
-            </section>
+            {invest ? <section aria-labelledby="accounts"><h2 id="accounts">Lo que tienes</h2><Holdings live={live} rows={rows} /></section> : <Purposes live={live} rows={rows} />}
+            {!live.length && <p className="meta">{invest ? "Todas las inversiones están cerradas." : "Todas las cuentas están cerradas."}</p>}
+            {closed.length > 0 && <details className="closed"><summary>{invest ? "Inversiones cerradas" : "Cuentas cerradas"} ({closed.length})</summary>{rows(closed)}</details>}
             {!invest && <details className="together"><summary>Ver todo junto</summary>
               <dl className="legend">
                 <div><dt>En tus cuentas</dt><dd>{eur(saved(data))}</dd></div>
                 <div><dt>Inversiones</dt><dd>{eur(invested(data))}</dd></div>
                 <div className="strong"><dt>En total</dt><dd>{eur(data.total_cents)}</dd></div>
               </dl>
+              <p className="meta">Abajo, lo que suman todas tus cuentas, sin inversiones.</p>
+              {evolution}
             </details>}
           </div>
         </div>

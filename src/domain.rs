@@ -25,7 +25,10 @@ words!(Kind { Purchase = "purchase", Refund = "refund", Settlement = "settlement
 words!(Source { Manual = "manual", Wallet = "wallet", Notification = "notification", Email = "email", Subs = "subs", Other = "other" });
 words!(Issue { Duplicate = "duplicate", Amount = "amount", Fx = "fx", Card = "card", Share = "share", Category = "category" });
 words!(Excluded { UntrackedCard = "untracked_card", Person = "person" });
-words!(Group { Daily = "daily", Savings = "savings", Emergency = "emergency", Investment = "investment" });
+// What each account is for. `reserve` is put aside for the bills and `bills` is where they are charged.
+words!(Group {
+    Daily = "daily", Savings = "savings", Reserve = "reserve", Bills = "bills", Emergency = "emergency", Investment = "investment"
+});
 
 impl Kind {
     /// Purchases add and refunds subtract. Settlements and transfers move money already counted or still yours.

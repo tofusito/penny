@@ -90,13 +90,14 @@ function account(s, a) {
 }
 function networth(s, days) {
   const accounts = s.accounts.map(a => account(s, a)).sort((a, b) => a.closed - b.closed);
-  const groups = { daily: 0, savings: 0, emergency: 0, investment: 0 };
+  const groups = { daily: 0, savings: 0, reserve: 0, bills: 0, emergency: 0, investment: 0 };
   for (const a of accounts) if (!a.closed) groups[a.group] += a.value_cents;
   const total_cents = Object.values(groups).reduce((t, v) => t + v, 0);
   const from = new Date(Date.parse(today) - days * 864e5).toISOString().slice(0, 10);
   const past = s.history.filter(h => h.date > from && h.date < today);
   const history = s.history.length || accounts.length ? [...past, { date: today, total_cents, groups }] : [];
-  return { today, total_cents, groups, accounts, history, emergency_months: s.emergency == null ? null : accounts.some(a => !a.closed && a.group === "emergency") ? s.emergency : 0 };
+  const aside = s.goals.reduce((t, g) => t + g.saved_cents, 0), short_cents = Math.max(0, aside - Math.max(0, groups.savings)), free_cents = groups.savings - aside + short_cents;
+  return { today, total_cents, groups, accounts, history, goals: s.goals, free_cents, short_cents, available_cents: groups.daily + free_cents };
 }
 
 function route(s, method, url, body) {
@@ -193,6 +194,12 @@ function route(s, method, url, body) {
     if (v.price_state !== "check") return [409, { error: "Ese precio ya estaba respondido." }];
     if (body.accept) { v.price = v.new_price; v.price_date = today; a.value = Math.round(+v.units * +v.price * 100); }
     v.price_state = "ok"; v.new_price = null; return [204];
+  }
+  if (path === "/goals") { const g = { id: Date.now(), ...body }; s.goals.push(g); return [201, { id: g.id }]; }
+  if ((m = path.match(/^\/goals\/(\d+)$/))) {
+    const i = s.goals.findIndex(g => g.id === +m[1]); if (i < 0) return [404, { error: "Ese objetivo ya no existe." }];
+    if (method === "DELETE") s.goals.splice(i, 1); else s.goals[i] = { id: +m[1], ...body };
+    return [204];
   }
   if (path === "/settings") return [200, { cards: s.cards, rules: s.rules, password: true }];
   if (path === "/settings/cards") { s.cards = body.map(c => ({ account_id: s.cards.find(x => x.last4 === c.last4)?.account_id ?? null, ...c })); return [204]; }

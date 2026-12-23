@@ -335,13 +335,13 @@ with sync_playwright() as p:
 
     def hidden():
         # Nor what the figures would say: past a cap, overspent, refunded, overdrawn or which is bigger
-        for name in ("largo", "negativo", "reparto", "devuelto", "normal"):
+        for name in ("largo", "negativo", "reparto", "devuelto", "corto", "normal"):
             ctx, page = open_page(f"/?s={name}#/mes")
             page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
             for view in ("mes", "bolsillos", "bolsillos/super", "bolsillos/compras", "ano", "ano/compras", "inversiones", "ahorro"):
                 page.goto(base + "/#/" + view); page.reload(); settle(page)
-                marks = page.evaluate("[...document.querySelectorAll('.over, .is-over, .flag, .over-note, .below')].map(e => e.className)")
-                said = re.findall(r"(?i)pasa del tope|te has pasado|supera tu nómina|te han devuelto|en descubierto|al mes\b", page.evaluate("document.querySelector('main').textContent"))
+                marks = page.evaluate("[...document.querySelectorAll('main .share-bar, .over, .is-over, .flag, .over-note, .below')].map(e => e.className)")
+                said = re.findall(r"(?i)pasa del tope|te has pasado|supera tu nómina|te han devuelto|en descubierto|al mes\b|conseguido|faltan|no cubre", page.evaluate("document.querySelector('main').textContent"))
                 check(f"hidden, nothing told on {view} ({name})", not marks and not said, (marks, said))
                 if view in ("mes", "bolsillos", "ano"):
                     ids = page.evaluate("[...document.querySelectorAll('.share, .bubble')].map(e => e.hash.split('/').pop())")
@@ -484,11 +484,53 @@ with sync_playwright() as p:
         check("focus after saving is not lost", focused(page) != "BODY", focused(page))
         ctx.close()
 
-        # No emergency account: never "covers 0 months"
+        # Savings by purpose: what is free, the goals, the bills and the emergency fund
+        ctx, page = open_page("/?s=normal#/ahorro"); d = page.locator("dialog")
+        net = lambda: page.evaluate("() => fetch('/api/networth').then(r => r.json())")
+        euro = lambda c: f"{c // 100:,}".replace(",", ".") + f",{c % 100:02}"
+        hero = lambda: page.locator(".hero").inner_text().replace("\xa0", " ")
+        goals = lambda: page.locator(".goals").inner_text().replace("\xa0", " ")
+        n = net(); g = n["groups"]
+        check("available = day to day + savings without a goal", n["available_cents"] == g["daily"] + g["savings"] - 85000 and euro(n["available_cents"]) in hero(), hero())
+        check("each purpose has its place", page.locator("main h2").all_inner_texts()[:4] == ["Objetivos", "Para ti", "Facturas", "Emergencia"], page.locator("main h2").all_inner_texts())
+        check("bills are added up together", euro(g["reserve"] + g["bills"]) in page.locator(".purpose", has_text="Facturas").inner_text())
+        check("goals say what is left", "Faltan 300,00" in goals() and page.locator(".goal .share-bar").count() == 1, goals())
+        total = n["total_cents"]
+        page.get_by_role("button", name="Añadir objetivo").click()
+        d.get_by_role("button", name="Añadir objetivo").click()
+        check("a goal needs a name", "Pon un nombre" in d.inner_text())
+        d.get_by_label("Para qué").fill("Curso de vela"); d.locator("input[name=saved]").fill("abc"); d.get_by_role("button", name="Añadir objetivo").click()
+        check("a wrong amount is explained", "Revisa lo apartado" in d.inner_text())
+        d.locator("input[name=saved]").fill("100,00"); d.locator("input[name=target]").fill("0"); d.get_by_role("button", name="Añadir objetivo").click()
+        check("a target of zero is refused", "Revisa la meta" in d.inner_text())
+        d.locator("input[name=target]").fill("100,00"); d.get_by_role("button", name="Añadir objetivo").click(); settle(page)
+        m = net()
+        check("a goal takes from what is available, not from the total", m["available_cents"] == n["available_cents"] - 10000 and m["total_cents"] == total and euro(m["available_cents"]) in hero(), hero())
+        check("a reached goal says so", "Conseguido" in goals())
+        page.locator("button.goal", has_text="Curso de vela").click(); settle(page)
+        check("the sheet opens with its figures", d.locator("input[name=saved]").input_value() == "100,00" and d.locator("input[name=target]").input_value() == "100,00")
+        d.locator("input[name=saved]").fill(""); d.locator("input[name=target]").fill(""); d.get_by_role("button", name="Guardar objetivo").click(); settle(page)
+        check("a goal can be emptied and lose its target", net()["goals"][-1] | {"id": 0} == {"id": 0, "name": "Curso de vela", "saved_cents": 0, "target_cents": None}, net()["goals"])
+        page.locator("button.goal", has_text="Bici nueva").click(); d.get_by_role("button", name="Borrar objetivo").click(); settle(page)
+        check("deleting a goal frees its money", net()["free_cents"] == g["savings"] - 60000 and "Bici nueva" not in goals())
+        page.get_by_role("button", name="Deshacer").click(); settle(page)
+        check("deleting a goal can be undone", net()["free_cents"] == n["free_cents"] and "Bici nueva" in goals())
+        page.locator("button.goal", has_text="Viaje").click(); d.locator("input[name=saved]").fill("5000"); d.get_by_role("button", name="Guardar objetivo").click(); settle(page)
+        m = net()
+        check("goals beyond the savings are warned", m["short_cents"] == 525000 - g["savings"] and "no cubre los objetivos: faltan " + euro(m["short_cents"]) in goals() and m["available_cents"] == g["daily"], goals())
+        ctx.close()
+        ctx, page = open_page("/?s=singoles#/ahorro")
+        check("without goals there is a hint", "por ejemplo un viaje" in page.inner_text("main"))
+        ctx.close()
+        ctx, page = open_page("/?s=uno#/ahorro")
+        check("purposes without accounts are not drawn", page.locator("main h2").all_inner_texts()[:1] == ["Para ti"] and "Facturas" not in page.locator("main h2").all_inner_texts() and page.locator(".goals").count() == 0, page.locator("main h2").all_inner_texts())
+        ctx.close()
+
+        # The emergency fund is a plain account: no months of cover
         ctx, page = open_page("/?s=normal#/ahorro")
-        open_account(page, "Colchón"); page.get_by_role("button", name="Cerrar cuenta").click(); settle(page)
         text = page.inner_text("main")
-        check("no emergency account is said", "Aún no hay fondo de emergencia apuntado" in text and "Cubre 0" not in text)
+        check("the emergency account is listed", "Colchón" in text and "Emergencia" in text)
+        check("no months of cover", "Fondo de emergencia" not in text and "Cubre" not in text and "calcular" not in text)
         ctx.close()
 
         # Save errors leave everything as it was
@@ -510,6 +552,10 @@ with sync_playwright() as p:
         page.goto(base + "/#/ano"); settle(page)
         check("hidden: no month columns or bars", page.locator(".fill, .share-bar").count() == 0 and "Gráfico oculto" in page.inner_text("main"))
         page.goto(base + "/#/ahorro"); settle(page)
+        page.locator("button.goal").first.click(); settle(page)
+        check("hidden: the goal sheet asks first", page.locator("dialog input").count() == 0 and not re.findall(r"\d[\d.]*,\d\d", page.locator("dialog").inner_text()), page.locator("dialog").inner_text())
+        page.keyboard.press("Escape"); settle(page)
+        page.get_by_text("Ver todo junto").click(); settle(page)
         check("hidden: no value chart", page.locator(".plot polyline").count() == 0 and "Gráfico oculto" in page.inner_text("main"))
         ctx.close()
 

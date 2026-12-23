@@ -47,7 +47,7 @@ INSERT OR IGNORE INTO session_key VALUES(1, randomblob(32));
 -- Net worth (version 2). Nothing here is spending.
 CREATE TABLE IF NOT EXISTS accounts(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL,
-  grp TEXT NOT NULL CHECK(grp IN('daily','savings','emergency','investment')),
+  grp TEXT NOT NULL CHECK(grp IN('daily','savings','reserve','bills','emergency','investment')),
   -- Day it was closed: out of totals from then on.
   closed TEXT,
   -- Investments only (`quote` is null for money). Units and prices are whole millionths.
@@ -75,3 +75,8 @@ CREATE TABLE IF NOT EXISTS snapshots(
 ) STRICT;
 -- When each quote was last asked for, so that restarts do not ask again.
 CREATE TABLE IF NOT EXISTS quote_checks(quote TEXT PRIMARY KEY, checked_at INTEGER NOT NULL) STRICT;
+-- What the savings are for (version 4). A share of the savings balance, never money of its own.
+CREATE TABLE IF NOT EXISTS goals(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+  saved_cents INTEGER NOT NULL CHECK(saved_cents >= 0), target_cents INTEGER CHECK(target_cents > 0)
+) STRICT;

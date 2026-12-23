@@ -57,13 +57,13 @@ fn version(path: &Path) -> i64 {
 #[test]
 fn nothing_is_lost_and_a_copy_of_the_old_data_stays() {
     let dir = old_database("upgrade");
-    let (path, copy) = (dir.join("app.db"), dir.join("copias/antes-v3.db"));
+    let (path, copy) = (dir.join("app.db"), dir.join("copias/antes-v4.db"));
     let before = contents(&Connection::open(&path).unwrap());
     assert!(before.iter().all(|t| !t.is_empty()));
 
     let c = store::open(path.to_str().unwrap()).unwrap();
     assert_eq!(contents(&c), before);
-    assert_eq!(version(&path), 3);
+    assert_eq!(version(&path), 4);
     assert_eq!(version(&copy), 1, "the previous version can read the copy");
     assert_eq!(contents(&Connection::open(&copy).unwrap()), before);
     // What the app reads from the old data still works.
@@ -109,7 +109,7 @@ fn a_new_installation_needs_no_copy() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("app.db");
     store::open(path.to_str().unwrap()).unwrap();
-    assert_eq!(version(&path), 3);
+    assert_eq!(version(&path), 4);
     assert!(!dir.join("copias").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -122,8 +122,8 @@ fn food_becomes_groceries_everywhere_and_the_rest_stays() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("app.db");
     let c = Connection::open(&path).unwrap();
-    // Version 3 changes no table, so its schema is also the one of version 2.
-    c.execute_batch(include_str!("../src/schema.sql")).unwrap();
+    // Version 3 changed no table, so its schema is also the one of version 2.
+    c.execute_batch(include_str!("v3.sql")).unwrap();
     c.execute_batch(
         "INSERT INTO payments(occurred_at,merchant,kind,amount_cents,currency,eur_cents,manual,category) VALUES
            ('2026-12-01','Mercado Inventado','purchase',500,'EUR',500,1,'comida'),
@@ -167,8 +167,8 @@ fn food_becomes_groceries_everywhere_and_the_rest_stays() {
     drop(c);
 
     let c = store::open(path.to_str().unwrap()).unwrap();
-    assert_eq!(version(&path), 3);
-    let copy = dir.join("copias/antes-v3.db");
+    assert_eq!(version(&path), 4);
+    let copy = dir.join("copias/antes-v4.db");
     assert_eq!(version(&copy), 2);
     assert_eq!(contents(&Connection::open(&copy).unwrap()), before);
 
@@ -210,6 +210,103 @@ fn caps_of(c: &Connection) -> i64 {
         |r| r.get(0),
     )
     .unwrap()
+}
+
+/// The accounts table is made again to take the new purposes: every row, link and rule has to survive.
+#[test]
+fn new_purposes_arrive_without_touching_the_accounts() {
+    let dir = std::env::temp_dir().join(format!("expenses-purposes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("app.db");
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch(include_str!("v3.sql")).unwrap();
+    c.execute_batch(
+        "INSERT INTO accounts(id,name,grp) VALUES(1,'Diaria','daily'),(4,'Recibos','daily'),(5,'Colchón','emergency');
+         INSERT INTO accounts(id,name,grp,closed) VALUES(7,'Vieja','savings','2026-11-30');
+         INSERT INTO accounts VALUES(9,'Fondo','investment',NULL,'FAKE.MI',2500000,1,4000,-300,1234567,'2026-12-01',9999999,'2026-12-02','2026-11-01');
+         INSERT INTO readings(account_id,cents,at,at_utc,agent) VALUES(1,12345,'2026-12-01T10:00:00',1796119200,'person'),(4,-7,'2026-12-01T10:00:00',1796119200,'fino');
+         INSERT INTO cards VALUES('1111','Diaria','debit');
+         INSERT INTO card_accounts VALUES('1111',4);
+         INSERT INTO snapshots VALUES('2026-12-01',1,'daily',12345),('2026-12-01',9,'investment',500);
+         INSERT INTO quote_checks VALUES('FAKE.MI',5);
+         PRAGMA user_version=3;",
+    )
+    .unwrap();
+    assert!(
+        c.execute("UPDATE accounts SET grp='bills' WHERE id=4", [])
+            .is_err(),
+        "the old table does not know the new purposes"
+    );
+    let tables: Vec<String> = c
+        .prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let before = rows(&c, &tables);
+    drop(c);
+
+    let c = store::open(path.to_str().unwrap()).unwrap();
+    assert_eq!(version(&path), 4);
+    assert_eq!(rows(&c, &tables), before);
+    let copy = dir.join("copias/antes-v4.db");
+    assert_eq!(version(&copy), 3);
+    assert_eq!(rows(&Connection::open(&copy).unwrap(), &tables), before);
+
+    // The same tables and indexes as a new installation, and nothing left behind.
+    let shape = |c: &Connection| -> Vec<(String, Option<String>)> {
+        c.prepare("SELECT name,sql FROM sqlite_schema ORDER BY name")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(
+        shape(&c),
+        shape(&store::open(dir.join("new.db").to_str().unwrap()).unwrap())
+    );
+    let count = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(count("SELECT count(*) FROM pragma_foreign_key_check"), 0);
+    assert_eq!(count("SELECT count(*) FROM temp.sqlite_schema"), 0);
+    // References are on again, and both new purposes fit.
+    assert!(c
+        .execute("INSERT INTO card_accounts VALUES('2222',99)", [])
+        .is_err());
+    assert!(c.execute("DELETE FROM accounts WHERE id=4", []).is_err());
+    c.execute("UPDATE accounts SET grp='bills' WHERE id=4", [])
+        .unwrap();
+    c.execute("UPDATE accounts SET grp='reserve' WHERE id=1", [])
+        .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_failed_upgrade_leaves_the_accounts_as_they_were() {
+    let dir = std::env::temp_dir().join(format!("expenses-failed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("app.db");
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch(include_str!("v3.sql")).unwrap();
+    // A balance of an account that is not there: something was wrong before.
+    c.execute_batch(
+        "PRAGMA foreign_keys=OFF;
+         INSERT INTO accounts(id,name,grp) VALUES(1,'Diaria','daily');
+         INSERT INTO readings(account_id,cents,at,at_utc,agent) VALUES(8,1,'2026-12-01T10:00:00',1796119200,'person');
+         PRAGMA user_version=3;",
+    )
+    .unwrap();
+    let before = rows(&c, &["accounts", "readings"]);
+    drop(c);
+    assert!(store::open(path.to_str().unwrap()).is_err());
+    assert_eq!(version(&path), 3);
+    let c = Connection::open(&path).unwrap();
+    assert_eq!(rows(&c, &["accounts", "readings"]), before);
+    drop(c);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// The names the web, the agents and the stored data share.

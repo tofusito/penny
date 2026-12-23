@@ -55,11 +55,11 @@ echo '[{"name":"Example","group":"daily","cents":100000,"at":"2026-01-01T12:00:0
   | docker compose exec -T app /app/server import-accounts
 ```
 
-`group` is `daily`, `savings`, `emergency` or `investment`; investments also take `quote` and, optionally, `units` (text, such as `"12.5"`). It prints only how many were created.
+`group` is `daily`, `savings`, `reserve` (put aside for bills), `bills` (where they are charged), `emergency` or `investment`; investments also take `quote` and, optionally, `units` (text, such as `"12.5"`). It prints only how many were created.
 
 ## Upgrading
 
-Before the first start of a new database format, the old data is copied to `/data/copias/antes-v3.db`; if that copy fails, the server does not start and the data is left as it was. The previous version cannot open the upgraded database: to go back, stop the app, replace `/data/app.db` with that copy, delete `app.db-wal` and `app.db-shm` if present, and start the previous version. What was recorded after the upgrade is lost.
+Before the first start of a new database format, the old data is copied to `/data/copias/antes-v4.db`; if that copy fails, the server does not start and the data is left as it was. The previous version cannot open the upgraded database: to go back, stop the app, replace `/data/app.db` with that copy, delete `app.db-wal` and `app.db-shm` if present, and start the previous version. What was recorded after the upgrade is lost.
 
 ## Backups
 

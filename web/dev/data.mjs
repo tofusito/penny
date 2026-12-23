@@ -58,12 +58,14 @@ function normal() {
 }
 
 export function scenario(name) {
-  if (name === "vacio") { id = 0; return { payments: [], plans: {}, cards: [], rules: [], accounts: [], history: [] }; }
+  if (name === "vacio") { id = 0; return { payments: [], plans: {}, cards: [], rules: [], accounts: [], goals: [], history: [] }; }
   const s = normal();
   Object.assign(s, wealth());
-  if (name === "undia") { s.history = s.history.slice(-1); s.emergency = null; s.accounts = s.accounts.filter(a => a.group !== "investment"); }
-  if (name === "uno") { s.accounts = [s.accounts[0]]; s.history = []; }
-  if (name === "negativo") { s.accounts[0].money.reading.cents = -31240; s.accounts = s.accounts.slice(0, 1); s.history = s.history.map((h, i) => point(h.date, { daily: -31240 + (s.history.length - i) * 900, savings: 0, emergency: 0, investment: 0 })); }
+  if (name === "undia") { s.history = s.history.slice(-1); s.accounts = s.accounts.filter(a => a.group !== "investment"); }
+  if (name === "uno") { s.accounts = [s.accounts[0]]; s.goals = []; s.history = []; }
+  if (name === "corto") s.goals[0].saved_cents = 240000; // more set aside than there is
+  if (name === "singoles") s.goals = [];
+  if (name === "negativo") { s.accounts[0].money.reading.cents = -31240; s.accounts = s.accounts.slice(0, 1); s.goals = []; s.history = s.history.map((h, i) => point(h.date, { daily: -31240 + (s.history.length - i) * 900, savings: 0, reserve: 0, bills: 0, emergency: 0, investment: 0 })); }
   if (name === "negativo") s.payments.unshift(P(0, "12:00", "Vuelos Cierzo", 98050, "viajes", { card_last4: "3333" }));
   if (name === "reparto") Object.values(s.plans)[0].allocations[0].cents = 190000;
   if (name === "sintarjetas") {
@@ -96,6 +98,7 @@ export function scenario(name) {
     s.cards[0].name = "Tarjeta principal del banco de siempre"; s.rules[0].merchant = long;
     s.accounts[0].name = "Cuenta nómina del banco de siempre con un nombre larguísimo que nadie acorta";
     s.accounts[1].name = "cuenta_de_ahorro_sin_espacios_".repeat(3);
+    s.goals = [{ id: 1, name: "viaje_sin_espacios_".repeat(3).slice(0, 60), saved_cents: 99999999999, target_cents: 100000000000 }, { id: 2, name: "X", saved_cents: 0, target_cents: 1 }, ...Array.from({ length: 12 }, (_, i) => ({ id: 3 + i, name: i % 2 ? "東京 مخبز" : "Curso de cerámica y torno de los sábados por la mañana", saved_cents: i * 999, target_cents: i % 3 ? 100000 : null }))];
     s.accounts[2].money.reading.cents = 999999999999; s.accounts[3].investment.units = "123456789.123456"; s.accounts[3].value = 888888888888; s.accounts[3].investment.added_cents = 99999999999;
     s.accounts[5].value = 0; s.accounts[5].investment.start_cents = 0;
     for (let i = s.accounts.length; i < 30; i++) s.accounts.push(money(100 + i, `Hucha ${i + 1}`, "savings", i % 7 ? i * 1000 : 0));
@@ -129,13 +132,16 @@ function wealth() {
     fund(11, "Apple", 98000, { quote: "AAPL", units: "4", price: "245.00" }),
     fund(12, "Cervezas del Norte", 14000, { quote: "BEER.MC", units: "10", price: "14.00", start_cents: 15000 }),
     { ...money(8, "Cuenta antigua", "savings", 0, 60), closed: true },
+    money(20, "Banco de los recibos", "reserve", 38000, 4),
+    money(21, "Cuenta de la nómina", "bills", 52500, 4),
   ];
   accounts[0].money.older = [{ cents: 90000, at: stamp(20), by: "person" }];
   const history = [];
   for (let back = 120; back >= 0; back--) {
     if ((back > 63 && back < 71) || back === 30 || back === 32) continue; // days the server was not running
     const w = Math.round(Math.sin(back / 9) * 42000 + Math.sin(back / 3.1) * 11000);
-    history.push(point(day(back), { daily: 84250 + (back % 30) * 1500, savings: 215000 - back * 300, emergency: 640000 - back * 500, investment: 3045500 - back * 2100 + w }));
+    history.push(point(day(back), { daily: 84250 + (back % 30) * 1500, savings: 215000 - back * 300, reserve: 38000, bills: 52500, emergency: 640000 - back * 500, investment: 3045500 - back * 2100 + w }));
   }
-  return { accounts, history, emergency: 4.2 };
+  const goals = [{ id: 1, name: "Viaje a la costa", saved_cents: 60000, target_cents: 90000 }, { id: 2, name: "Bici nueva", saved_cents: 25000, target_cents: null }];
+  return { accounts, goals, history };
 }

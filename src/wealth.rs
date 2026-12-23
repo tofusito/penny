@@ -453,6 +453,91 @@ pub fn set_closed(c: &mut Connection, id: i64, on: Option<NaiveDate>) -> Res<()>
     Ok(())
 }
 
+// ---------- goals ----------
+
+const MAX_GOALS: i64 = 50;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoalEdit {
+    pub name: String,
+    pub saved_cents: i64,
+    pub target_cents: Option<i64>,
+}
+#[derive(Serialize)]
+pub struct Goal {
+    id: i64,
+    name: String,
+    saved_cents: i64,
+    target_cents: Option<i64>,
+}
+
+fn check_goal(g: &GoalEdit) -> Res<&str> {
+    if !(0..=MAX_CENTS).contains(&g.saved_cents) {
+        return Err(Error::bad("Lo apartado no vale."));
+    }
+    if g.target_cents
+        .is_some_and(|t| !(1..=MAX_CENTS).contains(&t))
+    {
+        return Err(Error::bad("La meta tiene que ser mayor que cero."));
+    }
+    name_of(&g.name)
+}
+fn found(changed: usize) -> Res<()> {
+    if changed == 0 {
+        return Err(Error::missing("Ese objetivo ya no existe."));
+    }
+    Ok(())
+}
+
+pub fn create_goal(c: &mut Connection, g: &GoalEdit) -> Res<i64> {
+    let name = check_goal(g)?;
+    let tx = store::write(c)?;
+    let total: i64 = tx.query_row("SELECT count(*) FROM goals", [], |r| r.get(0))?;
+    if total >= MAX_GOALS {
+        return Err(Error::bad("Ya hay demasiados objetivos."));
+    }
+    tx.execute(
+        "INSERT INTO goals(name,saved_cents,target_cents) VALUES(?,?,?)",
+        params![name, g.saved_cents, g.target_cents],
+    )?;
+    let id = tx.last_insert_rowid();
+    tx.commit()?;
+    Ok(id)
+}
+pub fn edit_goal(c: &Connection, id: i64, g: &GoalEdit) -> Res<()> {
+    let name = check_goal(g)?;
+    found(c.execute(
+        "UPDATE goals SET name=?, saved_cents=?, target_cents=? WHERE id=?",
+        params![name, g.saved_cents, g.target_cents, id],
+    )?)
+}
+/// Only the label goes: the money stays in its account, free again.
+pub fn delete_goal(c: &Connection, id: i64) -> Res<()> {
+    found(c.execute("DELETE FROM goals WHERE id=?", [id])?)
+}
+fn goals(c: &Connection) -> Res<Vec<Goal>> {
+    let mut q = c.prepare("SELECT id,name,saved_cents,target_cents FROM goals ORDER BY id")?;
+    let all = q
+        .query_map([], |r| {
+            Ok(Goal {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                saved_cents: r.get(2)?,
+                target_cents: r.get(3)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(all)
+}
+
+/// What the goals leave free of the savings, and what the savings lack to cover them.
+fn split_savings(savings: i64, goals: &[Goal]) -> (i64, i64) {
+    let set_aside: i64 = goals.iter().map(|g| g.saved_cents).sum();
+    let short = (set_aside - savings.max(0)).max(0);
+    (savings - set_aside + short, short)
+}
+
 // ---------- prices ----------
 
 /// The quotes of open investments that have not been asked about since `before`, marked as asked now.
@@ -661,35 +746,6 @@ fn totals(accounts: &[Account]) -> Groups {
     groups
 }
 
-/// How many months of ordinary outgoings the emergency money covers, to one decimal, down.
-fn emergency_months(c: &Connection, today: NaiveDate, emergency: i64) -> Res<Option<f64>> {
-    let mut months = store::history(c, today, 60)?;
-    months.pop(); // The current month is not complete.
-    let (mut sum, mut count) = (0, 0);
-    // A category entry means that at least one payment counted.
-    for m in months
-        .iter()
-        .rev()
-        .filter(|m| !m.by_category.is_empty())
-        .take(6)
-    {
-        let joint: i64 = store::plan_for(c, &m.month)?
-            .0
-            .allocations
-            .iter()
-            .filter(|a| a.kind == "joint")
-            .map(|a| a.cents)
-            .sum();
-        sum += m.spent_cents + joint;
-        count += 1;
-    }
-    if count < 3 || sum <= 0 {
-        return Ok(None);
-    }
-    let tenths = (i128::from(emergency.max(0)) * i128::from(count) * 10).div_euclid(sum.into());
-    Ok(Some(tenths as f64 / 10.0))
-}
-
 #[derive(Serialize)]
 pub struct Day {
     date: String,
@@ -703,7 +759,13 @@ pub struct NetWorth {
     groups: Groups,
     accounts: Vec<Account>,
     history: Vec<Day>,
-    emergency_months: Option<f64>,
+    goals: Vec<Goal>,
+    /// Savings without a goal.
+    free_cents: i64,
+    /// What the savings lack to cover the goals.
+    short_cents: i64,
+    /// Day to day plus free savings: neither bills, nor goals, nor emergency.
+    available_cents: i64,
 }
 
 fn history(c: &Connection, today: NaiveDate, days: u32) -> Res<Vec<Day>> {
@@ -742,14 +804,15 @@ pub fn networth(c: &Connection, today: NaiveDate, days: u32) -> Res<NetWorth> {
     }
     let accounts = accounts(c, today)?;
     let groups = totals(&accounts);
+    let goals = goals(c)?;
+    let (free_cents, short_cents) = split_savings(groups[&Group::Savings], &goals);
     Ok(NetWorth {
         today,
         total_cents: groups.values().sum(),
-        emergency_months: emergency_months(
-            c,
-            today,
-            groups.get(&Group::Emergency).copied().unwrap_or(0),
-        )?,
+        available_cents: groups[&Group::Daily] + free_cents,
+        free_cents,
+        short_cents,
+        goals,
         history: history(c, today, days)?,
         groups,
         accounts,
@@ -760,7 +823,6 @@ pub fn networth(c: &Connection, today: NaiveDate, days: u32) -> Res<NetWorth> {
 pub fn summary(c: &Connection, today: NaiveDate) -> Res<Value> {
     let all = accounts(c, today)?;
     let groups = totals(&all);
-    let emergency = groups.get(&Group::Emergency).copied().unwrap_or(0);
     let list: Vec<Value> = all
         .iter()
         .filter(|a| !a.closed)
@@ -773,7 +835,5 @@ pub fn summary(c: &Connection, today: NaiveDate) -> Res<Value> {
             })
         })
         .collect();
-    Ok(
-        json!({"accounts": list, "groups": groups, "emergency_months": emergency_months(c, today, emergency)?}),
-    )
+    Ok(json!({"accounts": list, "groups": groups}))
 }

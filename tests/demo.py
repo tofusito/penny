@@ -72,9 +72,12 @@ def account(name, group, cents, quote=None, units=None):
 
 
 daily = account("Cuenta diaria", "daily", 231450)
-bills = account("Cuenta de recibos", "daily", 84000)
+bills = account("Cuenta de recibos", "bills", 84000)
+reserve = account("Apartado para recibos", "reserve", 60000)
 savings = account("Ahorro", "savings", 612000)
 cushion = account("Colchón", "emergency", 540000)
+for name, saved, target in (("Viaje inventado", 90000, 150000), ("Bici imaginaria", 20000, None)):
+    call("POST", "/api/goals", {"name": name, "saved_cents": saved, "target_cents": target})
 fund = account("Fondo Inventado", "investment", 900000, "XX0000000010", "152.5")
 share = account("Acción Inventada", "investment", 250000, "INVENTADA.DE", "40")
 index = account("Índice Ficticio", "investment", 300000, "FICTICIO.MI", "25")

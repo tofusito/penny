@@ -107,7 +107,8 @@ export interface Settings {
   password: boolean;
 }
 
-export type Group = "daily" | "savings" | "emergency" | "investment";
+/** What an account is for. `reserve` is put aside for the bills; `bills` is where they are charged. */
+export type Group = "daily" | "savings" | "reserve" | "bills" | "emergency" | "investment";
 export interface Account {
   id: number;
   name: string;
@@ -147,8 +148,17 @@ export interface NetWorth {
   accounts: Account[];
   /** Oldest first. Missing days are gaps, never filled in. */
   history: { date: string; total_cents: number; groups: Record<Group, number> }[];
-  emergency_months: number | null;
+  goals: Goal[];
+  /** Savings without a goal. */
+  free_cents: number;
+  /** What the savings lack to cover the goals. */
+  short_cents: number;
+  /** Day to day plus free savings: neither bills, nor goals, nor emergency. */
+  available_cents: number;
 }
+/** A share of the savings, never money of its own. */
+export interface GoalEdit { name: string; saved_cents: number; target_cents: number | null }
+export interface Goal extends GoalEdit { id: number }
 export interface AccountNew { name: string; group: Group; cents: number; quote: string | null; units: string | null }
 /** `group` cannot move between money and investment. */
 export interface AccountEdit { name: string; group: Group; quote: string | null }

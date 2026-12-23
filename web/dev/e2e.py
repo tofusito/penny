@@ -1,5 +1,5 @@
 """The whole app in a browser against the real server, loaded with tests/demo.py. Made-up data only.
-The server runs with APP_DEV=1 and the demo keys:  python e2e.py http://127.0.0.1:PORT OUT_DIR [shots|flows|networth]
+The server runs with APP_DEV=1 and the demo keys:  python e2e.py http://127.0.0.1:PORT OUT_DIR [shots|shots-light|shots-dark|flows|networth]
 Without a part, shots and flows run. Each part needs its own empty server, so they can run at the same time.
 "networth" creates its own accounts through the API (also works against dev/server.mjs --scenario vacio).
 Cases that need a price (trade, split, doubtful price) are in flows.py, where the price is made up."""
@@ -65,6 +65,8 @@ with sync_playwright() as p:
 
     def shots():
         for width, theme in ((390, "light"), (390, "dark"), (1440, "light"), (1440, "dark")):
+            if part.startswith("shots-") and not part.endswith(theme):
+                continue
             ctx, page = new(width, theme)
             for view in ("mes", "bolsillos", "bolsillos/ocio", "historial", "ano", "ano/super", "inversiones", "ahorro", "revisar", "ajustes"):
                 go(page, view)
@@ -227,7 +229,7 @@ with sync_playwright() as p:
         check("no accounts says so", "Aún no hay cuentas" in main(), main()[:200])
         add("Banco de prueba", "daily", "1.000,00")
         check("one account and its total", worth()["total_cents"] == 100000 and "1.000,00" in main(), main()[:300])
-        check("no emergency account is said, never zero months", "Aún no hay fondo de emergencia apuntado" in main() and "Cubre 0" not in main())
+        check("no months of cover anywhere", "Fondo de emergencia" not in main() and "Cubre" not in main())
         check("one day of history is explained", worth()["history"] and len(worth()["history"]) == 1)
 
         go(page, "inversiones")
@@ -267,6 +269,35 @@ with sync_playwright() as p:
         sheet.get_by_role("button", name="Guardar cuenta").click()
         settle(page)
         check("name and group are edited", account("Banco renombrado")["group"] == "savings")
+
+        # Goals and bills against the real server
+        check("savings without goals are available", worth()["available_cents"] == 100000 and "1.000,00" in page.locator(".hero").inner_text())
+        button("Añadir objetivo").click()
+        sheet.get_by_label("Para qué").fill("Viaje de prueba")
+        sheet.locator("input[name=saved]").fill("250,00")
+        sheet.locator("input[name=target]").fill("600,00")
+        sheet.get_by_role("button", name="Añadir objetivo").click()
+        settle(page)
+        check("a goal leaves the total alone", worth()["available_cents"] == 75000 and worth()["total_cents"] == 150000 and "750,00" in page.locator(".hero").inner_text(), worth())
+        page.locator("button.goal").click()
+        sheet.get_by_role("button", name="Borrar objetivo").click()
+        settle(page)
+        check("the goal is gone", worth()["goals"] == [] and worth()["available_cents"] == 100000)
+        button("Deshacer").click()
+        settle(page)
+        check("and comes back", [g["name"] for g in worth()["goals"]] == ["Viaje de prueba"] and "Faltan 350,00" in main())
+        for group, title in (("bills", "Donde se cobran las facturas"), ("reserve", "Apartado para facturas")):
+            open_account("Banco renombrado")
+            button("Editar").click()
+            sheet.get_by_label("Para qué es").select_option(group)
+            sheet.get_by_role("button", name="Guardar cuenta").click()
+            settle(page)
+            check(f"an account moved to {group} is no longer available", worth()["groups"][group] == 100000 and worth()["available_cents"] == 0 and title in main() and "no cubre los objetivos" in main(), main()[:400])
+        open_account("Banco renombrado")
+        button("Editar").click()
+        sheet.get_by_label("Para qué es").select_option("savings")
+        sheet.get_by_role("button", name="Guardar cuenta").click()
+        settle(page)
 
         total = worth()["total_cents"]
         open_account("Banco renombrado")
@@ -320,7 +351,7 @@ with sync_playwright() as p:
         networth()
     if part not in ("flows", "networth"):
         shots()
-    if part not in ("shots", "networth"):
+    if part in ("", "flows"):
         flows()
     browser.close()
 

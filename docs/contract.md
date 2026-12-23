@@ -152,7 +152,7 @@ Everything here is separate from spending: a balance, a purchase of fund units o
 
 ### Accounts
 
-An account is `money` (bank balance) or `investment` (units of something with a public price). `group`: `daily`, `savings`, `emergency` for money; `investment` for investments.
+An account is `money` (bank balance) or `investment` (units of something with a public price). `group` says what it is for: `daily` (everyday spending), `savings`, `reserve` (put aside for the bills), `bills` (where they are charged) and `emergency` for money; `investment` for investments.
 
 **Money.** A *reading* is a real balance at a moment: `{cents, at, by}`, `by` is `person` or `fino`. Readings are kept, never overwritten.
 Balance shown = latest reading − payments after it on the cards linked to that account. `estimated` is true when at least one payment was applied.
@@ -183,9 +183,13 @@ Closing an account hides it from totals from that day; history stays. It can be 
 
 One snapshot per account and Madrid day, written by the hourly task and after each change (upsert of today only). Past days are never recalculated or invented: a day without the server running is a gap.
 
-### Emergency months
+### Goals and what is available
 
-`emergency_months` = emergency balance ÷ average monthly outgoings, one decimal, down. Outgoings of a month = `spent_cents` + `joint` allocations of its plan. Average of the last 3 to 6 complete months with at least one counted payment; null with fewer than 3.
+A goal (`{id, name, saved_cents, target_cents}`, target optional) is a share of the savings, never money of its own: it changes no balance and no total. Deleting one frees its share.
+- `free_cents` = savings − what the goals have. It never goes below zero because of the goals; overdrawn savings are said as they are.
+- `short_cents` = what the savings lack to cover the goals.
+- `available_cents` = `daily` + `free_cents`. Bills, goals and the emergency fund are left out.
+- The server works these out; the web only shows them. At most 50 goals.
 
 ### Routes (`/api`, person only)
 
@@ -206,7 +210,7 @@ One snapshot per account and Madrid day, written by the hourly task and after ea
 
 Dot neither sees these two tools in `tools/list` nor can call them.
 
-- `ver_patrimonio`: the accounts (`id, name, group, value_cents, estimated, reading_at, price_date`), totals per group and `emergency_months`. Read only.
+- `ver_patrimonio`: the accounts (`id, name, group, value_cents, estimated, reading_at, price_date`) and totals per group. Read only.
 - `actualizar_saldo`: `{cuenta: id, saldo: "1.234,56 €", fecha?: time with zone}`. Money accounts only; text amount, same reader as payments. Same account, amount and time is a no-op. A closed account is refused with 409. It records a real balance the person or the bank stated; it moves no money. Never estimate it.
 
 ### Starting data
@@ -215,7 +219,7 @@ Dot neither sees these two tools in `tools/list` nor can call them.
 
 ### Upgrade
 
-`user_version` is 3. Before upgrading an older file, write one consistent copy `copias/antes-v3.db` and stop if it fails. No existing table loses data. Version 2 adds net worth. Version 3 splits the food category (`comida`) into `super` (groceries) and `fuera` (eating out): payments, proposals, rules and caps saved as food become `super`.
+`user_version` is 4. Before upgrading an older file, write one consistent copy `copias/antes-v4.db` and stop if it fails. No existing table loses data. Version 2 adds net worth. Version 3 splits the food category (`comida`) into `super` (groceries) and `fuera` (eating out): payments, proposals, rules and caps saved as food become `super`. Version 4 adds the purposes `reserve` and `bills` and the goals: the accounts table is made again with the same rows inside one transaction, and references are checked before saving.
 
 ## Web sections
 
@@ -224,7 +228,7 @@ Spending comes first; accounts and investments are apart and never show on openi
 - `Mes` (opens first): spent so far, against the month before; things to review; where it goes; latest payments. What is left appears only with a salary, which is optional. `Categorías` and `Pagos` are two more ways to look at it. `Categorías` draws one bubble per category with something in it: the size follows the amount and the ring the part of its cap used. Categories with no spend are listed below. With amounts hidden, all bubbles are the same size, without rings and in the fixed order.
 - `Año`: spent in the year, by month, category and shop. A category opens the same page for itself.
 - `Inversiones`: value, market result, evolution and each holding.
-- `Ahorro`: money accounts, emergency fund and evolution. The total of everything is behind "Ver todo junto".
+- `Ahorro`: what is available, the goals, and the accounts by purpose: yours, bills (put aside, then where they are charged) and emergency, as a plain account without months of cover. The total and its evolution are behind "Ver todo junto".
 - `Revisar`: one payment at a time, with everything that one tap can settle: card and category are asked together and saved as soon as both are known, card first. The shop's last payment marks the usual card and category; nothing is guessed without one. The six most used categories of the year are in sight and the other thirteen one tap away. What was just answered stays on top, with a way to change it and to make it a rule; the rest of the queue is listed below.
 - `Revisar` and settings: buttons at the top on phones, in the side rail on wide screens.
 

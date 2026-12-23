@@ -276,13 +276,8 @@ dialog div.face{margin-bottom:14px}dialog div.face:active{transform:none}
 .seg>[aria-current],.seg>[aria-pressed=true]{background:var(--primary);color:var(--on-primary)}
 .subnav{margin-bottom:18px;max-width:420px}
 .wealth{display:grid;gap:24px}
-.c-daily{--c:var(--viajes)}.c-savings{--c:var(--compras)}.c-emergency{--c:var(--salud)}.c-investment{--c:var(--ocio)}
+.c-daily{--c:var(--viajes)}.c-savings{--c:var(--compras)}.c-reserve{--c:var(--viajes)}.c-bills{--c:var(--casa)}.c-emergency{--c:var(--salud)}.c-investment{--c:var(--ocio)}
 .total .hero-art{width:112px;height:112px;transform:rotate(8deg)}
-.cushion{display:grid;grid-template-columns:64px minmax(0,1fr);gap:14px;align-items:start;padding:18px;border-radius:24px;background:var(--card)}
-.cushion-art{width:64px;height:64px;padding:8px;border-radius:20px;background:#C4EDF2}
-.slots{display:grid;grid-template-columns:repeat(6,1fr);gap:5px;margin-top:10px}
-.slots i{height:14px;border-radius:6px;background:var(--soft);overflow:hidden}
-.slots span{display:block;height:100%;background:#6D9DF0;transform-origin:left}
 .evolution{display:grid;gap:10px;padding:18px;border-radius:24px;background:var(--card);min-width:0}
 .evolution-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .evolution-head .seg{background:var(--bg)}
@@ -296,6 +291,14 @@ dialog div.face{margin-bottom:14px}dialog div.face:active{transform:none}
 .pin{width:14px;height:14px;background:var(--coin);border:3px solid var(--fg)}
 .evolution input[type=range]{min-height:44px;padding:0;border:0;background:transparent;accent-color:var(--primary)}
 .axis{display:flex;justify-content:space-between;gap:10px}
+.purpose{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:10px}.purpose>:last-child{margin-left:auto}.purpose>b{font-variant-numeric:tabular-nums}.purpose .why{margin-top:0}
+.side .purpose h2,.purpose h2{margin:0}
+.purpose-art{width:44px;height:44px;padding:6px;border-radius:14px;background:var(--c);flex:none}
+.goal{gap:7px}.goal .account-value{white-space:normal;text-align:right}.goal .share-bar{width:100%}.goal .share-bar span{background:#2FA77F}
+.goal-target{color:var(--mut);font-weight:500}
+.goal-free{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;margin-top:10px;padding:10px 10px 0;border-top:2px dashed var(--line)}.goal-free b{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+.goals .notice{margin-bottom:10px}
+.together .evolution{padding:14px 0 6px}
 .account-group{margin-bottom:14px}.account-group h3{font-size:15px;margin:0 0 6px 8px}
 .account{display:grid;justify-items:start;gap:3px;width:100%;padding:12px 10px;border-radius:16px;transition:background-color .15s,transform .14s var(--out)}
 .account-main{display:grid;justify-items:start;gap:3px;width:100%;min-width:0}

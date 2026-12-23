@@ -15,7 +15,11 @@ use std::{
 };
 
 const PAGE: usize = 50;
-const SCHEMA: i64 = 3;
+const SCHEMA: i64 = 4;
+/// Version 4 adds two purposes for accounts. SQLite cannot change a CHECK, so the table is made again with the same rows.
+const KEEP_ACCOUNTS: &str =
+    "CREATE TEMP TABLE kept AS SELECT * FROM accounts; DROP TABLE accounts;";
+const PUT_ACCOUNTS_BACK: &str = "INSERT INTO accounts SELECT * FROM kept; DROP TABLE kept;";
 /// Version 3 splits food in two: groceries (`super`) and eating out (`fuera`). What was saved as food becomes groceries.
 const SPLIT_FOOD: &str = "
 UPDATE payments SET category='super' WHERE category='comida';
@@ -61,7 +65,7 @@ impl IntoResponse for Error {
 
 pub fn open(path: &str) -> Result<Connection, Box<dyn std::error::Error>> {
     let c = Connection::open(path)?;
-    c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY;")?;
+    c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=OFF; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY;")?;
     let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if version > SCHEMA {
         return Err("La base de datos es de una versión más nueva. No la toco.".into());
@@ -69,11 +73,25 @@ pub fn open(path: &str) -> Result<Connection, Box<dyn std::error::Error>> {
     if (1..SCHEMA).contains(&version) {
         copy_before_upgrade(&c, Path::new(path))?;
     }
+    let had_accounts = (2..4).contains(&version);
+    // All or nothing: a failure drops the connection, and with it everything since BEGIN.
     c.execute_batch(&format!(
-        "BEGIN; {} {} PRAGMA user_version={SCHEMA}; COMMIT;",
+        "BEGIN; {} {} {} {} PRAGMA user_version={SCHEMA};",
+        if had_accounts { KEEP_ACCOUNTS } else { "" },
         include_str!("schema.sql"),
+        if had_accounts { PUT_ACCOUNTS_BACK } else { "" },
         if version < 3 { SPLIT_FOOD } else { "" }
     ))?;
+    if had_accounts {
+        let loose: i64 = c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+            r.get(0)
+        })?;
+        if loose > 0 {
+            return Err("La base de datos tiene datos sueltos. No la actualizo.".into());
+        }
+    }
+    // References are off until here because the accounts table is made again.
+    c.execute_batch("COMMIT; PRAGMA foreign_keys=ON;")?;
     Ok(c)
 }
 
@@ -82,11 +100,11 @@ fn copy_before_upgrade(c: &Connection, path: &Path) -> Result<(), Box<dyn std::e
     let copy = || -> Result<(), Box<dyn std::error::Error>> {
         let dir = path.parent().unwrap_or(Path::new("")).join("copias");
         std::fs::create_dir_all(&dir)?;
-        let tmp = dir.join("antes-v3.tmp");
+        let tmp = dir.join(format!("antes-v{SCHEMA}.tmp"));
         let _ = std::fs::remove_file(&tmp);
         c.execute("VACUUM INTO ?", [tmp.to_str().ok_or("ruta no válida")?])?;
         std::fs::File::open(&tmp)?.sync_all()?;
-        std::fs::rename(&tmp, dir.join("antes-v3.db"))?;
+        std::fs::rename(&tmp, dir.join(format!("antes-v{SCHEMA}.db")))?;
         std::fs::File::open(&dir)?.sync_all()?;
         Ok(())
     };

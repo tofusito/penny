@@ -7,7 +7,7 @@ base, out = sys.argv[1], pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exis
 problems, count = [], 0
 VIEWS = {"mes": "#/mes", "bolsillos": "#/bolsillos", "bolsillo-super": "#/bolsillos/super", "historial": "#/historial", "ano": "#/ano", "ano-super": "#/ano/super", "inversiones": "#/inversiones", "ahorro": "#/ahorro", "revisar": "#/revisar", "ajustes": "#/ajustes"}
 STATES = [("normal", v) for v in VIEWS] + [("vacio", v) for v in VIEWS if v != "bolsillo-super"] + [("largo", v) for v in VIEWS if v != "revisar"] + [("error", v) for v in ("mes", "historial", "ano", "inversiones", "ahorro", "revisar")] + [
-    ("negativo", "mes"), ("negativo", "bolsillos"), ("negativo", "ano"), ("negativo", "ahorro"), ("reparto", "mes"), ("sintarjetas", "mes"), ("sintarjetas", "revisar"), ("juntos", "revisar"), ("apretado", "revisar"), ("sintarjetas", "ajustes"), ("devuelto", "mes"), ("devuelto", "bolsillos"), ("devuelto", "ano"), ("caducada", "mes"), ("clave", "mes"), ("undia", "ahorro"), ("uno", "ahorro"), ("uno", "inversiones")]
+    ("negativo", "mes"), ("negativo", "bolsillos"), ("negativo", "ano"), ("negativo", "ahorro"), ("reparto", "mes"), ("sintarjetas", "mes"), ("sintarjetas", "revisar"), ("juntos", "revisar"), ("apretado", "revisar"), ("sintarjetas", "ajustes"), ("devuelto", "mes"), ("devuelto", "bolsillos"), ("devuelto", "ano"), ("caducada", "mes"), ("clave", "mes"), ("undia", "ahorro"), ("uno", "ahorro"), ("corto", "ahorro"), ("singoles", "ahorro"), ("uno", "inversiones")]
 ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else []  # one width and theme, and one share of the states, so parts can run at the same time
 if len(sys.argv) > 4: nth, parts = map(int, sys.argv[4].split("/")); STATES = STATES[nth::parts]
 
@@ -15,7 +15,7 @@ OVERFLOW = """() => { const w = document.documentElement.clientWidth, bad = [];
   if (document.documentElement.scrollWidth > w) bad.push('page ' + document.documentElement.scrollWidth + '>' + w);
   for (const e of document.querySelectorAll('body *')) { const r = e.getBoundingClientRect();
     if (r.width > 1 && !e.closest('.sr') && (r.right > w + 1 || r.left < -1)) { bad.push(e.tagName + '.' + e.className + ' ' + Math.round(r.right)); break; } }
-  for (const e of document.querySelectorAll('.amount > span[aria-hidden], .pocket b, .bubble b, .bubble-name, .coin > span, .unused li span, .row-money, .split b, dd, td, .share-money, .twin strong, .case strong, .face-money'))
+  for (const e of document.querySelectorAll('.amount > span[aria-hidden], .pocket b, .bubble b, .bubble-name, .coin > span, .unused li span, .row-money, .split b, .account-value, .goal-free b, .purpose > b, dd, td, .share-money, .twin strong, .case strong, .face-money'))
     if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') bad.push('clipped ' + e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 30));
   // Round things: the text stays inside and no word breaks in two.
   for (const b of document.querySelectorAll('.bubble')) { const c = b.getBoundingClientRect(), r = c.width / 2;
@@ -62,10 +62,12 @@ with sync_playwright() as p:
                 if scen == "normal" and view == "mes":
                     page.locator(".purse button").first.click(position={"x": 60, "y": 20}); shot(page, tag, "hoja-tarjeta"); page.keyboard.press("Escape")
                 if scen == "normal" and view == "ahorro":
-                    page.locator("button.account", has_text="Banco").click(); shot(page, tag, "hoja-cuenta")
+                    page.locator("button.account", has_text="Banco del día").click(); shot(page, tag, "hoja-cuenta")
                     page.get_by_role("button", name="Poner saldo real").click(); shot(page, tag, "hoja-saldo"); page.keyboard.press("Escape")
-                    page.locator("button.account", has_text="Banco").click(); page.get_by_role("button", name="Editar", exact=True).click(); shot(page, tag, "hoja-editar"); page.keyboard.press("Escape")
+                    page.locator("button.account", has_text="Banco del día").click(); page.get_by_role("button", name="Editar", exact=True).click(); shot(page, tag, "hoja-editar"); page.keyboard.press("Escape")
                     page.get_by_role("button", name="Añadir cuenta").click(); shot(page, tag, "hoja-cuenta-nueva"); page.keyboard.press("Escape")
+                    page.get_by_role("button", name="Añadir objetivo").click(); shot(page, tag, "hoja-objetivo-nuevo"); page.keyboard.press("Escape")
+                    page.locator("button.goal").first.click(); shot(page, tag, "hoja-objetivo"); page.keyboard.press("Escape")
                     page.get_by_text("Ver todo junto").click(); shot(page, tag, "ahorro-todo")
                     page.get_by_role("button", name="Ocultar cifras").click()
                     for v2 in ("mes", "bolsillos", "historial", "ano", "inversiones", "ahorro", "revisar", "ajustes"):

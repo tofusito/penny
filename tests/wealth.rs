@@ -387,7 +387,7 @@ async fn accounts_are_checked_edited_and_closed() {
     let n = networth(&t).await;
     assert_eq!(
         n["groups"],
-        json!({"daily": -500, "savings": 0, "emergency": 0, "investment": 7000})
+        json!({"daily": -500, "savings": 0, "reserve": 0, "bills": 0, "emergency": 0, "investment": 7000})
     );
     assert_eq!(n["total_cents"], 6500);
 
@@ -404,7 +404,7 @@ async fn accounts_are_checked_edited_and_closed() {
     );
     assert_eq!(
         n["history"],
-        json!([{"date": "2026-12-22", "total_cents": 7000, "groups": {"daily": 0, "savings": 0, "emergency": 0, "investment": 7000}}])
+        json!([{"date": "2026-12-22", "total_cents": 7000, "groups": {"daily": 0, "savings": 0, "reserve": 0, "bills": 0, "emergency": 0, "investment": 7000}}])
     );
     t.ok("POST", "/api/accounts/1/reopen", Value::Null).await;
     assert_eq!(networth(&t).await["history"][0]["total_cents"], 6500);
@@ -717,44 +717,128 @@ async fn another_quote_forgets_the_price_of_the_old_one() {
     assert_eq!(holding(&t, id).await["units"], "20");
 }
 
-// ---------- emergency months ----------
+// ---------- purposes and goals ----------
+
+async fn goal(t: &T, name: &str, saved: i64, target: Value) -> i64 {
+    let body = json!({"name": name, "saved_cents": saved, "target_cents": target});
+    t.ok("POST", "/api/goals", body).await["id"]
+        .as_i64()
+        .unwrap()
+}
+async fn split(t: &T) -> Value {
+    pick(
+        &networth(t).await,
+        &["available_cents", "free_cents", "short_cents"],
+    )
+}
 
 #[tokio::test]
-async fn emergency_months_need_three_complete_months() {
+async fn what_is_available_leaves_out_bills_goals_and_emergency() {
     let t = ready().await;
+    let at = "2026-12-10T12:00:00+01:00";
     import(
         &t,
-        json!([money(
-            "Colchón",
-            "emergency",
-            1_000_000,
-            "2026-12-01T12:00:00+01:00"
-        )]),
+        json!([
+            money("Principal", "daily", 40_000, at),
+            money("Hucha", "savings", 100_000, at),
+            money("Apartado", "reserve", 7_000, at),
+            money("Recibos", "bills", 5_000, at),
+            money("Colchón", "emergency", 300_000, at)
+        ]),
     );
-    let plan = json!({"salary_cents": 200_000, "allocations": [{"name": "Común", "cents": 70_000, "kind": "joint"}, {"name": "Ahorro", "cents": 50_000, "kind": "savings"}], "caps": {}});
-    t.ok("PUT", "/api/plan/2026-09", plan).await;
-    let spend = |month: &str, cents: i64| {
-        t.ok(
-            "POST",
-            "/api/payments",
-            edit("Tienda", cents, &format!("{month}-05")),
-        )
-    };
-    spend("2026-10", 30_000).await;
-    spend("2026-11", 30_000).await;
-    spend("2026-12", 900_000).await; // Not complete: left out.
-    assert_eq!(networth(&t).await["emergency_months"], Value::Null);
-    spend("2026-09", 30_000).await;
-    // 1,000,000 / 100,000.
-    assert_eq!(networth(&t).await["emergency_months"], json!(10.0));
-    // Only the last six with payments, and always down: 1,000,000 / 105,000 = 9.52.
-    spend("2026-11", 30_000).await;
-    for month in ["2026-05", "2026-06", "2026-07", "2026-08"] {
-        spend(month, 30_000).await;
+    let seen = |available: i64, free: i64, short: i64| json!({"available_cents": available, "free_cents": free, "short_cents": short});
+    assert_eq!(split(&t).await, seen(140_000, 100_000, 0));
+    let trip = goal(&t, "Viaje", 60_000, json!(90_000)).await;
+    goal(&t, "Sin meta", 10_000, Value::Null).await;
+    assert_eq!(split(&t).await, seen(70_000, 30_000, 0));
+    let all = networth(&t).await;
+    assert_eq!(all["total_cents"], 452_000, "a goal is not more money");
+    assert_eq!(all["groups"]["reserve"], 7_000);
+    assert_eq!(all["groups"]["bills"], 5_000);
+    assert_eq!(
+        all["goals"],
+        json!([{"id": trip, "name": "Viaje", "saved_cents": 60_000, "target_cents": 90_000},
+               {"id": trip + 1, "name": "Sin meta", "saved_cents": 10_000, "target_cents": null}])
+    );
+
+    // The balance no longer covers the goals: nothing free, and the rest of the money is not touched.
+    t.ok("POST", "/api/accounts/2/reading", json!({"cents": 50_000}))
+        .await;
+    assert_eq!(split(&t).await, seen(40_000, 0, 20_000));
+    // Overdrawn savings are said as they are.
+    t.ok("POST", "/api/accounts/2/reading", json!({"cents": -1_000}))
+        .await;
+    assert_eq!(split(&t).await, seen(39_000, -1_000, 70_000));
+    // Without savings accounts the goals have nothing behind them.
+    t.ok("POST", "/api/accounts/2/close", json!({})).await;
+    assert_eq!(split(&t).await, seen(40_000, 0, 70_000));
+}
+
+#[tokio::test]
+async fn goals_are_edited_deleted_and_checked() {
+    let t = ready().await;
+    let id = goal(&t, "  Viaje  ", 0, Value::Null).await;
+    let path = format!("/api/goals/{id}");
+    let edited = json!({"name": "Viaje largo", "saved_cents": 5, "target_cents": 10});
+    assert_eq!(
+        status(&t, "PUT", &path, edited.clone()).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(networth(&t).await["goals"][0]["name"], "Viaje largo");
+    for bad in [
+        json!({"name": " ", "saved_cents": 5, "target_cents": 10}),
+        json!({"name": "x".repeat(61), "saved_cents": 5, "target_cents": 10}),
+        json!({"name": "Viaje", "saved_cents": -1, "target_cents": 10}),
+        json!({"name": "Viaje", "saved_cents": 5, "target_cents": 0}),
+        json!({"name": "Viaje", "saved_cents": i64::MAX, "target_cents": null}),
+        json!({"name": "Viaje", "saved_cents": 5, "target_cents": i64::MAX}),
+    ] {
+        for (method, to) in [("POST", "/api/goals"), ("PUT", path.as_str())] {
+            assert_eq!(
+                status(&t, method, to, bad.clone()).await,
+                StatusCode::BAD_REQUEST,
+                "{bad}"
+            );
+        }
     }
-    spend("2026-04", 9_000_000).await; // Too old.
-    t.ok("PUT", "/api/plan/2026-05", json!({"salary_cents": null, "allocations": [{"name": "Común", "cents": 70_000, "kind": "joint"}], "caps": {}})).await;
-    assert_eq!(networth(&t).await["emergency_months"], json!(9.5));
+    assert_eq!(networth(&t).await["goals"][0]["saved_cents"], 5);
+    assert_eq!(
+        status(&t, "DELETE", &path, json!({})).await,
+        StatusCode::NO_CONTENT
+    );
+    for method in ["DELETE", "PUT"] {
+        assert_eq!(
+            status(&t, method, &path, edited.clone()).await,
+            StatusCode::NOT_FOUND
+        );
+    }
+    for _ in 0..50 {
+        goal(&t, "Hucha", 0, Value::Null).await;
+    }
+    assert_eq!(
+        status(&t, "POST", "/api/goals", edited).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(t.count("goals"), 50);
+}
+
+#[tokio::test]
+async fn moving_an_account_to_bills_keeps_its_balance_its_card_and_its_past() {
+    let t = two_accounts().await;
+    paid(&t, "10,00 €", "2222", "2026-12-11T09:00:00+01:00").await;
+    let before = account(&t, 2).await;
+    let body = json!({"name": "Recibos", "group": "bills", "quote": null});
+    t.ok("PUT", "/api/accounts/2", body).await;
+    let after = account(&t, 2).await;
+    assert_eq!(after["group"], "bills");
+    assert_eq!(after["value_cents"], 49_000);
+    assert_eq!(before["value_cents"], after["value_cents"]);
+    assert_eq!(before["money"], after["money"]);
+    let wrong = json!({"name": "Recibos", "group": "investment", "quote": FUND});
+    assert_eq!(
+        status(&t, "PUT", "/api/accounts/2", wrong).await,
+        StatusCode::BAD_REQUEST
+    );
 }
 
 // ---------- agents and starting data ----------
@@ -794,7 +878,6 @@ async fn only_fino_sees_and_calls_the_net_worth_tools() {
         json!({"id": 1, "name": "Diaria", "group": "daily", "value_cents": 100_000, "estimated": false, "reading_at": "2026-12-10T12:00:00", "price_date": null})
     );
     assert_eq!(seen["groups"]["savings"], 50_000);
-    assert_eq!(seen["emergency_months"], Value::Null);
     invest(&t, SHARE, 1, Value::Null).await;
     let not_money = json!({"cuenta": 3, "saldo": "1,00 €"});
     assert!(t
