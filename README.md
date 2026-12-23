@@ -58,14 +58,24 @@ What makes it safe to let agents write:
 
 ## Install
 
-You need Docker with Compose. In the project folder:
+You need Docker with Compose.
 
 ```sh
+git clone https://github.com/tofusito/penny.git
+cd penny
 cp .env.example .env   # set APP_PASSWORD, 12 characters or more
 docker compose up -d --build
 ```
 
-Open `http://<your-server>:8080`. The build runs the tests: if they fail, there is no image. Then add your cards (last four digits) in the settings; notices of payments made with any other card are ignored. Until you add the first one, everything waits in the review list.
+Open `http://<your-server>:8080`. The build runs the tests: if they fail, there is no image.
+
+### Your cards
+
+Penny comes with no cards. Add yours in **Ajustes** (settings): the last four digits, a name, and debit or credit. They are stored only in your database.
+
+- A notice of a payment with one of your cards is recorded.
+- With any other card, it is ignored and nothing about it is kept.
+- Until you add the first card, everything waits in the review list.
 
 Outside your network, put it behind an HTTPS proxy or tunnel that sends `X-Forwarded-Proto: https`.
 
@@ -85,7 +95,7 @@ Each key opens only its own door. Generate them with `openssl rand -hex 32`. All
 Add `_FILE` to a secret's name to read it from a file, such as a Docker secret (and pass that variable in `compose.yaml`).
 
 - iPhone setup: [docs/iphone.md](docs/iphone.md).
-- Assistants: MCP over `http://<your-server>:8080/mcp` with `Authorization: Bearer <key>`. For a client that signs in with OAuth, such as ChatGPT, see [docs/access.md](docs/access.md).
+- Assistants: [docs/assistants.md](docs/assistants.md), with instructions ready to paste. For a client that signs in with OAuth, such as ChatGPT, also [docs/access.md](docs/access.md).
 
 ## Savings and investments
 
@@ -104,7 +114,7 @@ echo '[{"name":"Example","group":"daily","cents":100000,"at":"2026-01-01T12:00:0
 
 ## Upgrading
 
-Before the first start of a new database format, the old data is copied to `/data/copias/antes-v4.db`; if that copy fails, the server does not start and the data is left as it was. The previous version cannot open the upgraded database: to go back, stop the app, replace `/data/app.db` with that copy, delete `app.db-wal` and `app.db-shm` if present, and start the previous version. What was recorded after the upgrade is lost.
+Before the first start of a new database format, the old data is copied to `/data/copias/antes-v5.db`; if that copy fails, the server does not start and the data is left as it was. The previous version cannot open the upgraded database: to go back, stop the app, replace `/data/app.db` with that copy, delete `app.db-wal` and `app.db-shm` if present, and start the previous version. What was recorded after the upgrade is lost.
 
 ## Backups
 

@@ -19,6 +19,8 @@ jobs:
       - run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
       - uses: actions/checkout@v5
       - run: docker build -t "$IMAGE:${{ matrix.arch }}" . # includes the tests
+      - if: matrix.arch == 'amd64'
+        run: tests/install.sh # the README, followed by somebody new
       - if: github.event_name == 'push'
         run: | # the registry sometimes rejects the first push of a new package
           for i in 1 2 3 4 5; do
