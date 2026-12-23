@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Loads made-up data into an empty test copy, only through the public API.
+
+The copy runs with APP_DEV=1, APP_TODAY=2026-12-22 and the three keys below (or the same variables
+in this environment):  demo.py http://127.0.0.1:8080
+"""
+import json, os, sys, urllib.request
+
+BASE = sys.argv[1].rstrip("/")
+IPHONE = os.environ.get("APP_IPHONE_KEY", "demo-iphone-key-not-a-secret-000000")
+FINO = os.environ.get("APP_FINO_KEY", "demo-fino-key-not-a-secret-00000000")
+DOT = os.environ.get("APP_DOT_KEY", "demo-dot-key-not-a-secret-000000000")
+MONTHS = [f"2026-{m:02}" for m in range(7, 13)]
+NOW = "2026-12"
+
+
+def call(method, path, body=None, key=None):
+    headers = {"content-type": "application/json"}
+    if key:
+        headers["authorization"] = "Bearer " + key
+    data = None if body is None else json.dumps(body).encode()
+    with urllib.request.urlopen(urllib.request.Request(BASE + path, data, headers, method=method), timeout=10) as r:
+        text = r.read()
+    return json.loads(text) if text else None
+
+
+def euros(cents):
+    return f"{cents // 100},{cents % 100:02} €"
+
+
+def wallet(day, time, merchant, cents, card="1111", **more):
+    call("POST", "/ingest", {"source": "wallet", "merchant": merchant, "amount": euros(cents), "card": card,
+                             "occurred_at": f"{day}T{time}:00"} | more, IPHONE)
+
+
+def notice(day, time, text):
+    call("POST", "/ingest", {"source": "notification", "text": text, "occurred_at": f"{day}T{time}:00"}, IPHONE)
+
+
+def agent(key, source, external_id, **payment):
+    args = {"source": source, "external_id": external_id} | payment
+    answer = call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                   "params": {"name": "registrar_pago", "arguments": args}}, key)
+    result = answer["result"]
+    if result.get("isError"):
+        sys.exit(result["content"][0]["text"])
+    return json.loads(result["content"][0]["text"])
+
+
+def manual(day, merchant, cents, category, card=None, mine=None, kind="purchase", note=""):
+    return call("POST", "/api/payments", {"occurred_at": day, "merchant": merchant, "kind": kind, "amount_cents": cents,
+                "currency": "EUR", "eur_cents": None, "mine_cents": mine, "card_last4": card, "category": category,
+                "note": note, "remember": False})["id"]
+
+
+if call("GET", "/api/payments")["items"]:
+    sys.exit("This copy already has payments. Start an empty one.")
+
+# Settings: cards, plan (the salary goes up in October) and rules.
+call("PUT", "/api/settings/cards", [{"last4": "1111", "name": "Diaria", "type": "debit"},
+                                    {"last4": "2222", "name": "Recibos", "type": "debit"},
+                                    {"last4": "3333", "name": "Crédito", "type": "credit"}])
+for month, salary in (("2026-07", 215000), ("2026-10", 228000)):
+    call("PUT", f"/api/plan/{month}", {
+        "salary_cents": salary,
+        "allocations": [{"name": "Cuenta común", "cents": 75000, "kind": "joint"},
+                        {"name": "Ahorro", "cents": 30000, "kind": "savings"}],
+        "caps": {"comida": 30000, "ocio": 12000, "transporte": 8000, "compras": 15000}})
+for merchant, category in (("Mercado Inventado", "comida"), ("Cafe Ejemplo", "comida"), ("Restaurante Ficticio", "ocio"),
+                           ("Cine Imaginario", "ocio"), ("Metro Ficticio", "transporte"), ("Gasolinera Inventada", "transporte"),
+                           ("Gimnasio Ejemplo", "salud"), ("Farmacia Ficticia", "salud"), ("Luz Imaginaria", "casa"),
+                           ("Video Ficticio", "ocio"), ("Tienda Inventada", "compras"), ("Aerolinea Ficticia", "viajes"),
+                           ("Museo Inventado", "ocio")):
+    call("PUT", "/api/rules", {"merchant": merchant, "category": category})
+
+# Six ordinary months. Days after the 22nd of December are still to come.
+for n, month in enumerate(MONTHS):
+    def day(d):
+        return f"{month}-{d:02}"
+
+    def until(d):
+        return month != NOW or d <= 22
+
+    agent(FINO, "other", f"luz-{month}", merchant="Luz Imaginaria", amount=euros(4200 + 370 * n), occurred_at=day(3), card_last4="2222")
+    agent(FINO, "subs", f"video-{month}", merchant="Video Ficticio", amount="12,99 €", occurred_at=day(8))
+    # The same subscription charge seen by the wallet: one payment.
+    wallet(day(8), "04:10", "VIDEO FICTICIO", 1299)
+    wallet(day(5), "07:30", "Gimnasio Ejemplo", 3490, "2222")
+    for i, d in enumerate((2, 9, 16, 23, 29)):
+        if until(d):
+            wallet(day(d), "18:45", "Mercado Inventado", 3150 + 410 * ((i + n) % 4))
+    for d in (4, 11, 18, 21):
+        wallet(day(d), "09:05", "Cafe Ejemplo", 240)
+        wallet(day(d), "08:40", "Metro Ficticio", 600 + 50 * n, "3333")
+    wallet(day(13), "21:30", "Restaurante Ficticio", 2800 + 300 * n, "3333")
+    wallet(day(20), "19:15", "Cine Imaginario", 1800)
+    agent(DOT, "email", f"mail-tienda-{month}", merchant="Tienda Inventada", amount=euros(2495 + 900 * n), occurred_at=day(15), card_last4="3333")
+    if until(26):
+        wallet(day(26), "11:00", "Gasolinera Inventada", 4500, "3333")
+    # Paying the card bill and saving move money already counted or still mine.
+    if until(27):
+        wallet(day(27), "06:00", "Liquidación tarjeta de crédito", 21000 + 1500 * n, "2222")
+    wallet(day(1), "06:00", "Traspaso entre cuentas", 30000, "2222")
+
+manual("2026-08-14", "Aerolinea Ficticia", 18600, "viajes", "3333", mine=9300, note="A medias")
+manual("2026-09-06", "Mercadillo del barrio", 1500, "compras")
+manual("2026-12-12", "Restaurante Ficticio", 8400, "ocio", "1111", mine=2800, note="Cena de tres")
+# Another currency with its euros, and an ordinary refund.
+agent(DOT, "email", "mail-museo", merchant="Museo Inventado", amount="18,00 USD", eur_cents=1690, occurred_at="2026-12-06", card_last4="3333", category="ocio")
+wallet("2026-12-10", "12:20", "Tienda Inventada", -1500, "3333")
+
+# Waiting in «Por revisar», one of each.
+wallet("2026-12-19", "14:02", "Papeleria Imaginaria", 3000)                                                      # category
+agent(DOT, "email", "mail-pasarela", merchant="Pasarela de Pago Ficticia", amount="30,00 €", occurred_at="2026-12-19", card_last4="1111")  # duplicate
+notice("2026-12-18", "17:40", "Compra de importe no disponible en LIBRERIA INVENTADA con tarjeta *1111")           # amount
+wallet("2026-12-17", "10:15", "Hotel Imaginario", 0, amount="96,00 GBP")                                          # fx
+call("POST", "/ingest", {"merchant": "Kiosco Inventado", "amount": "4,20 €", "occurred_at": "2026-12-16T13:00:00"}, IPHONE)  # card
+wallet("2026-12-15", "09:30", "Restaurante Ficticio", -2000)                                                      # share
+agent(FINO, "email", "mail-floristeria", merchant="Floristeria Ejemplo", amount="22,50 €", occurred_at="2026-12-20", card_last4="2222", category="compras")  # category with proposal
+# A card that is not set up: shown, never counted.
+wallet("2026-12-21", "16:00", "Tienda Ajena", 5600, "9999")
+
+month = call("GET", f"/api/month/{NOW}")
+waiting = sorted({issue for p in call("GET", "/api/review") for issue in p["issues"]})
+if waiting != ["amount", "card", "category", "duplicate", "fx", "share"]:
+    sys.exit(f"Unexpected review cases: {waiting}")
+print(json.dumps({k: month[k] for k in ("month", "spent_cents", "allowance_cents", "left_cents", "uncounted_cents", "review_count")}))

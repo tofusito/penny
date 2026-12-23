@@ -1,0 +1,206 @@
+"""Keyboard walkthrough and user flows against dev/server.mjs, made-up data only.
+Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT"""
+import sys, re
+from playwright.sync_api import sync_playwright
+
+base = sys.argv[1]
+failed, problems = [], []
+
+def check(name, ok, detail=""):
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"  [{detail}]"))
+    if not ok: failed.append(name)
+
+def focused(page):
+    return page.evaluate("""() => { const e = document.activeElement; if (!e || e === document.body) return 'BODY';
+      return e.tagName + ':' + (e.getAttribute('aria-label') || e.textContent || e.getAttribute('name') || '').trim().slice(0, 40); }""")
+
+def outline(page):
+    return page.evaluate("() => { const s = getComputedStyle(document.activeElement); return s.outlineStyle + ' ' + s.outlineWidth; }")
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+
+    def open_page(path, width=390, expected=False, **kw):
+        ctx = browser.new_context(viewport={"width": width, "height": 844}, locale="es-ES", timezone_id="Europe/Madrid", **kw)
+        page = ctx.new_page(); page.set_default_timeout(5000)
+        page.on("console", lambda m: m.type in ("error", "warning") and not (expected and "Failed to load resource" in m.text) and problems.append(f"{path} console: {m.text}"))
+        page.on("pageerror", lambda e: problems.append(f"{path} pageerror: {e}"))
+        page.requests = []
+        page.on("request", lambda r: "/api/" in r.url and page.requests.append(r.method + " " + r.url.split("/api")[1]))
+        page.goto(base + path); page.wait_for_load_state("networkidle")
+        return ctx, page
+
+    def settle(page): page.wait_for_load_state("networkidle"); page.wait_for_timeout(350)
+    def toast(page): return page.locator(".dock").inner_text()
+
+    # Keyboard: skip link, tab order, sheet focus and return
+    for width in (390, 1440):
+        ctx, page = open_page("/?s=normal#/mes", width)
+        page.keyboard.press("Tab")
+        check(f"{width} first Tab is the skip link", "Saltar al contenido" in focused(page), focused(page))
+        page.keyboard.press("Enter")
+        check(f"{width} skip link lands on the title", focused(page) == "H1:Tu mes", focused(page))
+        page.reload(); settle(page)
+        seen, weak = [], []
+        for _ in range(40):
+            page.keyboard.press("Tab"); f = focused(page)
+            if f == "BODY": break
+            seen.append(f)
+            if outline(page).startswith("none"): weak.append(f)
+        check(f"{width} every stop has a visible outline", not weak, weak)
+        for want in ("Mes anterior", "Añadir pago", "Ajustes", "Cambiar el reparto"):
+            check(f"{width} reachable by Tab: {want}", any(want in s for s in seen), seen)
+        add = page.get_by_role("button", name="Añadir pago").first
+        add.focus(); page.keyboard.press("Enter"); settle(page)
+        check(f"{width} sheet focuses its title", focused(page) == "H2:Añadir pago", focused(page))
+        inside = []
+        for _ in range(20):
+            page.keyboard.press("Tab")
+            inside.append(page.evaluate("() => !!document.activeElement.closest('dialog') || document.activeElement === document.body"))
+        check(f"{width} Tab stays in the sheet", all(inside))
+        page.keyboard.press("Escape"); settle(page)
+        check(f"{width} Escape returns focus to the opener", "Añadir pago" in focused(page) and not page.locator("dialog").count(), focused(page))
+        ctx.close()
+
+    # Add, validate, double submit, edit, delete, undo
+    ctx, page = open_page("/?s=normal#/mes")
+    page.get_by_role("button", name="Añadir pago").first.click(); settle(page)
+    sheet = page.locator("dialog")
+    sheet.get_by_role("button", name="Añadir pago").click()
+    check("empty amount explains itself", "Escribe el importe" in sheet.inner_text())
+    sheet.get_by_label("Importe").fill("12,50"); sheet.get_by_label("Comercio", exact=True).fill("Kiosco Prueba")
+    # two submits in the same tick: a second Enter after the answer would reach the opener again, which is a new action
+    page.evaluate("() => { const f = document.querySelector('dialog form'); f.requestSubmit(); f.requestSubmit(); }"); settle(page)
+    check("sheet closes after saving", page.locator("dialog").count() == 0)
+    check("double submit sends one POST", page.requests.count("POST /payments") == 1, page.requests)
+    check("add says it happened", "Pago añadido" in toast(page), toast(page))
+    check("new payment is listed", page.get_by_role("button", name=re.compile("Kiosco Prueba")).count() == 1)
+    page.get_by_role("button", name=re.compile("Kiosco Prueba")).click(); page.get_by_role("button", name="Editar").click(); settle(page)
+    sheet.get_by_label("Comercio", exact=True).fill("Kiosco Editado"); sheet.get_by_role("button", name="Guardar cambios").click(); settle(page)
+    check("edit is saved", page.get_by_role("button", name=re.compile("Kiosco Editado")).count() == 1)
+    page.get_by_role("button", name=re.compile("Kiosco Editado")).click(); page.get_by_role("button", name="Borrar").click(); settle(page)
+    check("delete removes it", page.get_by_role("button", name=re.compile("Kiosco Editado")).count() == 0)
+    check("focus after delete is not lost", focused(page) != "BODY", focused(page))
+    page.get_by_role("button", name="Deshacer").focus(); page.wait_for_timeout(9500)
+    check("toast stays while focused", page.get_by_role("button", name="Deshacer").count() == 1)
+    page.keyboard.press("Enter"); settle(page)
+    check("undo restores it", page.get_by_role("button", name=re.compile("Kiosco Editado")).count() == 1)
+    check("focus after undo is not lost", focused(page) != "BODY", focused(page))
+    # Month navigation and pockets by keyboard
+    page.get_by_role("button", name="Mes anterior").click(); settle(page)
+    check("previous month loads", "Noviembre" in page.locator(".months").inner_text())
+    page.get_by_role("button", name="Mes siguiente").click(); settle(page)
+    page.locator(".tab-bolsillos").focus(); page.keyboard.press("Enter"); settle(page)
+    check("new view focuses its title", focused(page) == "H1:Bolsillos", focused(page))
+    page.locator("a.pocket").nth(1).focus(); page.keyboard.press("Enter"); settle(page)
+    check("pocket opens by keyboard", "bolsillos/comida" in page.url and focused(page) == "H1:Comida", focused(page))
+    page.get_by_role("button", name="Volver a los bolsillos").focus(); page.keyboard.press("Enter"); settle(page)
+    check("back by keyboard", page.url.endswith("#/bolsillos") and focused(page) == "H1:Bolsillos", focused(page))
+    page.locator("a.pocket").nth(1).click(); settle(page)
+    check("pocket opens by click", "bolsillos/comida" in page.url)
+    ctx.close()
+
+    # Every kind of review question
+    ctx, page = open_page("/?s=normal#/revisar")
+    answered, kinds = 0, []
+    for _ in range(12):
+        if not page.locator("#ask").count(): break
+        ask = page.locator("#ask").inner_text(); kinds.append(ask); case = page.locator(".case")
+        if ask == "¿Es el mismo pago?": case.get_by_role("button", name="Es el mismo").click()
+        elif ask == "¿Cuánto fue?":
+            case.get_by_label("Importe").fill("9,90"); case.get_by_role("button", name="Guardar importe").click()
+        elif ask == "¿Cuánto fue en euros?":
+            case.get_by_label(re.compile("Lo que te cobraron")).fill("11,40"); case.get_by_role("button", name="Guardar euros").click()
+        elif ask == "¿Con qué pagaste?": case.get_by_role("button", name=re.compile("1111")).click()
+        elif ask == "¿Qué parte de la devolución es tuya?": case.get_by_role("button", name="Toda es mía").click()
+        else:
+            (case.locator(".proposal") if case.locator(".proposal").count() else case.locator(".pick").first).click()
+        settle(page); answered += 1
+        if page.locator("#ask").count(): check(f"focus moves to the next question after {ask}", focused(page).startswith("H2:¿"), focused(page))
+    check("queue ends in 'Todo al día'", "Todo al día" in page.inner_text("main"), kinds)
+    check("all six kinds were asked", len(set(kinds)) == 6, set(kinds))
+    ctx.close()
+    ctx, page = open_page("/?s=normal#/revisar")
+    before = page.locator(".title .meta").inner_text()
+    page.get_by_role("button", name="No es mío").click(); settle(page)
+    check("'No es mío' removes the case", page.locator(".title .meta").inner_text() != before)
+    ctx.close()
+
+    # Setup from nothing, then settings
+    ctx, page = open_page("/?s=vacio#/mes")
+    check("no plan shows no figure", page.locator(".hero").count() == 0)
+    page.get_by_label("Nómina al mes, en euros").fill("2.000,00"); page.get_by_label("Euros", exact=True).first.fill("900")
+    page.get_by_role("button", name=re.compile("Guardar desde")).click(); settle(page)
+    check("saving the plan shows the figure", "1.100,00" in page.locator(".hero").inner_text(), page.inner_text("main")[:200])
+    page.goto(base + "/#/ajustes"); settle(page)
+    page.get_by_role("button", name="Añadir tarjeta").click(); d = page.locator("dialog")
+    d.get_by_label("Nombre").fill("Pruebas"); d.get_by_label("Últimas 4 cifras").fill("12"); d.get_by_role("button", name="Guardar tarjeta").click()
+    check("short card ending is refused", "4 últimas cifras" in d.inner_text())
+    d.get_by_label("Últimas 4 cifras").fill("2222"); d.get_by_role("button", name="Guardar tarjeta").click(); settle(page)
+    check("card is added", page.get_by_role("button", name=re.compile("Quitar la tarjeta Pruebas")).count() == 1)
+    page.get_by_role("button", name="Quitar la tarjeta Pruebas").click(); settle(page)
+    check("focus stays after removing a card", focused(page) != "BODY", focused(page))
+    check("card is removed", page.get_by_role("button", name="Quitar la tarjeta Pruebas").count() == 0)
+    page.get_by_role("button", name="Deshacer").click(); settle(page)
+    check("card removal can be undone", page.get_by_role("button", name="Quitar la tarjeta Pruebas").count() == 1)
+    page.get_by_role("button", name="Añadir regla").click(); d.get_by_label("Comercio", exact=True).fill("Kiosco Prueba"); d.get_by_role("button", name="Guardar regla").click(); settle(page)
+    check("rule is added", page.get_by_role("button", name="Quitar la regla de Kiosco Prueba").count() == 1)
+    page.get_by_role("button", name="Quitar la regla de Kiosco Prueba").click(); settle(page)
+    page.get_by_role("button", name="Deshacer").click(); settle(page)
+    check("rule removal can be undone", page.get_by_role("button", name="Quitar la regla de Kiosco Prueba").count() == 1)
+    ctx.close()
+
+    # History: search, month bars, older pages
+    ctx, page = open_page("/?s=largo#/historial")
+    n = page.locator(".row").count()
+    page.get_by_role("button", name="Ver pagos anteriores").click(); settle(page)
+    check("older payments are appended", page.locator(".row").count() > n, (n, page.locator(".row").count()))
+    page.get_by_placeholder("Buscar comercio o nota").fill("zzzz"); page.wait_for_timeout(400); settle(page)
+    check("search with no match says so", "Nada coincide" in page.inner_text("main"))
+    page.get_by_role("button", name="Quitar filtros").click(); settle(page)
+    check("filters can be cleared", page.locator(".row").count() > 0)
+    bar = page.locator(".columns button").nth(4); bar.click(); settle(page)
+    check("a month bar filters the list", bar.get_attribute("aria-pressed") == "true" and page.get_by_role("combobox", name="Mes", exact=True).input_value() != "")
+    ctx.close()
+
+    # Password, logout
+    ctx, page = open_page("/?s=clave#/mes", expected=True)
+    check("locked shows the door", "Entra en" in page.inner_text("main"))
+    check("password field is focused", focused(page) == "INPUT:password", focused(page))
+    page.keyboard.type("mal"); page.keyboard.press("Enter"); settle(page)
+    check("wrong password is explained", "Contraseña incorrecta" in page.inner_text("main"))
+    page.get_by_label("Contraseña").fill("clave-pruebas"); page.keyboard.press("Enter"); settle(page)
+    check("right password gets in", page.locator(".hero").count() == 1)
+    page.goto(base + "/#/ajustes"); settle(page); page.get_by_role("button", name="Cerrar sesión").click(); settle(page)
+    check("logout returns to the door", "Entra en" in page.inner_text("main"))
+    ctx.close()
+
+    # Server error then retry; offline and back
+    ctx, page = open_page("/?s=normal#/ajustes", expected=True)
+    hits = []
+    def flaky(route):
+        hits.append(1)
+        if len(hits) <= 2: route.fulfill(status=500, content_type="application/json", body='{"error":"Fallo de prueba."}')
+        else: route.continue_()
+    page.route("**/api/month/**", flaky)
+    page.goto(base + "/?x=1#/mes"); settle(page)
+    check("500 is shown", "Fallo de prueba" in page.inner_text("main"), page.inner_text("main")[:200])
+    page.get_by_role("button", name="Reintentar").click(); settle(page)
+    check("retry recovers", page.locator(".hero").count() == 1)
+    ctx.set_offline(True); page.wait_for_timeout(300)
+    check("offline is announced", "Sin conexión" in page.inner_text("main"))
+    page.get_by_role("button", name="Añadir pago").first.click(); page.wait_for_timeout(500)
+    ctx.set_offline(False); settle(page)
+    check("back online clears the notice", "Sin conexión" not in page.inner_text("main"))
+    ctx.close()
+
+    # Reduced motion
+    ctx, page = open_page("/?s=normal#/mes", reduced_motion="reduce")
+    check("reduced motion: only fades", page.evaluate("() => [...document.querySelectorAll('.hero-art,.bar')].every(e => getComputedStyle(e).animationName === 'fade')"))
+    check("reduced motion: reels do not roll", page.evaluate("() => getComputedStyle(document.querySelector('.reel>span')).transitionDuration === '0s'"))
+    ctx.close()
+    browser.close()
+
+for x in dict.fromkeys(problems): print(x)
+print(f"{len(failed)} failed, {len(problems)} console problems")
+sys.exit(1 if failed or problems else 0)

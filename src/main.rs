@@ -1,0 +1,86 @@
+use app::{config, router, store, App};
+use std::{
+    env, fs,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+type Any = Box<dyn std::error::Error>;
+const COPIES: usize = 14;
+
+/// One backup a day, consistent even during writes. The last 14 are kept.
+fn backup(app: &App, dir: &Path) -> Result<(), Any> {
+    fs::create_dir_all(dir)?;
+    let target = dir.join(format!("app-{}.db", app.now().today));
+    if !target.exists() {
+        let tmp = dir.join("en-curso.tmp");
+        let _ = fs::remove_file(&tmp);
+        app.db()
+            .execute("VACUUM INTO ?", [tmp.to_str().ok_or("ruta no válida")?])?;
+        fs::rename(&tmp, &target)?;
+    }
+    let mut all: Vec<_> = fs::read_dir(dir)?
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("app-") && n.ends_with(".db"))
+        })
+        .collect();
+    all.sort();
+    for old in all.iter().rev().skip(COPIES) {
+        fs::remove_file(old)?;
+    }
+    Ok(())
+}
+
+async fn run() -> Result<(), Any> {
+    let config = config::load(|k| env::var(k).ok())?;
+    let (dir, web_dir, addr) = (
+        config.data.clone(),
+        config.web_dir.clone(),
+        config.addr.clone(),
+    );
+    let db = store::open(&format!("{dir}/app.db"))?;
+    let secret = store::session_key(&db)?;
+    let (web, keys, fixed_today) = config.into_parts(secret);
+    let app = Arc::new(App {
+        db: Mutex::new(db),
+        web,
+        keys,
+        fixed_today,
+    });
+
+    let copier = app.clone();
+    tokio::spawn(async move {
+        let dir = Path::new(&dir).join("copias");
+        let mut tick = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            tick.tick().await;
+            if let Err(e) = backup(&copier, &dir) {
+                eprintln!("La copia diaria ha fallado: {e}");
+            }
+        }
+    });
+
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    println!("Escuchando en {}", listener.local_addr()?);
+    axum::serve(listener, router(app, &web_dir))
+        .with_graceful_shutdown(async {
+            let mut term =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                    .expect("SIGTERM");
+            tokio::select! { _ = term.recv() => {}, _ = tokio::signal::ctrl_c() => {} }
+        })
+        .await?;
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() {
+    if let Err(e) = run().await {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}

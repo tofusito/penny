@@ -1,0 +1,31 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      # Web sign-in: a password, or Cloudflare Access. Not both.
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      APP_ACCESS_TEAM_DOMAIN: ${APP_ACCESS_TEAM_DOMAIN:-}
+      APP_ACCESS_AUD: ${APP_ACCESS_AUD:-}
+      APP_ACCESS_MCP_AUD: ${APP_ACCESS_MCP_AUD:-}
+      # One key per sender. Without its key, a sender cannot get in.
+      APP_IPHONE_KEY: ${APP_IPHONE_KEY:-}
+      APP_FINO_KEY: ${APP_FINO_KEY:-}
+      APP_DOT_KEY: ${APP_DOT_KEY:-}
+      TZ: ${TZ:-Europe/Madrid}
+    volumes:
+      - data:/data
+    mem_limit: 128m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "-T", "3", "http://127.0.0.1:8080/health"]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+volumes:
+  data:
