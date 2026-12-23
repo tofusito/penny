@@ -2,13 +2,13 @@ import { useState } from "react";
 import { api } from "../api";
 import { Art, Icon } from "../art";
 import type { Merchant, Year } from "../contract";
-import { CATEGORIES, cap, eur, hidden, merchantName, monthName, NAME, today } from "../format";
+import { byMoney, CATEGORIES, cap, eur, hidden, merchantName, monthName, NAME, today } from "../format";
 import { Amount, Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { Share } from "./MonthView";
 
 const payments = (n: number) => (n === 1 ? "Un pago" : `${n} pagos`);
 /** An average is only worth saying when something is spent in a normal month. */
-const usual = (average: number | null) => (average !== null && average > 0 ? `, unos ${eur(average)} al mes` : "");
+const usual = (average: number | null) => (average !== null && average > 0 && !hidden() ? `, unos ${eur(average)} al mes` : "");
 
 /** What goes in a year, and on what. With a category open, the same page for that category alone. */
 export function YearView({ ctx, year, setYear, setMonth, open }: { ctx: Ctx; year: number; setYear: (y: number) => void; setMonth: (m: string) => void; open: string | null }) {
@@ -35,7 +35,7 @@ export function YearView({ ctx, year, setYear, setMonth, open }: { ctx: Ctx; yea
       ) : (
         <div className={"year" + (stale ? " stale" : "")} aria-busy={stale}>
           <section className="year-card" aria-labelledby="year-total">
-            <p id="year-total">{shown.spent_cents < 0 ? "Te han devuelto" : data.year === last ? "Llevas gastado este año" : `Gastaste en ${data.year}`}</p>
+            <p id="year-total">{shown.spent_cents < 0 && !hidden() ? "Te han devuelto" : data.year === last ? "Llevas gastado este año" : `Gastaste en ${data.year}`}</p>
             <Amount cents={Math.abs(shown.spent_cents)} />
             <p className="meta">{payments(shown.count)}{usual(shown.average_cents)}</p>
             <Columns data={data} by={m => (key ? m.by_category[key] ?? 0 : m.spent_cents)} see={see} />
@@ -43,7 +43,7 @@ export function YearView({ ctx, year, setYear, setMonth, open }: { ctx: Ctx; yea
           <div className="side">
             {!key && <section aria-labelledby="on-what">
               <h2 id="on-what">En qué se te va</h2>
-              <ul className="rows">{data.categories.map(c => <Share key={c.category ?? "none"} of={c.category} cents={c.spent_cents} top={data.categories[0].spent_cents} href={`#/ano/${c.category ?? "sin"}`}>
+              <ul className="rows">{byMoney(data.categories).map(c => <Share key={c.category ?? "none"} of={c.category} cents={c.spent_cents} top={data.categories[0].spent_cents} href={`#/ano/${c.category ?? "sin"}`}>
                 {payments(c.count)}{usual(c.average_cents)}
               </Share>)}</ul>
             </section>}
@@ -82,10 +82,11 @@ function Columns({ data, by, see }: { data: Year; by: (m: Year["months"][number]
 function Shops({ shops }: { shops: Merchant[] }) {
   const [all, setAll] = useState(false);
   if (!shops.length) return null;
+  const list = hidden() ? [...shops].sort((a, b) => merchantName(a).localeCompare(merchantName(b), "es")) : shops;
   return (
     <section aria-labelledby="shops">
       <h2 id="shops">Por comercio</h2>
-      <ul className="rows">{(all ? shops : shops.slice(0, 8)).map(s => {
+      <ul className="rows">{(all ? list : list.slice(0, 8)).map(s => {
         const inside = <><span className="row-main"><b>{merchantName(s)}</b><span className="meta">{payments(s.count)}</span></span><span className="row-money"><b>{eur(s.spent_cents)}</b></span></>;
         return <li key={s.merchant}>{s.merchant ? <a className="row shop" href={`#/historial/${encodeURIComponent(s.merchant)}`}>{inside}</a> : <span className="row shop">{inside}</span>}</li>;
       })}</ul>

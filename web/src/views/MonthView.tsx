@@ -2,8 +2,9 @@ import { useEffect, type ReactNode } from "react";
 import { api } from "../api";
 import { Art, Coin, Icon } from "../art";
 import type { Category, Month } from "../contract";
-import { eur, hidden, monthName, monthTitle, NAME, shiftMonth, today } from "../format";
+import { byMoney, eur, hidden, monthName, monthTitle, NAME, shiftMonth, today } from "../format";
 import { Amount, Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
+import { isOver } from "./Bubbles";
 import { Cards } from "./cards";
 import { Row, type Opened } from "./payments";
 
@@ -43,13 +44,13 @@ export function ToReview({ m }: { m: Month }) {
 
 /** The wallet with what has been spent; what is left of the salary comes second and only if there is one. */
 function Hero({ m }: { m: Month }) {
-  const now = m.month === m.today.slice(0, 7), left = m.left_cents;
+  const now = m.month === m.today.slice(0, 7), left = hidden() ? null : m.left_cents;
   const before = monthName(shiftMonth(m.month, -1)), more = m.previous_cents === null ? null : m.spent_cents - m.previous_cents;
   return (
     <section className={"hero" + (left !== null && left < 0 ? " over" : "")} aria-labelledby="hero-label">
       <div className="hero-art"><Coin /></div>
       <div className="hero-front">
-        <p id="hero-label">{m.spent_cents < 0 ? "Te han devuelto" : now ? "Llevas gastado" : `Gastaste en ${monthName(m.month)}`}</p>
+        <p id="hero-label">{m.spent_cents < 0 && !hidden() ? "Te han devuelto" : now ? "Llevas gastado" : `Gastaste en ${monthName(m.month)}`}</p>
         <Amount cents={Math.abs(m.spent_cents)} />
         {more !== null && !hidden() && <p className="hero-sub">{more === 0 ? "Lo mismo que" : `${eur(Math.abs(more))} ${more > 0 ? "más" : "menos"} que`} en {before}{now ? " a estas alturas" : ""}</p>}
         {left !== null && <p className="hero-sub hero-left">{m.allowance_cents! < 0 ? `El reparto supera tu nómina en ${eur(-m.allowance_cents!)}` : left < 0 ? `Te has pasado ${eur(-left)} de tu paga` : `Te quedan ${eur(left)} de tu paga`}</p>}
@@ -74,13 +75,13 @@ export function Share({ of, cents, top, over, children, onClick, href }: { of: C
 }
 
 function Where({ m }: { m: Month }) {
-  const used = m.pockets.filter(p => p.count > 0).sort((a, b) => b.spent_cents - a.spent_cents);
+  const used = byMoney(m.pockets.filter(p => p.count > 0));
   if (!used.length) return null;
   return (
     <section aria-labelledby="where">
       <h2 id="where">En qué se va</h2>
       <ul className="rows">{used.map(p => {
-        const over = p.cap_cents !== null && p.spent_cents > p.cap_cents;
+        const over = isOver({ spent: p.spent_cents, cap: p.cap_cents });
         return <Share key={p.category ?? "none"} of={p.category} cents={p.spent_cents} top={used[0].spent_cents} over={over} href={`#/bolsillos/${p.category ?? "sin"}`}>
           {p.count === 1 ? "Un pago" : `${p.count} pagos`}{p.cap_cents !== null && (over ? `, pasa del tope de ${eur(p.cap_cents)}` : `, tope ${eur(p.cap_cents)}`)}
         </Share>;

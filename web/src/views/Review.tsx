@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
 import { Art, Coin } from "../art";
-import type { Category, Issue, Payment, Resolution, Settings } from "../contract";
-import { asText, CATEGORIES, cents, dayTitle, eur, hidden, masked, merchantName, money, NAME, plain, SOURCE, time, whyNot } from "../format";
+import type { Category, Issue, Payment, Resolution, Settings, Year } from "../contract";
+import { asText, CATEGORIES, cents, dayTitle, eur, hidden, masked, merchantName, money, NAME, plain, SOURCE, time, today, whyNot } from "../format";
 import { Empty, Failure, Form, Loading, useLoad, useOnce, type Ctx } from "../ui";
 import { MiniCard } from "./cards";
 import { CURRENCIES, type Opened } from "./payments";
+import { Picker } from "./Picker";
 
 type Page = { items: Payment[]; next: string | null };
 /** What was just answered, to show it and take it back. */
@@ -14,11 +15,11 @@ type Answered = { p: Payment; same: boolean };
 const ORDER: Issue[] = ["duplicate", "amount", "fx", "card", "share", "category"];
 const ASK: Record<Issue, string> = {
   duplicate: "¿Es el mismo pago?", amount: "¿Cuánto fue?", fx: "¿Cuánto fue en euros?",
-  card: "¿Con qué pagaste?", share: "¿Qué parte de la devolución es tuya?", category: "¿A qué bolsillo va?",
+  card: "¿Con qué pagaste?", share: "¿Qué parte de la devolución es tuya?", category: "¿En qué categoría va?",
 };
 const MISSING: Record<Issue, string> = {
   duplicate: "Puede estar repetido", amount: "Falta el importe", fx: "Faltan los euros",
-  card: "Falta la tarjeta", share: "Falta tu parte", category: "Falta el bolsillo",
+  card: "Falta la tarjeta", share: "Falta tu parte", category: "Falta la categoría",
 };
 const first = (p: Payment) => ORDER.find(i => p.issues.includes(i));
 /** Card and pocket are asked together: two taps on one screen instead of two screens. */
@@ -32,6 +33,13 @@ export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => voi
   const [at, setAt] = useState<number | null>(null);
   const [answered, setAnswered] = useState<Answered | null>(null);
   const [all, setAll] = useState(false);
+  // Most used this year first. Read once per visit, so that nothing moves under the finger after an answer.
+  const use = useLoad(ctx, "use", () => api<Year>("GET", `/year/${today().slice(0, 4)}`));
+  const order = useRef<Category[]>(null);
+  if (!order.current && (use.data || use.error)) {
+    const count = (c: Category) => use.data?.categories.find(x => x.category === c)?.count ?? 0;
+    order.current = [...CATEGORIES].sort((a, b) => count(b) - count(a));
+  }
   const p = data?.find(x => x.id === at) ?? data?.[0];
   // Only fresh data moves it: one just taken back is not in the old list yet.
   useEffect(() => { if (p) setAt(p.id); }, [data]);
@@ -40,7 +48,7 @@ export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => voi
   const heading = useRef<HTMLHeadingElement>(null);
   const seen = useRef("");
   const key = p ? `${p.id}-${issue}` : "";
-  const ready = data && (settings.data || settings.error);
+  const ready = data && (settings.data || settings.error) && order.current;
   useEffect(() => {
     if (!ready) return;
     if (seen.current && key !== seen.current) (heading.current ?? document.querySelector<HTMLElement>("main h1"))?.focus({ preventScroll: true });
@@ -65,14 +73,14 @@ export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => voi
                 <strong>{total(p)}</strong>
               </div>
               <h2 id="ask" ref={heading} tabIndex={-1}>{together(p, settings.data) ? "¿Cómo lo apunto?" : ASK[issue]}</h2>
-              <Answer ctx={ctx} p={p} issue={issue} settings={settings.data} settingsError={settings.error} onDone={same => setAnswered({ p, same })} />
+              <Answer ctx={ctx} order={order.current!} p={p} issue={issue} settings={settings.data} settingsError={settings.error} onDone={same => setAnswered({ p, same })} />
             </article>}
         {ready && rest.length > 0 && <section className="waiting" aria-labelledby="waiting">
           <h2 id="waiting">También esperan</h2>
           <ul className="rows">{(short ? rest.slice(0, 5) : rest).map(x => (
             <li key={x.id}><button className="row" onClick={() => show(x.id)}>
               <span className={`chip c-${x.category ?? x.proposal?.category ?? "none"}`}><Art of={x.category ?? x.proposal?.category ?? "none"} /></span>
-              <span className="row-main"><b>{merchantName(x)}</b><span className="meta">{dayTitle(x.occurred_at)}</span><span className="why">{together(x, settings.data) ? "Faltan la tarjeta y el bolsillo" : MISSING[first(x)!]}</span></span>
+              <span className="row-main"><b>{merchantName(x)}</b><span className="meta">{dayTitle(x.occurred_at)}</span><span className="why">{together(x, settings.data) ? "Faltan la tarjeta y la categoría" : MISSING[first(x)!]}</span></span>
               <span className="row-money"><b>{total(x)}</b></span>
             </button></li>))}</ul>
           {short && <button className="btn more" onClick={() => setAll(true)}>Ver los {rest.length}</button>}
@@ -110,7 +118,7 @@ function Last({ ctx, of, settings, setOpen, back }: { ctx: Ctx; of: Answered; se
   );
 }
 
-function Answer({ ctx, p, issue, settings, settingsError, onDone }: { ctx: Ctx; p: Payment; issue: Issue; settings?: Settings; settingsError: string; onDone: (same: boolean) => void }) {
+function Answer({ ctx, order, p, issue, settings, settingsError, onDone }: { ctx: Ctx; order: Category[]; p: Payment; issue: Issue; settings?: Settings; settingsError: string; onDone: (same: boolean) => void }) {
   const [busy, once] = useOnce();
   const [currency, setCurrency] = useState(p.currency || "EUR");
   const [error, setError] = useState("");
@@ -175,7 +183,7 @@ function Answer({ ctx, p, issue, settings, settingsError, onDone }: { ctx: Ctx; 
   </div>;
   const pockets = <>
     {proposed && <button className="btn pri proposal" aria-disabled={shut} onClick={() => pickPocket(proposed)}><Art of={proposed} /><span><b>{NAME[proposed]}</b><span>Lo propone tu asistente</span></span></button>}
-    <div className="chips" role="group" aria-label="Bolsillos">{CATEGORIES.filter(c => c !== proposed).map(c => <button key={c} className={`pick c-${c}`} {...pressed(pocket === c)} aria-disabled={shut} onClick={() => pickPocket(c)}><Art of={c} />{NAME[c]}{usualPocket === c && usual}</button>)}</div>
+    <Picker order={order.filter(c => c !== proposed)} usual={usualPocket} pressed={pressed} selected={pocket} shut={shut} pick={pickPocket} />
   </>;
 
   let body: ReactNode;
@@ -208,7 +216,7 @@ function Answer({ ctx, p, issue, settings, settingsError, onDone }: { ctx: Ctx; 
   } else if (issue === "card") {
     body = !settings ? settingsError ? <p className="form-error">{settingsError}</p> : <Loading /> : !both ? wallet : <>
       <h3 id="wallet">Tarjeta</h3>{wallet}
-      <h3 id="pockets">Bolsillo</h3>{pockets}
+      <h3 id="pockets">Categoría</h3>{pockets}
       <p className="meta" role="status">{pocket && card === undefined ? `${NAME[pocket]}, vale. Toca con qué pagaste y queda apuntado.` : ""}</p>
     </>;
   } else if (issue === "share") {

@@ -15,7 +15,14 @@ use std::{
 };
 
 const PAGE: usize = 50;
-const SCHEMA: i64 = 2;
+const SCHEMA: i64 = 3;
+/// Version 3 splits food in two: groceries (`super`) and eating out (`fuera`). What was saved as food becomes groceries.
+const SPLIT_FOOD: &str = "
+UPDATE payments SET category='super' WHERE category='comida';
+UPDATE payments SET proposal_category='super' WHERE proposal_category='comida';
+UPDATE rules SET category='super' WHERE category='comida';
+UPDATE plans SET body=json_remove(json_set(body,'$.caps.super',json_extract(body,'$.caps.comida')),'$.caps.comida')
+  WHERE json_extract(body,'$.caps.comida') IS NOT NULL;";
 const MAX_MERCHANT: usize = 200;
 const MAX_NOTE: usize = 1000;
 
@@ -59,12 +66,13 @@ pub fn open(path: &str) -> Result<Connection, Box<dyn std::error::Error>> {
     if version > SCHEMA {
         return Err("La base de datos es de una versión más nueva. No la toco.".into());
     }
-    if version == 1 {
+    if (1..SCHEMA).contains(&version) {
         copy_before_upgrade(&c, Path::new(path))?;
     }
     c.execute_batch(&format!(
-        "BEGIN; {} PRAGMA user_version={SCHEMA}; COMMIT;",
-        include_str!("schema.sql")
+        "BEGIN; {} {} PRAGMA user_version={SCHEMA}; COMMIT;",
+        include_str!("schema.sql"),
+        if version < 3 { SPLIT_FOOD } else { "" }
     ))?;
     Ok(c)
 }
@@ -74,11 +82,11 @@ fn copy_before_upgrade(c: &Connection, path: &Path) -> Result<(), Box<dyn std::e
     let copy = || -> Result<(), Box<dyn std::error::Error>> {
         let dir = path.parent().unwrap_or(Path::new("")).join("copias");
         std::fs::create_dir_all(&dir)?;
-        let tmp = dir.join("antes-v2.tmp");
+        let tmp = dir.join("antes-v3.tmp");
         let _ = std::fs::remove_file(&tmp);
         c.execute("VACUUM INTO ?", [tmp.to_str().ok_or("ruta no válida")?])?;
         std::fs::File::open(&tmp)?.sync_all()?;
-        std::fs::rename(&tmp, dir.join("antes-v2.db"))?;
+        std::fs::rename(&tmp, dir.join("antes-v3.db"))?;
         std::fs::File::open(&dir)?.sync_all()?;
         Ok(())
     };

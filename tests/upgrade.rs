@@ -32,7 +32,11 @@ fn old_database(name: &str) -> PathBuf {
     dir
 }
 fn contents(c: &Connection) -> Vec<Vec<Vec<Value>>> {
-    OLD.iter()
+    rows(c, &OLD)
+}
+fn rows(c: &Connection, tables: &[impl std::fmt::Display]) -> Vec<Vec<Vec<Value>>> {
+    tables
+        .iter()
         .map(|table| {
             let mut q = c.prepare(&format!("SELECT * FROM {table}")).unwrap();
             let n = q.column_count();
@@ -53,13 +57,13 @@ fn version(path: &Path) -> i64 {
 #[test]
 fn nothing_is_lost_and_a_copy_of_the_old_data_stays() {
     let dir = old_database("upgrade");
-    let (path, copy) = (dir.join("app.db"), dir.join("copias/antes-v2.db"));
+    let (path, copy) = (dir.join("app.db"), dir.join("copias/antes-v3.db"));
     let before = contents(&Connection::open(&path).unwrap());
     assert!(before.iter().all(|t| !t.is_empty()));
 
     let c = store::open(path.to_str().unwrap()).unwrap();
     assert_eq!(contents(&c), before);
-    assert_eq!(version(&path), 2);
+    assert_eq!(version(&path), 3);
     assert_eq!(version(&copy), 1, "the previous version can read the copy");
     assert_eq!(contents(&Connection::open(&copy).unwrap()), before);
     // What the app reads from the old data still works.
@@ -105,7 +109,116 @@ fn a_new_installation_needs_no_copy() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("app.db");
     store::open(path.to_str().unwrap()).unwrap();
-    assert_eq!(version(&path), 2);
+    assert_eq!(version(&path), 3);
     assert!(!dir.join("copias").exists());
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A database of the version before the split of food, with it in every place that names a category.
+#[test]
+fn food_becomes_groceries_everywhere_and_the_rest_stays() {
+    let dir = std::env::temp_dir().join(format!("expenses-food-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("app.db");
+    let c = Connection::open(&path).unwrap();
+    // Version 3 changes no table, so its schema is also the one of version 2.
+    c.execute_batch(include_str!("../src/schema.sql")).unwrap();
+    c.execute_batch(
+        "INSERT INTO payments(occurred_at,merchant,kind,amount_cents,currency,eur_cents,manual,category) VALUES
+           ('2026-12-01','Mercado Inventado','purchase',500,'EUR',500,1,'comida'),
+           ('2026-12-02','Cine Inventado','purchase',700,'EUR',700,1,'ocio'),
+           ('2026-12-03','Sin nada','purchase',900,'EUR',900,1,NULL);
+         INSERT INTO payments(occurred_at,merchant,kind,amount_cents,currency,eur_cents,manual,proposal_category,proposal_by)
+           VALUES('2026-12-04','Bar Inventado','purchase',300,'EUR',300,1,'comida','fino');
+         INSERT INTO rules(merchant,normalized,category) VALUES('Mercado Inventado','mercado inventado','comida'),('Cine Inventado','cine inventado','ocio');
+         INSERT INTO plans VALUES('2026-11','{\"salary_cents\":100,\"allocations\":[],\"caps\":{\"comida\":30000,\"ocio\":5000}}'),
+           ('2026-10','{\"salary_cents\":null,\"allocations\":[],\"caps\":{\"ocio\":4000}}');
+         INSERT INTO receipts(payment_id,source,external_id,content,agent,received_at,text) VALUES(1,'other','x','{}','fino','2026-12-01T10:00:00','comida inventada');
+         INSERT INTO cards VALUES('1111','Diaria','debit'),('2222','Virtual','debit');
+         INSERT INTO accounts(id,name,grp) VALUES(1,'Cuenta Inventada','daily');
+         INSERT INTO accounts(id,name,grp,quote,units,start_cents) VALUES(2,'Fondo Inventado','investment','FAKE.MI',2500000,4000);
+         INSERT INTO readings(account_id,cents,at,at_utc,agent) VALUES(1,12345,'2026-12-01T10:00:00',1796119200,'person');
+         INSERT INTO card_accounts VALUES('1111',1);
+         INSERT INTO snapshots VALUES('2026-12-01',1,'daily',12345);
+         PRAGMA user_version=2;",
+    )
+    .unwrap();
+    let tables: Vec<String> = c
+        .prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'plans'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let kept = [
+        "payments",
+        "receipts",
+        "cards",
+        "rules",
+        "accounts",
+        "readings",
+        "card_accounts",
+        "snapshots",
+    ];
+    assert!(kept.iter().all(|t| tables.iter().any(|x| x == t)));
+    let before = contents(&c);
+    let whole = rows(&c, &tables);
+    drop(c);
+
+    let c = store::open(path.to_str().unwrap()).unwrap();
+    assert_eq!(version(&path), 3);
+    let copy = dir.join("copias/antes-v3.db");
+    assert_eq!(version(&copy), 2);
+    assert_eq!(contents(&Connection::open(&copy).unwrap()), before);
+
+    // Only the word changes: everything else is the same, cell by cell.
+    let swap = |v: &Value| match v {
+        Value::Text(t) if t == "comida" => Value::Text("super".into()),
+        v => v.clone(),
+    };
+    for (old, new) in whole.iter().zip(rows(&c, &tables)) {
+        let old: Vec<Vec<Value>> = old.iter().map(|r| r.iter().map(swap).collect()).collect();
+        assert_eq!(old, new);
+    }
+    let caps = |month: &str| -> serde_json::Value {
+        let body: String = c
+            .query_row("SELECT body FROM plans WHERE month=?", [month], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        serde_json::from_str(&body).unwrap()
+    };
+    assert_eq!(
+        caps("2026-11"),
+        serde_json::json!({"salary_cents": 100, "allocations": [], "caps": {"super": 30000, "ocio": 5000}})
+    );
+    assert_eq!(caps("2026-10")["caps"], serde_json::json!({"ocio": 4000}));
+    let month = store::month(&c, "2026-12-22".parse().unwrap(), "2026-12").unwrap();
+    assert_eq!(month.spent_cents, 2400);
+    drop(c);
+
+    // A second start changes nothing.
+    let c = store::open(path.to_str().unwrap()).unwrap();
+    assert_eq!(caps_of(&c), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+fn caps_of(c: &Connection) -> i64 {
+    c.query_row(
+        "SELECT count(*) FROM plans WHERE body LIKE '%\"super\":30000%' AND body NOT LIKE '%comida%'",
+        [],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+/// The names the web, the agents and the stored data share.
+#[test]
+fn there_are_nineteen_categories_and_food_is_no_longer_one() {
+    use app::domain::Category;
+    assert_eq!(Category::ALL.len(), 19);
+    assert!(Category::ALL
+        .iter()
+        .all(|k| Category::parse(k.as_str()) == Some(*k)));
+    assert_eq!(Category::parse("comida"), None);
 }

@@ -47,7 +47,7 @@ export function PlanForm({ ctx, month, plan }: { ctx: Ctx; month: string; plan: 
         <button type="button" className="btn add-row" onClick={() => setRows([...rows, { id: next.current++, name: "", cents: null, kind: "other" }])}>Añadir otra parte</button>
       </fieldset>
       <details>
-        <summary>Topes por bolsillo (opcional)</summary>
+        <summary>Topes por categoría (opcional)</summary>
         <div className="caps">{CATEGORIES.map(c => <label key={c}>{NAME[c]}<input name={"cap_" + c} inputMode="decimal" autoComplete="off" defaultValue={asText(plan.caps[c] ?? null)} placeholder="Sin tope" /></label>)}</div>
       </details>
     </Form>

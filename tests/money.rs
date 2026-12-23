@@ -310,7 +310,7 @@ async fn a_new_plan_does_not_rewrite_earlier_months() {
         ),
         (Value::Null, Value::Null, Value::Null, Value::Null)
     );
-    let plan = |salary: i64, cap: i64| json!({"salary_cents": salary, "allocations": [{"name": "Comun", "cents": 80000, "kind": "joint"}], "caps": {"comida": cap}});
+    let plan = |salary: i64, cap: i64| json!({"salary_cents": salary, "allocations": [{"name": "Comun", "cents": 80000, "kind": "joint"}], "caps": {"super": cap}});
     t.ok("PUT", "/api/plan/2026-10", plan(200000, 30000)).await;
     t.ok("PUT", "/api/plan/2026-12", plan(220000, 35000)).await;
     for (month, allowance, from) in [
@@ -331,7 +331,7 @@ async fn a_new_plan_does_not_rewrite_earlier_months() {
     assert_eq!(m["left_cents"], 139000);
     assert_eq!(
         m["pockets"],
-        json!([{"category": "comida", "spent_cents": 0, "cap_cents": 35000, "count": 0}, {"category": "otros", "spent_cents": 1000, "cap_cents": null, "count": 1}])
+        json!([{"category": "super", "spent_cents": 0, "cap_cents": 35000, "count": 0}, {"category": "otros", "spent_cents": 1000, "cap_cents": null, "count": 1}])
     );
 
     let h = t.get("/api/history?months=3").await;
@@ -403,10 +403,10 @@ async fn a_year_adds_up_by_month_category_and_shop() {
     assert_eq!(empty["first_year"], 2026);
 
     for (shop, cents, day, category, kind) in [
-        ("Mercado Río", 9900, "2025-12-31", "comida", "purchase"),
-        ("Mercado Río", 1000, "2026-01-10", "comida", "purchase"),
-        ("MERCADO RIO", 3000, "2026-11-10", "comida", "purchase"),
-        ("Mercado Río", 500, "2026-11-12", "comida", "refund"),
+        ("Mercado Río", 9900, "2025-12-31", "super", "purchase"),
+        ("Mercado Río", 1000, "2026-01-10", "super", "purchase"),
+        ("MERCADO RIO", 3000, "2026-11-10", "super", "purchase"),
+        ("Mercado Río", 500, "2026-11-12", "super", "refund"),
         ("Mercado Río", 200, "2026-12-01", "compras", "purchase"),
         ("Cine", 800, "2026-12-02", "ocio", "purchase"),
         ("Cargo", 90000, "2026-12-03", "otros", "settlement"),
@@ -437,7 +437,7 @@ async fn a_year_adds_up_by_month_category_and_shop() {
     assert_eq!(
         names,
         [
-            ("comida", &json!(3500)),
+            ("super", &json!(3500)),
             ("ocio", &json!(800)),
             ("compras", &json!(200))
         ]
@@ -493,7 +493,7 @@ async fn rules_classify_what_comes_and_what_was_open_only() {
     assert_eq!(
         t.resolve(
             &ids[1],
-            json!({"issue": "category", "category": "comida", "remember": true})
+            json!({"issue": "category", "category": "super", "remember": true})
         )
         .await,
         StatusCode::NO_CONTENT
@@ -506,7 +506,7 @@ async fn rules_classify_what_comes_and_what_was_open_only() {
         .collect();
     assert_eq!(
         categories,
-        [json!("ocio"), json!("comida"), json!("comida"), Value::Null]
+        [json!("ocio"), json!("super"), json!("super"), Value::Null]
     );
     t.iphone(wallet(
         "super ficticio",
@@ -515,7 +515,7 @@ async fn rules_classify_what_comes_and_what_was_open_only() {
         "2026-12-05T10:00:00",
     ))
     .await;
-    assert_eq!(t.all().await[4]["category"], "comida");
+    assert_eq!(t.all().await[4]["category"], "super");
 
     let s = t.get("/api/settings").await;
     assert_eq!(

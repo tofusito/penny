@@ -11,7 +11,7 @@ const byDefault = process.argv.includes("--scenario") ? process.argv[process.arg
 const dist = new URL("../dist/", import.meta.url).pathname;
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".txt": "text/plain" };
-const CATS = ["casa", "comida", "transporte", "ocio", "compras", "salud", "viajes", "otros"];
+const CATS = ["casa", "super", "fuera", "transporte", "moto", "suscripciones", "ocio", "compras", "ropa", "tecnologia", "salud", "deporte", "cuidado", "regalos", "formacion", "mascota", "seguros", "viajes", "otros"];
 const states = new Map();
 const state = name => states.get(name) ?? states.set(name, { ...scenario(name), deleted: new Map(), signed: name !== "clave" }).get(name);
 

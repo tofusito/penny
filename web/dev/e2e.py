@@ -66,7 +66,7 @@ with sync_playwright() as p:
     def shots():
         for width, theme in ((390, "light"), (390, "dark"), (1440, "light"), (1440, "dark")):
             ctx, page = new(width, theme)
-            for view in ("mes", "bolsillos", "bolsillos/ocio", "historial", "ano", "ano/comida", "inversiones", "ahorro", "revisar", "ajustes"):
+            for view in ("mes", "bolsillos", "bolsillos/ocio", "historial", "ano", "ano/super", "inversiones", "ahorro", "revisar", "ajustes"):
                 go(page, view)
                 wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
                 check(f"{width} {theme} {view} fits", wide <= 0, wide)
@@ -77,13 +77,13 @@ with sync_playwright() as p:
         ctx, page = new(record_video_dir=str(out / "video"), record_video_size={"width": 390, "height": 844})
         page.goto(base + "/#/mes")
         page.wait_for_timeout(2600)
-        page.get_by_role("link", name="Bolsillos").click()
+        page.get_by_role("link", name="Categorías").click()
         page.wait_for_timeout(1800)
-        page.locator(".pocket.c-comida").click()
+        page.locator(".bubble.c-super").click()
         page.wait_for_timeout(2000)
         page.locator(".tab-ano").click()
         page.wait_for_timeout(2200)
-        page.locator("a.share.c-comida").click()
+        page.locator("a.share.c-super").click()
         page.wait_for_timeout(2000)
         page.mouse.wheel(0, 500)
         page.wait_for_timeout(1500)
@@ -96,12 +96,12 @@ with sync_playwright() as p:
         check("main figure is what the server says", euros(m["spent_cents"]) in page.locator(".hero").inner_text().replace("\xa0", " "), page.locator(".hero").inner_text())
         check("what is left comes second", f"Te quedan {euros(m['left_cents'])}" in page.locator(".hero").inner_text().replace("\xa0", " ") or m["left_cents"] < 0)
         y = get("/year/2026")
-        for view, whole in (("ano", y), ("ano/comida", next(c for c in y["categories"] if c["category"] == "comida"))):
+        for view, whole in (("ano", y), ("ano/super", next(c for c in y["categories"] if c["category"] == "super"))):
             go(page, view)
             text = page.locator("main").inner_text().replace("\xa0", " ")
             check(f"{view} total and shops", all(euros(x) in text for x in [whole["spent_cents"], *(s["spent_cents"] for s in whole["merchants"][:8])]), text[:300])
         go(page, "bolsillos")
-        text = page.locator(".pockets").inner_text().replace("\xa0", " ")
+        text = page.locator(".overview").inner_text().replace("\xa0", " ")
         for pocket in m["pockets"]:
             check(f"pocket {pocket['category']}", euros(pocket["spent_cents"]) in text, pocket)
         go(page, "historial")
@@ -134,7 +134,7 @@ with sync_playwright() as p:
             elif ask == "¿Con qué pagaste?":
                 page.get_by_role("button", name=re.compile("Diaria")).click()
             elif ask == "¿Cómo lo apunto?":
-                page.locator(".pick", has_text="Compras").click()
+                page.locator(".coin", has_text="Compras").click()
                 page.get_by_role("button", name=re.compile("Diaria")).click()
             elif ask.startswith("¿Qué parte"):
                 page.locator("input[name=mine]").fill("7,00")
@@ -155,7 +155,7 @@ with sync_playwright() as p:
         sheet.get_by_label("Importe").fill("40,00")
         sheet.get_by_label("Comercio", exact=True).fill("Merienda Inventada")
         sheet.locator("input[name=date]").fill("2026-12-22")
-        sheet.locator("select[name=category]").select_option("comida")
+        sheet.locator("select[name=category]").select_option("super")
         sheet.get_by_label("Es un gasto compartido").check()
         sheet.locator("input[name=mine]").fill("10,00")
         page.evaluate("() => { const f = document.querySelector('dialog form'); f.requestSubmit(); f.requestSubmit(); }")
@@ -300,7 +300,7 @@ with sync_playwright() as p:
         go(page, "ahorro")
         check("figures come back", figure.search(main()))
 
-        for old_address, title in (("mes", "Tu mes"), ("bolsillos", "Bolsillos"), ("historial", "Pagos"), ("gastos", "Tu mes"), ("inicio", "Tu mes"), ("patrimonio", "Ahorro")):
+        for old_address, title in (("mes", "Tu mes"), ("bolsillos", "Categorías"), ("historial", "Pagos"), ("gastos", "Tu mes"), ("inicio", "Tu mes"), ("patrimonio", "Ahorro")):
             go(page, old_address)
             check(f"address #/{old_address} works", page.locator("h1").inner_text() == title, page.locator("h1").inner_text())
 

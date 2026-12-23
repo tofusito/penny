@@ -1,9 +1,13 @@
 import type { Category, Payment, Source } from "./contract";
 
-export const CATEGORIES: Category[] = ["casa", "comida", "transporte", "ocio", "compras", "salud", "viajes", "otros"];
+export const CATEGORIES: Category[] = ["casa", "super", "fuera", "transporte", "moto", "suscripciones", "ocio", "compras", "ropa", "tecnologia", "salud", "deporte", "cuidado", "regalos", "formacion", "mascota", "seguros", "viajes", "otros"];
 export const NAME: Record<Category | "none", string> = {
-  casa: "Casa", comida: "Comida", transporte: "Transporte", ocio: "Ocio", compras: "Compras",
-  salud: "Salud", viajes: "Viajes", otros: "Otros", none: "Sin clasificar",
+  casa: "Casa", super: "Súper", fuera: "Comer fuera", transporte: "Transporte", moto: "Moto", suscripciones: "Suscripciones", ocio: "Ocio", compras: "Compras", ropa: "Ropa", tecnologia: "Tecnología", salud: "Salud", deporte: "Deporte", cuidado: "Cuidado personal", regalos: "Regalos", formacion: "Formación", mascota: "Mascota", seguros: "Seguros e impuestos", viajes: "Viajes", otros: "Otros", none: "Sin clasificar",
+};
+/** Biggest first, or in the fixed order while figures are hidden: an order by money gives it away. */
+export const byMoney = <T extends { category: Category | null; spent_cents: number }>(list: T[]) => {
+  const place = (x: T) => (x.category ? CATEGORIES.indexOf(x.category) : CATEGORIES.length);
+  return [...list].sort((a, b) => (hidden() ? place(a) - place(b) : b.spent_cents - a.spent_cents));
 };
 export const SOURCE: Record<Source, string> = { manual: "A mano", wallet: "Cartera del iPhone", notification: "Aviso del banco", email: "Correo", subs: "Suscripciones", other: "Otro origen" };
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];

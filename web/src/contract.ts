@@ -1,5 +1,5 @@
-// Shared contract, v4. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
-export type Category = "casa" | "comida" | "transporte" | "ocio" | "compras" | "salud" | "viajes" | "otros";
+// Shared contract, v8. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
+export type Category = "casa" | "super" | "fuera" | "transporte" | "moto" | "suscripciones" | "ocio" | "compras" | "ropa" | "tecnologia" | "salud" | "deporte" | "cuidado" | "regalos" | "formacion" | "mascota" | "seguros" | "viajes" | "otros";
 export type Kind = "purchase" | "refund" | "settlement" | "transfer";
 export type Source = "manual" | "wallet" | "notification" | "email" | "subs" | "other";
 export type Issue = "duplicate" | "amount" | "fx" | "card" | "share" | "category";

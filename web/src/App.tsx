@@ -14,12 +14,12 @@ import { SettingsView } from "./views/SettingsView";
 import { Investments, Savings } from "./views/Wealth";
 import { YearView } from "./views/YearView";
 
-const VIEWS = { mes: "Tu mes", bolsillos: "Bolsillos", historial: "Pagos", ano: "Tu año", inversiones: "Inversiones", ahorro: "Ahorro", revisar: "Por revisar", ajustes: "Ajustes" } as const;
+const VIEWS = { mes: "Tu mes", bolsillos: "Categorías", historial: "Pagos", ano: "Tu año", inversiones: "Inversiones", ahorro: "Ahorro", revisar: "Por revisar", ajustes: "Ajustes" } as const;
 type View = keyof typeof VIEWS;
 /** Addresses from earlier versions. */
 const MOVED: Record<string, View> = { inicio: "mes", gastos: "mes", patrimonio: "ahorro" };
 /** Three ways to look at the month. */
-const SPENDING = [["mes", "Mes"], ["bolsillos", "Bolsillos"], ["historial", "Pagos"]] as const;
+const SPENDING = [["mes", "Mes"], ["bolsillos", "Categorías"], ["historial", "Pagos"]] as const;
 const spending = (v: View) => SPENDING.some(([x]) => x === v);
 const route = () => {
   const [, v, sub] = location.hash.split("/");

@@ -47,13 +47,14 @@ export function AccountFacts({ a, brief = false }: { a: Account; brief?: boolean
 }
 
 function AccountRow({ a, onOpen }: { a: Account; onOpen: () => void }) {
+  const below = a.value_cents < 0 && !hidden();
   return (
     <li>
       <button className={"account" + (a.investment ? " holding" : "") + (a.closed ? " out" : "")} onClick={onOpen}>
         {a.investment && <HoldingLogo a={a} />}
         <span className="account-main">
-          <span className="account-top"><b>{a.name}</b><b className={"account-value" + (a.value_cents < 0 ? " below" : "")}>{eur(a.value_cents)}</b></span>
-          {a.value_cents < 0 && <span className="why">En descubierto</span>}
+          <span className="account-top"><b>{a.name}</b><b className={"account-value" + (below ? " below" : "")}>{eur(a.value_cents)}</b></span>
+          {below && <span className="why">En descubierto</span>}
           {!a.closed && <AccountFacts a={a} brief />}
         </span>
       </button>
@@ -71,7 +72,7 @@ const percent = (part: number, whole: number) => {
 function Holdings({ live, rows }: { live: Account[]; rows: (of: Account[]) => React.ReactNode }) {
   const all = worth(live);
   return KINDS.map(kind => {
-    const of = live.filter(a => kindOf(a) === kind).sort((a, b) => b.value_cents - a.value_cents), sum = worth(of);
+    const of = live.filter(a => kindOf(a) === kind).sort((a, b) => (hidden() ? a.id - b.id : b.value_cents - a.value_cents)), sum = worth(of);
     return of.length > 0 && (
       <div key={kind} className={"account-group kind " + kind}>
         <div className="kind-top"><h3>{KIND[kind]}</h3><b>{eur(sum)}</b></div>

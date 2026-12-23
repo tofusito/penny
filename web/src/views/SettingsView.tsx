@@ -97,7 +97,7 @@ export function SettingsView({ ctx, month, setMonth, onLeave }: { ctx: Ctx; mont
           setRule(null); ctx.changed({ text: "Regla guardada" });
         }}>
           {rule === "new" && <label>Comercio<input name="merchant" maxLength={120} autoComplete="off" /></label>}
-          <label>Bolsillo<select name="category" defaultValue={rule === "new" ? "comida" : rule.category}>{CATEGORIES.map(c => <option key={c} value={c}>{NAME[c]}</option>)}</select></label>
+          <label>Categoría<select name="category" defaultValue={rule === "new" ? "super" : rule.category}>{CATEGORIES.map(c => <option key={c} value={c}>{NAME[c]}</option>)}</select></label>
         </Form>
       </Sheet>}
       <p className="sr" aria-live="polite">{month !== today().slice(0, 7) ? `Editando el plan de ${monthName(month)}` : ""}</p>

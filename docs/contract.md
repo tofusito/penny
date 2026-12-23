@@ -1,4 +1,6 @@
-# Contract v5
+# Contract v8
+
+v8 (2026-12-23): nineteen categories. `comida` is gone, split into `super` and `fuera`; new `moto`, `suscripciones`, `ropa`, `tecnologia`, `deporte`, `cuidado`, `regalos`, `formacion`, `mascota` and `seguros`. No shape changes. The database goes to version 3 (see "Upgrade").
 
 v5 (2026-12-23): only the person's own cards. An automatic notice with another card makes no payment and answers `ignored`; those already stored are no longer shown. Without any card configured, everything waits for review. No type and no table changes: `payments.untracked` also takes the value 2 (see "Cards").
 
@@ -213,17 +215,17 @@ Dot neither sees these two tools in `tools/list` nor can call them.
 
 ### Upgrade
 
-`user_version` goes from 1 to 2. Before upgrading an existing file, write one consistent copy `copias/antes-v2.db` and stop if it fails. No existing table loses data.
+`user_version` is 3. Before upgrading an older file, write one consistent copy `copias/antes-v3.db` and stop if it fails. No existing table loses data. Version 2 adds net worth. Version 3 splits the food category (`comida`) into `super` (groceries) and `fuera` (eating out): payments, proposals, rules and caps saved as food become `super`.
 
 ## Web sections
 
 Spending comes first; accounts and investments are apart and never show on opening.
 
-- `Mes` (opens first): spent so far, against the month before; things to review; where it goes; latest payments. What is left appears only with a salary, which is optional. `Bolsillos` and `Pagos` are two more ways to look at it.
+- `Mes` (opens first): spent so far, against the month before; things to review; where it goes; latest payments. What is left appears only with a salary, which is optional. `Categorías` and `Pagos` are two more ways to look at it. `Categorías` draws one bubble per category with something in it: the size follows the amount and the ring the part of its cap used. Categories with no spend are listed below. With amounts hidden, all bubbles are the same size, without rings and in the fixed order.
 - `Año`: spent in the year, by month, category and shop. A category opens the same page for itself.
 - `Inversiones`: value, market result, evolution and each holding.
 - `Ahorro`: money accounts, emergency fund and evolution. The total of everything is behind "Ver todo junto".
-- `Revisar`: one payment at a time, with everything that one tap can settle: card and pocket are asked together and saved as soon as both are known, card first. The shop's last payment marks the usual card and pocket; nothing is guessed without one. What was just answered stays on top, with a way to change it and to make it a rule; the rest of the queue is listed below.
+- `Revisar`: one payment at a time, with everything that one tap can settle: card and category are asked together and saved as soon as both are known, card first. The shop's last payment marks the usual card and category; nothing is guessed without one. The six most used categories of the year are in sight and the other thirteen one tap away. What was just answered stays on top, with a way to change it and to make it a rule; the rest of the queue is listed below.
 - `Revisar` and settings: buttons at the top on phones, in the side rail on wide screens.
 
 Addresses: `#/mes`, `#/bolsillos`, `#/bolsillos/{id}`, `#/historial`, `#/historial/{search}`, `#/ano`, `#/ano/{id}`, `#/inversiones`, `#/ahorro`, `#/revisar`, `#/ajustes`. Old ones keep working: `#/inicio` and `#/gastos` open the month, `#/patrimonio` opens savings.

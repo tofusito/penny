@@ -59,7 +59,7 @@ echo '[{"name":"Example","group":"daily","cents":100000,"at":"2026-01-01T12:00:0
 
 ## Upgrading
 
-Before the first start of a new database format, the old data is copied to `/data/copias/antes-v2.db`; if that copy fails, the server does not start and the data is left as it was. The previous version cannot open the upgraded database: to go back, stop the app, replace `/data/app.db` with that copy, delete `app.db-wal` and `app.db-shm` if present, and start the previous version. What was recorded after the upgrade is lost.
+Before the first start of a new database format, the old data is copied to `/data/copias/antes-v3.db`; if that copy fails, the server does not start and the data is left as it was. The previous version cannot open the upgraded database: to go back, stop the app, replace `/data/app.db` with that copy, delete `app.db-wal` and `app.db-shm` if present, and start the previous version. What was recorded after the upgrade is lost.
 
 ## Backups
 

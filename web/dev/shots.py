@@ -5,9 +5,9 @@ from playwright.sync_api import sync_playwright
 
 base, out = sys.argv[1], pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exist_ok=True)
 problems, count = [], 0
-VIEWS = {"mes": "#/mes", "bolsillos": "#/bolsillos", "bolsillo-comida": "#/bolsillos/comida", "historial": "#/historial", "ano": "#/ano", "ano-comida": "#/ano/comida", "inversiones": "#/inversiones", "ahorro": "#/ahorro", "revisar": "#/revisar", "ajustes": "#/ajustes"}
-STATES = [("normal", v) for v in VIEWS] + [("vacio", v) for v in VIEWS if v != "bolsillo-comida"] + [("largo", v) for v in VIEWS if v != "revisar"] + [("error", v) for v in ("mes", "historial", "ano", "inversiones", "ahorro", "revisar")] + [
-    ("negativo", "mes"), ("negativo", "bolsillos"), ("negativo", "ano"), ("negativo", "ahorro"), ("reparto", "mes"), ("sintarjetas", "mes"), ("sintarjetas", "revisar"), ("juntos", "revisar"), ("apretado", "revisar"), ("sintarjetas", "ajustes"), ("devuelto", "mes"), ("devuelto", "ano"), ("caducada", "mes"), ("clave", "mes"), ("undia", "ahorro"), ("uno", "ahorro"), ("uno", "inversiones")]
+VIEWS = {"mes": "#/mes", "bolsillos": "#/bolsillos", "bolsillo-super": "#/bolsillos/super", "historial": "#/historial", "ano": "#/ano", "ano-super": "#/ano/super", "inversiones": "#/inversiones", "ahorro": "#/ahorro", "revisar": "#/revisar", "ajustes": "#/ajustes"}
+STATES = [("normal", v) for v in VIEWS] + [("vacio", v) for v in VIEWS if v != "bolsillo-super"] + [("largo", v) for v in VIEWS if v != "revisar"] + [("error", v) for v in ("mes", "historial", "ano", "inversiones", "ahorro", "revisar")] + [
+    ("negativo", "mes"), ("negativo", "bolsillos"), ("negativo", "ano"), ("negativo", "ahorro"), ("reparto", "mes"), ("sintarjetas", "mes"), ("sintarjetas", "revisar"), ("juntos", "revisar"), ("apretado", "revisar"), ("sintarjetas", "ajustes"), ("devuelto", "mes"), ("devuelto", "bolsillos"), ("devuelto", "ano"), ("caducada", "mes"), ("clave", "mes"), ("undia", "ahorro"), ("uno", "ahorro"), ("uno", "inversiones")]
 ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else []  # one width and theme, and one share of the states, so parts can run at the same time
 if len(sys.argv) > 4: nth, parts = map(int, sys.argv[4].split("/")); STATES = STATES[nth::parts]
 
@@ -15,8 +15,15 @@ OVERFLOW = """() => { const w = document.documentElement.clientWidth, bad = [];
   if (document.documentElement.scrollWidth > w) bad.push('page ' + document.documentElement.scrollWidth + '>' + w);
   for (const e of document.querySelectorAll('body *')) { const r = e.getBoundingClientRect();
     if (r.width > 1 && !e.closest('.sr') && (r.right > w + 1 || r.left < -1)) { bad.push(e.tagName + '.' + e.className + ' ' + Math.round(r.right)); break; } }
-  for (const e of document.querySelectorAll('.amount > span[aria-hidden], .pocket b, .row-money, .split b, dd, td, .share-money, .twin strong, .case strong, .face-money'))
+  for (const e of document.querySelectorAll('.amount > span[aria-hidden], .pocket b, .bubble b, .bubble-name, .coin > span, .unused li span, .row-money, .split b, dd, td, .share-money, .twin strong, .case strong, .face-money'))
     if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') bad.push('clipped ' + e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 30));
+  // Round things: the text stays inside and no word breaks in two.
+  for (const b of document.querySelectorAll('.bubble')) { const c = b.getBoundingClientRect(), r = c.width / 2;
+    for (const t of b.querySelectorAll('b, .bubble-name')) { const x = t.getBoundingClientRect();
+      if ([[x.left, x.top], [x.right, x.top], [x.left, x.bottom], [x.right, x.bottom]].some(([px, py]) => Math.hypot(px - c.left - r, py - c.top - r) > r + 1)) bad.push('leaves its circle ' + t.textContent); } }
+  for (const e of document.querySelectorAll('.bubble-name, .coin > span')) for (const n of e.childNodes) if (n.nodeType === 3)
+    for (const m of n.textContent.matchAll(/\\S+/g)) { const q = document.createRange(); q.setStart(n, m.index); q.setEnd(n, m.index + m[0].length);
+      if (new Set([...q.getClientRects()].map(x => Math.round(x.top))).size > 1) bad.push('broken word ' + m[0]); }
   return bad.slice(0, 4); }"""
 
 def shot(page, tag, name):
@@ -73,11 +80,12 @@ with sync_playwright() as p:
                     for i in range(7):
                         row = page.locator(".waiting .row").nth(i)
                         ask = page.locator("#ask").inner_text()
-                        key = {"¿Es el mismo pago?": "duplicado", "¿Cuánto fue?": "importe", "¿Cuánto fue en euros?": "cambio", "¿Con qué pagaste?": "tarjeta", "¿Qué parte de la devolución es tuya?": "devolucion", "¿A qué bolsillo va?": "categoria"}[ask]
+                        key = {"¿Es el mismo pago?": "duplicado", "¿Cuánto fue?": "importe", "¿Cuánto fue en euros?": "cambio", "¿Con qué pagaste?": "tarjeta", "¿Qué parte de la devolución es tuya?": "devolucion", "¿En qué categoría va?": "categoria"}[ask]
                         shot(page, tag, f"revisar-{key}")
+                        if key == "categoria": page.get_by_role("button", name=re.compile("^Ver las otras")).click(); shot(page, tag, "revisar-todas")
                         if not row.count(): break
                         row.click(); page.wait_for_timeout(200)
-                    page.locator(".pick").first.or_(page.get_by_role("button", name="Toda es mía")).or_(page.get_by_role("button", name="Efectivo")).first.click(); shot(page, tag, "revisar-respondido")
+                    page.locator(".coin").first.or_(page.get_by_role("button", name="Toda es mía")).or_(page.get_by_role("button", name="Efectivo")).first.click(); shot(page, tag, "revisar-respondido")
                 ctx.close()
     browser.close()
 print(f"{count} screenshots")

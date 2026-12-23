@@ -88,8 +88,8 @@ for month, salary in (("2026-07", 215000), ("2026-10", 228000)):
         "salary_cents": salary,
         "allocations": [{"name": "Cuenta común", "cents": 75000, "kind": "joint"},
                         {"name": "Ahorro", "cents": 30000, "kind": "savings"}],
-        "caps": {"comida": 30000, "ocio": 12000, "transporte": 8000, "compras": 15000}})
-for merchant, category in (("Mercado Inventado", "comida"), ("Cafe Ejemplo", "comida"), ("Restaurante Ficticio", "ocio"),
+        "caps": {"super": 30000, "ocio": 12000, "transporte": 8000, "compras": 15000}})
+for merchant, category in (("Mercado Inventado", "super"), ("Cafe Ejemplo", "fuera"), ("Restaurante Ficticio", "ocio"),
                            ("Cine Imaginario", "ocio"), ("Metro Ficticio", "transporte"), ("Gasolinera Inventada", "transporte"),
                            ("Gimnasio Ejemplo", "salud"), ("Farmacia Ficticia", "salud"), ("Luz Imaginaria", "casa"),
                            ("Video Ficticio", "ocio"), ("Tienda Inventada", "compras"), ("Aerolinea Ficticia", "viajes"),

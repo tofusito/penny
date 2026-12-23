@@ -5,6 +5,7 @@ import type { Category, Month } from "../contract";
 import { CATEGORIES, eur, hidden, monthName, NAME } from "../format";
 import { Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { MonthPicker } from "./MonthView";
+import { Bubbles, href, isOver, usedOf, type Item } from "./Bubbles";
 import { Row, type Opened } from "./payments";
 
 export type PocketId = Category | "sin";
@@ -31,7 +32,7 @@ export function Pockets({ ctx, month, setMonth, open: asked, setOpen }: { ctx: C
     return { key: category ?? ("none" as const), spent: p?.spent_cents ?? 0, cap: p?.cap_cents ?? (category ? data?.plan.caps[category] ?? null : null), count: p?.count ?? 0 };
   };
   const card = (id: PocketId) => {
-    const p = pocket(id), over = p.cap !== null && p.spent > p.cap;
+    const p = pocket(id), over = isOver(p);
     return (
       <>
         <span className="pocket-art" style={{ viewTransitionName: "art-" + id }}><Art of={p.key} /></span>
@@ -39,7 +40,7 @@ export function Pockets({ ctx, month, setMonth, open: asked, setOpen }: { ctx: C
           <span className="pocket-name">{NAME[p.key]}</span>
           <b style={{ "--len": eur(p.spent).length } as React.CSSProperties}>{eur(p.spent)}</b>
           {p.cap !== null ? <>
-            {!hidden() && <span className="cap-bar" aria-hidden="true"><span style={{ transform: `scaleX(${p.cap ? Math.min(1, p.spent / p.cap) : p.spent ? 1 : 0})` }} /></span>}
+            {!hidden() && <span className="cap-bar" aria-hidden="true"><span style={{ transform: `scaleX(${usedOf(p.spent, p.cap)})` }} /></span>}
             <span className={"meta" + (over ? " over" : "")}>{over ? "Pasa del tope de " : "Tope "}{eur(p.cap)}</span>
           </> : <span className="meta">{p.count === 0 ? "Vacío" : p.count === 1 ? "Un pago" : `${p.count} pagos`}</span>}
         </span>
@@ -47,10 +48,17 @@ export function Pockets({ ctx, month, setMonth, open: asked, setOpen }: { ctx: C
     );
   };
   const payments = open && data ? data.payments.filter(p => (p.category ?? "sin") === open) : [];
+  // Only what has something in it takes room; the rest waits folded below.
+  const all: Item[] = ids.map(id => ({ id, ...pocket(id) }));
+  const used = all.filter(i => i.count > 0 || i.spent !== 0);
+  if (!hidden()) used.sort((a, b) => b.spent - a.spent);
+  const unused = all.filter(i => !used.includes(i) && i.id !== "sin");
+  const over = used.filter(isOver);
+  const pick = (e: React.MouseEvent, id: PocketId) => { if (e.metaKey || e.ctrlKey || e.detail === 0) return; e.preventDefault(); go(`#/bolsillos/${id}`); };
   return (
     <>
       <div className="title">
-        {open ? <div className="back"><button className="icon-btn" aria-label="Volver a los bolsillos" onClick={e => { if (e.detail === 0) location.hash = "#/bolsillos"; else go("#/bolsillos"); }}><Icon of="left" /></button><h1 tabIndex={-1}>{NAME[open === "sin" ? "none" : open]}</h1></div> : <h1 tabIndex={-1}>Bolsillos</h1>}
+        {open ? <div className="back"><button className="icon-btn" aria-label="Volver a las categorías" onClick={e => { if (e.detail === 0) location.hash = "#/bolsillos"; else go("#/bolsillos"); }}><Icon of="left" /></button><h1 tabIndex={-1}>{NAME[open === "sin" ? "none" : open]}</h1></div> : <h1 tabIndex={-1}>Categorías</h1>}
         <MonthPicker month={month} setMonth={setMonth} />
       </div>
       {error && <Failure text={error} retry={reload} />}
@@ -62,9 +70,15 @@ export function Pockets({ ctx, month, setMonth, open: asked, setOpen }: { ctx: C
               : <Empty art={<Art of={pocket(open).key} />} title={`Sin pagos en ${monthName(month)}`} />}
           </div>
         ) : (
-          <ul className="pockets">{ids.map((id, i) => <li key={id} style={{ "--n": i } as React.CSSProperties}>
-            <a className={`pocket c-${pocket(id).key}`} href={`#/bolsillos/${id}`} onClick={e => { if (e.metaKey || e.ctrlKey || e.detail === 0) return; e.preventDefault(); go(`#/bolsillos/${id}`); }}>{card(id)}</a>
-          </li>)}</ul>
+          <div className="overview">
+            {over.length > 0 && <p className="over-note">{over.map(i => <a key={i.id} href={href(i)}><b>{NAME[i.key]}</b> pasa del tope de {eur(i.cap!)}</a>)}</p>}
+            {used.length ? <Bubbles items={used} open={pick} />
+              : <Empty art={<Art of="none" />} title={`Sin gastos en ${monthName(month)}`} />}
+            {unused.length > 0 && <details className="unused" open={!used.length}>
+              <summary>{unused.length === 1 ? "Una categoría sin gasto" : `${unused.length} categorías sin gasto`}</summary>
+              <ul>{unused.map(i => <li key={i.id}><a href={href(i)} onClick={e => pick(e, i.id)}><span className={`chip c-${i.key}`}><Art of={i.key} /></span><span>{NAME[i.key]}{i.cap !== null && <span className="meta">Tope {eur(i.cap)}</span>}</span></a></li>)}</ul>
+            </details>}
+          </div>
         )}
       </div>}
     </>

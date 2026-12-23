@@ -1,5 +1,6 @@
 """Keyboard walkthrough and user flows against dev/server.mjs, made-up data only.
-Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT"""
+Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|review|hidden|rest]
+The parts can run at the same time, each with its own server."""
 import sys, re
 from playwright.sync_api import sync_playwright
 
@@ -33,436 +34,502 @@ with sync_playwright() as p:
     def settle(page): page.wait_for_load_state("networkidle"); page.wait_for_timeout(350)
     def toast(page): return page.locator(".dock").inner_text()
 
-    # Keyboard: skip link, tab order, sheet focus and return
-    for width in (390, 1440):
-        ctx, page = open_page("/?s=normal#/mes", width)
-        page.keyboard.press("Tab")
-        check(f"{width} first Tab is the skip link", "Saltar al contenido" in focused(page), focused(page))
-        page.keyboard.press("Enter")
-        check(f"{width} skip link lands on the title", focused(page) == "H1:Tu mes", focused(page))
-        page.reload(); settle(page)
-        seen, weak = [], []
-        for _ in range(40):
-            page.keyboard.press("Tab"); f = focused(page)
-            if f == "BODY": break
-            seen.append(f)
-            if outline(page).startswith("none"): weak.append(f)
-        check(f"{width} every stop has a visible outline", not weak, weak)
-        for want in ("Mes anterior", "Añadir pago", "Ver todos los pagos", "Cambiar el reparto"):
-            check(f"{width} reachable by Tab: {want}", any(want in s for s in seen), seen)
-        add = page.get_by_role("button", name="Añadir pago").first
-        add.focus(); page.keyboard.press("Enter"); settle(page)
-        check(f"{width} sheet focuses its title", focused(page) == "H2:Añadir pago", focused(page))
-        inside = []
-        for _ in range(20):
+    def start():
+        # Keyboard: skip link, tab order, sheet focus and return
+        for width in (390, 1440):
+            ctx, page = open_page("/?s=normal#/mes", width)
             page.keyboard.press("Tab")
-            inside.append(page.evaluate("() => !!document.activeElement.closest('dialog') || document.activeElement === document.body"))
-        check(f"{width} Tab stays in the sheet", all(inside))
+            check(f"{width} first Tab is the skip link", "Saltar al contenido" in focused(page), focused(page))
+            page.keyboard.press("Enter")
+            check(f"{width} skip link lands on the title", focused(page) == "H1:Tu mes", focused(page))
+            page.reload(); settle(page)
+            seen, weak = [], []
+            for _ in range(40):
+                page.keyboard.press("Tab"); f = focused(page)
+                if f == "BODY": break
+                seen.append(f)
+                if outline(page).startswith("none"): weak.append(f)
+            check(f"{width} every stop has a visible outline", not weak, weak)
+            for want in ("Mes anterior", "Añadir pago", "Ver todos los pagos", "Cambiar el reparto"):
+                check(f"{width} reachable by Tab: {want}", any(want in s for s in seen), seen)
+            add = page.get_by_role("button", name="Añadir pago").first
+            add.focus(); page.keyboard.press("Enter"); settle(page)
+            check(f"{width} sheet focuses its title", focused(page) == "H2:Añadir pago", focused(page))
+            inside = []
+            for _ in range(20):
+                page.keyboard.press("Tab")
+                inside.append(page.evaluate("() => !!document.activeElement.closest('dialog') || document.activeElement === document.body"))
+            check(f"{width} Tab stays in the sheet", all(inside))
+            page.keyboard.press("Escape"); settle(page)
+            check(f"{width} Escape returns focus to the opener", "Añadir pago" in focused(page) and not page.locator("dialog").count(), focused(page))
+            ctx.close()
+
+        # The month by card
+        ctx, page = open_page("/?s=normal#/mes"); d = page.locator("dialog")
+        faces = page.locator(".purse button")
+        check("one card each, with its finish", [f.get_attribute("class") for f in faces.all()] == ["face steel", "face white", "face graphite"])
+        check("cards fill the column", page.evaluate("() => { const w = document.querySelector('.purse').clientWidth; return w > 300 && [...document.querySelectorAll('.purse .face')].every(f => f.offsetWidth === w); }"))
+        # A raised or focused card must never hide the ones in front of it
+        seen = "() => [...document.querySelectorAll('.purse .face')].every(f => { const r = f.closest('li').getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + 30)?.closest('.face') === f; })"
+        page.locator(".purse").scroll_into_view_if_needed()
+        hidden = [] if page.evaluate(seen) else ["at rest"]
+        for i in range(faces.count()):
+            faces.nth(i).focus(); page.wait_for_timeout(250)
+            if not page.evaluate(seen): hidden.append(f"focus {i}")
+            faces.nth(i).hover(position={"x": 60, "y": 30}); page.wait_for_timeout(250)
+            if not page.evaluate(seen): hidden.append(f"hover {i}")
+        page.mouse.move(0, 0)
+        check("no card hides the next one", not hidden, hidden)
+        m = page.evaluate("async () => { const s = await (await fetch('/api/settings')).json(), t = new Date().toLocaleDateString('sv', { timeZone: 'Europe/Madrid' }).slice(0, 7); return { cards: s.cards, m: await (await fetch('/api/month/' + t)).json() }; }")
+        figure = lambda t: int(re.sub(r"[^0-9-]", "", t.replace("\u2212", "-")))
+        own = [p for p in m["m"]["payments"] if p["counts"] and not p["card_last4"]]
+        value = lambda p: (-1 if p["kind"] == "refund" else 1) * (p["eur_cents"] if p["mine_cents"] is None else p["mine_cents"])
+        shown = sum(figure(t) for t in faces.locator(".face-money").all_inner_texts())
+        check("cards plus cash add up to the month", shown + sum(map(value, own)) == m["m"]["spent_cents"], f'{shown} {m["m"]["spent_cents"]}')
+        faces.first.focus(); page.keyboard.press("Enter"); settle(page)
+        check("a card opens its payments", d.locator(".row").count() > 0 and all("Tarjeta 1111" in t for t in d.locator(".row .meta:first-of-type").all_inner_texts() if "Tarjeta" in t))
         page.keyboard.press("Escape"); settle(page)
-        check(f"{width} Escape returns focus to the opener", "Añadir pago" in focused(page) and not page.locator("dialog").count(), focused(page))
+        check("Escape returns to the card", "Diario" in focused(page), focused(page))
+        faces.first.click(position={"x": 60, "y": 20}); settle(page); d.locator(".row").first.click(); settle(page)
+        check("a payment opens from the card", d.count() == 1 and d.get_by_role("button", name="Editar").count() == 1)
         ctx.close()
 
-    # The month by card
-    ctx, page = open_page("/?s=normal#/mes"); d = page.locator("dialog")
-    faces = page.locator(".purse button")
-    check("one card each, with its finish", [f.get_attribute("class") for f in faces.all()] == ["face steel", "face white", "face graphite"])
-    check("cards fill the column", page.evaluate("() => { const w = document.querySelector('.purse').clientWidth; return w > 300 && [...document.querySelectorAll('.purse .face')].every(f => f.offsetWidth === w); }"))
-    # A raised or focused card must never hide the ones in front of it
-    seen = "() => [...document.querySelectorAll('.purse .face')].every(f => { const r = f.closest('li').getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + 30)?.closest('.face') === f; })"
-    page.locator(".purse").scroll_into_view_if_needed()
-    hidden = [] if page.evaluate(seen) else ["at rest"]
-    for i in range(faces.count()):
-        faces.nth(i).focus(); page.wait_for_timeout(250)
-        if not page.evaluate(seen): hidden.append(f"focus {i}")
-        faces.nth(i).hover(position={"x": 60, "y": 30}); page.wait_for_timeout(250)
-        if not page.evaluate(seen): hidden.append(f"hover {i}")
-    page.mouse.move(0, 0)
-    check("no card hides the next one", not hidden, hidden)
-    m = page.evaluate("async () => { const s = await (await fetch('/api/settings')).json(), t = new Date().toLocaleDateString('sv', { timeZone: 'Europe/Madrid' }).slice(0, 7); return { cards: s.cards, m: await (await fetch('/api/month/' + t)).json() }; }")
-    figure = lambda t: int(re.sub(r"[^0-9-]", "", t.replace("\u2212", "-")))
-    own = [p for p in m["m"]["payments"] if p["counts"] and not p["card_last4"]]
-    value = lambda p: (-1 if p["kind"] == "refund" else 1) * (p["eur_cents"] if p["mine_cents"] is None else p["mine_cents"])
-    shown = sum(figure(t) for t in faces.locator(".face-money").all_inner_texts())
-    check("cards plus cash add up to the month", shown + sum(map(value, own)) == m["m"]["spent_cents"], f'{shown} {m["m"]["spent_cents"]}')
-    faces.first.focus(); page.keyboard.press("Enter"); settle(page)
-    check("a card opens its payments", d.locator(".row").count() > 0 and all("Tarjeta 1111" in t for t in d.locator(".row .meta:first-of-type").all_inner_texts() if "Tarjeta" in t))
-    page.keyboard.press("Escape"); settle(page)
-    check("Escape returns to the card", "Diario" in focused(page), focused(page))
-    faces.first.click(position={"x": 60, "y": 20}); settle(page); d.locator(".row").first.click(); settle(page)
-    check("a payment opens from the card", d.count() == 1 and d.get_by_role("button", name="Editar").count() == 1)
-    ctx.close()
-
-    # Add, validate, double submit, edit, delete, undo
-    ctx, page = open_page("/?s=normal#/mes")
-    page.get_by_role("button", name="Añadir pago").first.click(); settle(page)
-    sheet = page.locator("dialog")
-    sheet.get_by_role("button", name="Añadir pago").click()
-    check("empty amount explains itself", "Escribe el importe" in sheet.inner_text())
-    sheet.get_by_label("Importe").fill("12,50"); sheet.get_by_label("Comercio", exact=True).fill("Kiosco Prueba")
-    # two submits in the same tick: a second Enter after the answer would reach the opener again, which is a new action
-    page.evaluate("() => { const f = document.querySelector('dialog form'); f.requestSubmit(); f.requestSubmit(); }"); settle(page)
-    check("sheet closes after saving", page.locator("dialog").count() == 0)
-    check("double submit sends one POST", page.requests.count("POST /payments") == 1, page.requests)
-    check("add says it happened", "Pago añadido" in toast(page), toast(page))
-    check("new payment is listed", page.get_by_role("button", name=re.compile("Kiosco Prueba")).count() == 1)
-    page.get_by_role("button", name=re.compile("Kiosco Prueba")).click(); page.get_by_role("button", name="Editar").click(); settle(page)
-    sheet.get_by_label("Comercio", exact=True).fill("Kiosco Editado"); sheet.get_by_role("button", name="Guardar cambios").click(); settle(page)
-    check("edit is saved", page.get_by_role("button", name=re.compile("Kiosco Editado")).count() == 1)
-    page.get_by_role("button", name=re.compile("Kiosco Editado")).click(); page.get_by_role("button", name="Borrar").click(); settle(page)
-    check("delete removes it", page.get_by_role("button", name=re.compile("Kiosco Editado")).count() == 0)
-    check("focus after delete is not lost", focused(page) != "BODY", focused(page))
-    page.get_by_role("button", name="Deshacer").focus(); page.wait_for_timeout(9500)
-    check("toast stays while focused", page.get_by_role("button", name="Deshacer").count() == 1)
-    page.keyboard.press("Enter"); settle(page)
-    check("undo restores it", page.get_by_role("button", name=re.compile("Kiosco Editado")).count() == 1)
-    check("focus after undo is not lost", focused(page) != "BODY", focused(page))
-    # Month navigation and pockets by keyboard
-    page.get_by_role("button", name="Mes anterior").click(); settle(page)
-    check("previous month loads", "Noviembre" in page.locator(".months").inner_text())
-    page.get_by_role("button", name="Mes siguiente").click(); settle(page)
-    page.locator(".tab-mes").focus(); page.keyboard.press("Enter"); settle(page)
-    page.get_by_role("link", name="Bolsillos").focus(); page.keyboard.press("Enter"); settle(page)
-    check("new view focuses its title", focused(page) == "H1:Bolsillos", focused(page))
-    page.locator("a.pocket").nth(1).focus(); page.keyboard.press("Enter"); settle(page)
-    check("pocket opens by keyboard", "bolsillos/comida" in page.url and focused(page) == "H1:Comida", focused(page))
-    page.get_by_role("button", name="Volver a los bolsillos").focus(); page.keyboard.press("Enter"); settle(page)
-    check("back by keyboard", page.url.endswith("#/bolsillos") and focused(page) == "H1:Bolsillos", focused(page))
-    page.locator("a.pocket").nth(1).click(); settle(page)
-    check("pocket opens by click", "bolsillos/comida" in page.url)
-    ctx.close()
-
-    # Every kind of review question
-    ctx, page = open_page("/?s=normal#/revisar")
-    answered, kinds = 0, []
-    for _ in range(12):
-        if not page.locator("#ask").count(): break
-        ask = page.locator("#ask").inner_text(); kinds.append(ask); case = page.locator(".case")
-        if ask == "¿Es el mismo pago?": case.get_by_role("button", name="Es el mismo").click()
-        elif ask == "¿Cuánto fue?":
-            case.get_by_label("Importe").fill("9,90"); case.get_by_role("button", name="Guardar importe").click()
-        elif ask == "¿Cuánto fue en euros?":
-            case.get_by_label(re.compile("Lo que te cobraron")).fill("11,40"); case.get_by_role("button", name="Guardar euros").click()
-        elif ask == "¿Con qué pagaste?": case.get_by_role("button", name=re.compile("1111")).click()
-        elif ask == "¿Qué parte de la devolución es tuya?": case.get_by_role("button", name="Toda es mía").click()
-        else:
-            (case.locator(".proposal") if case.locator(".proposal").count() else case.locator(".pick").first).click()
-        settle(page); answered += 1
-        if page.locator("#ask").count(): check(f"focus moves to the next question after {ask}", focused(page).startswith("H2:¿"), focused(page))
-    check("queue ends in 'Todo al día'", "Todo al día" in page.inner_text("main"), kinds)
-    check("all six kinds were asked", len(set(kinds)) == 6, set(kinds))
-    ctx.close()
-    ctx, page = open_page("/?s=normal#/revisar")
-    held = []
-    page.route("**/api/review", lambda r: held.append(r))
-    page.get_by_role("button", name="No es mío, no lo cuentes").click(); page.wait_for_timeout(500)
-    page.get_by_role("button", name="No es mío").click(force=True); page.wait_for_timeout(200)
-    check("an answered card stays shut until it changes", len(held) == 1 and sum("/resolve" in r for r in page.requests) == 1, page.requests)
-    held.pop().continue_(); page.wait_for_timeout(100); page.unroute("**/api/review"); settle(page)
-    before, name = page.locator(".title .meta").inner_text(), page.locator(".case-top b").inner_text()
-    page.get_by_role("button", name="No es mío").click(); settle(page)
-    check("'No es mío' removes the case", page.locator(".title .meta").inner_text() != before)
-    check("and says so", name in page.inner_text(".last") and "no es tuyo" in page.inner_text(".last"), page.inner_text(".last"))
-    page.get_by_role("button", name="Sí es mío").click(); settle(page)
-    check("'Sí es mío' brings it back to the front", page.locator(".title .meta").inner_text() == before and page.locator(".case-top b").inner_text() == name and page.locator(".last").count() == 0)
-    ctx.close()
-
-    # Card and pocket on one screen, with what that shop had last time
-    def review(name="juntos"):
-        ctx, page = open_page(f"/?s={name}#/revisar", expected=True); page.posts = []
-        page.on("request", lambda r: r.method in ("POST", "PUT", "DELETE") and page.posts.append((r.method, r.url.split("/api")[1], r.post_data_json if r.post_data else None)))
-        return ctx, page, page.locator(".case")
-    def bodies(page): return [b for _, u, b in page.posts if u.endswith("/resolve")]
-    pocket = lambda c, n: c.locator(".pick", has_text=n)
-    ctx, page, case = review()
-    check("card and pocket are asked together", page.locator("#ask").inner_text() == "¿Cómo lo apunto?")
-    check("the usual card is chosen and the usual pocket marked", case.locator(".pay[aria-pressed=true]").inner_text().count("Virtual") == 1 and "Última vez" in pocket(case, "Comida").inner_text(), case.inner_text())
-    check("the rest is listed, folded", page.locator(".waiting .row").count() == 5 and page.get_by_role("button", name="Ver los 7").count() == 1, page.inner_text(".waiting"))
-    pocket(case, "Comida").click(); settle(page)
-    check("one tap saves card, then pocket", bodies(page) == [{"issue": "card", "card_last4": "2222"}, {"issue": "category", "category": "comida", "remember": False}], page.posts)
-    check("what was stored stays in sight", "21,35 € en Comida, con Virtual" in page.inner_text(".last").replace("\xa0", " "), page.inner_text(".last"))
-    always = page.get_by_role("button", name="Siempre Mercado del Puente en Comida")
-    always.click(); settle(page)
-    check("'Siempre así' makes the rule", page.posts[-1] == ("PUT", "/rules", {"merchant": "Mercado del Puente", "category": "comida"}) and always.get_attribute("aria-pressed") == "true", page.posts[-1])
-    always.click(); settle(page)
-    check("and a second tap takes it back", page.posts[-1][0] == "DELETE" and always.get_attribute("aria-pressed") == "false", page.posts[-1])
-    page.get_by_role("button", name="Cambiar", exact=True).click(); settle(page)
-    page.locator("dialog select[name=category]").select_option("casa"); page.get_by_role("button", name="Guardar cambios").click(); settle(page)
-    check("'Cambiar' corrects it and the strip follows", "en Casa" in page.inner_text(".last"), page.inner_text(".last"))
-    # A shop without history: nothing is chosen, any order works
-    check("no history, no hints", case.locator(".usual").count() == 0 and case.locator("[aria-pressed=true]").count() == 0)
-    n = len(page.posts); pocket(case, "Ocio").click(); page.wait_for_timeout(200)
-    check("pocket first waits for the card", len(page.posts) == n and "Toca con qué pagaste" in case.inner_text(), page.posts[n:])
-    case.get_by_role("button", name=re.compile("efectivo", re.I)).click(); settle(page)
-    check("then the card saves both", bodies(page)[-2:] == [{"issue": "card", "card_last4": None}, {"issue": "category", "category": "ocio", "remember": False}], page.posts)
-    page.locator(".waiting .row").nth(2).click(); settle(page)
-    check("another one can go first", "Tienda Tres" in case.inner_text() and focused(page).startswith("H2:¿"), case.inner_text())
-    ctx.close()
-    # The pocket fails after the card was stored: the retry sends only the pocket
-    ctx, page, case = review(); lost = []
-    def drop(r):
-        if r.request.post_data_json.get("issue") == "category" and not lost: lost.append(1); return r.abort()
-        r.continue_()
-    page.route("**/resolve", drop)
-    pocket(case, "Comida").click(); settle(page)
-    check("a half save is told and the card is locked", "No hay conexión" in case.inner_text() and case.locator(".pay[aria-disabled=true]").count() == 4, case.inner_text())
-    pocket(case, "Otros").click(); settle(page)
-    check("the retry sends only the pocket", [b["issue"] for b in bodies(page)] == ["card", "category", "category"] and "en Otros, con Virtual" in page.inner_text(".last"), page.posts)
-    ctx.close()
-    # The same half save, but then it turns out not to be ours
-    ctx, page, case = review(); lost.clear(); page.route("**/resolve", drop)
-    pocket(case, "Comida").click(); settle(page)
-    page.get_by_role("button", name="No es mío, no lo cuentes").click(); settle(page)
-    check("'No es mío' still works after a half save", bodies(page)[-1] == {"issue": "category", "action": "not_mine"} and "Ya estaba" not in toast(page) and page.locator(".last").get_by_role("button", name="Sí es mío").count() == 1, page.posts)
-    ctx.close()
-    # Renamed or moved to another month from the strip, it is still there
-    ctx, page, case = review()
-    pocket(case, "Comida").click(); settle(page)
-    for field, value in (("merchant", "Nombre Nuevo"), ("date", "2026-10-05")):
-        page.locator(".last").get_by_role("button", name="Cambiar", exact=True).click(); settle(page)
-        page.locator(f"dialog input[name={field}]").fill(value); page.get_by_role("button", name="Guardar cambios").click(); settle(page)
-        check(f"the strip survives a new {field}", "Nombre Nuevo" in page.locator(".deck").inner_text() and page.locator(".last").get_by_role("button", name="Cambiar", exact=True).count() == 1, page.inner_text("main"))
-    ctx.close()
-    # Bank names without spaces, one question after another, on small phones
-    for width in (320, 360, 390):
-        ctx, page = open_page("/?s=apretado#/revisar", width)
-        wide = lambda: page.evaluate("document.documentElement.scrollWidth") > width
-        bad = ["start"] if wide() else []
-        for i in range(page.locator(".waiting .row").count()):
-            page.locator(".waiting .row").nth(i).click(); settle(page)
-            if wide(): bad.append(page.inner_text("#ask"))
-        check(f"a name without spaces fits at {width}", not bad, bad)
+        # Add, validate, double submit, edit, delete, undo
+        ctx, page = open_page("/?s=normal#/mes")
+        page.get_by_role("button", name="Añadir pago").first.click(); settle(page)
+        sheet = page.locator("dialog")
+        sheet.get_by_role("button", name="Añadir pago").click()
+        check("empty amount explains itself", "Escribe el importe" in sheet.inner_text())
+        sheet.get_by_label("Importe").fill("12,50"); sheet.get_by_label("Comercio", exact=True).fill("Kiosco Prueba")
+        # two submits in the same tick: a second Enter after the answer would reach the opener again, which is a new action
+        page.evaluate("() => { const f = document.querySelector('dialog form'); f.requestSubmit(); f.requestSubmit(); }"); settle(page)
+        check("sheet closes after saving", page.locator("dialog").count() == 0)
+        check("double submit sends one POST", page.requests.count("POST /payments") == 1, page.requests)
+        check("add says it happened", "Pago añadido" in toast(page), toast(page))
+        check("new payment is listed", page.get_by_role("button", name=re.compile("Kiosco Prueba")).count() == 1)
+        page.get_by_role("button", name=re.compile("Kiosco Prueba")).click(); page.get_by_role("button", name="Editar").click(); settle(page)
+        sheet.get_by_label("Comercio", exact=True).fill("Kiosco Editado"); sheet.get_by_role("button", name="Guardar cambios").click(); settle(page)
+        check("edit is saved", page.get_by_role("button", name=re.compile("Kiosco Editado")).count() == 1)
+        page.get_by_role("button", name=re.compile("Kiosco Editado")).click(); page.get_by_role("button", name="Borrar").click(); settle(page)
+        check("delete removes it", page.get_by_role("button", name=re.compile("Kiosco Editado")).count() == 0)
+        check("focus after delete is not lost", focused(page) != "BODY", focused(page))
+        page.get_by_role("button", name="Deshacer").focus(); page.wait_for_timeout(9500)
+        check("toast stays while focused", page.get_by_role("button", name="Deshacer").count() == 1)
+        page.keyboard.press("Enter"); settle(page)
+        check("undo restores it", page.get_by_role("button", name=re.compile("Kiosco Editado")).count() == 1)
+        check("focus after undo is not lost", focused(page) != "BODY", focused(page))
+        # Month navigation and pockets by keyboard
+        page.get_by_role("button", name="Mes anterior").click(); settle(page)
+        check("previous month loads", "Noviembre" in page.locator(".months").inner_text())
+        page.get_by_role("button", name="Mes siguiente").click(); settle(page)
+        page.locator(".tab-mes").focus(); page.keyboard.press("Enter"); settle(page)
+        page.get_by_role("link", name="Categorías").focus(); page.keyboard.press("Enter"); settle(page)
+        check("new view focuses its title", focused(page) == "H1:Categorías", focused(page))
+        page.locator("a.bubble.c-super").focus(); page.keyboard.press("Enter"); settle(page)
+        check("pocket opens by keyboard", "bolsillos/super" in page.url and focused(page) == "H1:Súper", focused(page))
+        page.get_by_role("button", name="Volver a las categorías").focus(); page.keyboard.press("Enter"); settle(page)
+        check("back by keyboard", page.url.endswith("#/bolsillos") and focused(page) == "H1:Categorías", focused(page))
+        page.locator("a.bubble.c-super").click(); settle(page)
+        check("pocket opens by click", "bolsillos/super" in page.url)
         ctx.close()
-    # Answered from another device meanwhile: nothing is overwritten
-    ctx, page, case = review()
-    page.evaluate("fetch('/api/review').then(r => r.json()).then(l => fetch(`/api/payments/${l[0].id}/resolve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ issue: 'card', card_last4: '3333' }) }))"); settle(page)
-    page.posts.clear(); pocket(case, "Comida").click(); settle(page)
-    check("another device's answer wins", [b["issue"] for b in bodies(page)] == ["card"] and page.locator("#ask").inner_text() == "¿A qué bolsillo va?" and "Ya estaba" in toast(page), page.posts)
-    ctx.close()
 
-    # Without cards, what arrives waits and the way out is to add them
-    ctx, page = open_page("/?s=sintarjetas#/revisar"); case = page.locator(".case")
-    check("the ending it came with is shown", "acabada en 1111" in case.inner_text(), case.inner_text())
-    check("cash is not offered when there was a card", case.get_by_role("button", name=re.compile("efectivo", re.I)).count() == 0)
-    case.get_by_role("link", name="Añadir mis tarjetas").click(); settle(page)
-    check("adding cards leads to settings", "#/ajustes" in page.url and "espera en «Por revisar»" in page.inner_text("main"), page.url)
-    page.goto(base + "/#/revisar"); settle(page)
-    page.locator(".waiting .row").first.click(); settle(page)
-    case.get_by_role("button", name=re.compile("efectivo", re.I)).click(); settle(page)
-    check("a payment without card can still be cash", page.locator(".title .meta").inner_text() == "Queda uno", page.inner_text("main"))
-    ctx.close()
+        # Every kind of review question
+        ctx, page = open_page("/?s=normal#/revisar")
+        answered, kinds = 0, []
+        for _ in range(12):
+            if not page.locator("#ask").count(): break
+            ask = page.locator("#ask").inner_text(); kinds.append(ask); case = page.locator(".case")
+            if ask == "¿Es el mismo pago?": case.get_by_role("button", name="Es el mismo").click()
+            elif ask == "¿Cuánto fue?":
+                case.get_by_label("Importe").fill("9,90"); case.get_by_role("button", name="Guardar importe").click()
+            elif ask == "¿Cuánto fue en euros?":
+                case.get_by_label(re.compile("Lo que te cobraron")).fill("11,40"); case.get_by_role("button", name="Guardar euros").click()
+            elif ask == "¿Con qué pagaste?": case.get_by_role("button", name=re.compile("1111")).click()
+            elif ask == "¿Qué parte de la devolución es tuya?": case.get_by_role("button", name="Toda es mía").click()
+            else:
+                (case.locator(".proposal") if case.locator(".proposal").count() else case.locator(".pick").first).click()
+            settle(page); answered += 1
+            if page.locator("#ask").count(): check(f"focus moves to the next question after {ask}", focused(page).startswith("H2:¿"), focused(page))
+        check("queue ends in 'Todo al día'", "Todo al día" in page.inner_text("main"), kinds)
+        check("all six kinds were asked", len(set(kinds)) == 6, set(kinds))
+        ctx.close()
+        ctx, page = open_page("/?s=normal#/revisar")
+        held = []
+        page.route("**/api/review", lambda r: held.append(r))
+        page.get_by_role("button", name="No es mío, no lo cuentes").click(); page.wait_for_timeout(500)
+        page.get_by_role("button", name="No es mío").click(force=True); page.wait_for_timeout(200)
+        check("an answered card stays shut until it changes", len(held) == 1 and sum("/resolve" in r for r in page.requests) == 1, page.requests)
+        held.pop().continue_(); page.wait_for_timeout(100); page.unroute("**/api/review"); settle(page)
+        before, name = page.locator(".title .meta").inner_text(), page.locator(".case-top b").inner_text()
+        page.get_by_role("button", name="No es mío").click(); settle(page)
+        check("'No es mío' removes the case", page.locator(".title .meta").inner_text() != before)
+        check("and says so", name in page.inner_text(".last") and "no es tuyo" in page.inner_text(".last"), page.inner_text(".last"))
+        page.get_by_role("button", name="Sí es mío").click(); settle(page)
+        check("'Sí es mío' brings it back to the front", page.locator(".title .meta").inner_text() == before and page.locator(".case-top b").inner_text() == name and page.locator(".last").count() == 0)
+        ctx.close()
 
-    # Another person's card shows nowhere, and more refunds than purchases read as money back
-    ctx, page = open_page("/?s=normal#/historial")
-    check("another person's card is not in the list", "El Recodo" not in page.inner_text("main") and "no seguida" not in page.inner_text("main"))
-    page.goto(base + "/?s=devuelto#/ano"); settle(page)
-    card = page.locator(".year-card").inner_text().replace("\xa0", " ")
-    check("a year of refunds says money back", "Te han devuelto" in card and "-" not in card.split("€")[0] and "−" not in card.split("€")[0], card)
-    ctx.close()
+        # Bubbles: the size follows the money, the ring its cap, and the empty ones wait folded
+        ctx, page = open_page("/?s=normal#/bolsillos")
+        month = page.evaluate("() => { const d = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid' }).format(new Date()).slice(0, 7); return fetch('/api/month/' + d).then(r => r.json()) }")
+        spent = sorted((p for p in month["pockets"] if p["count"]), key=lambda p: -p["spent_cents"])
+        seen = page.evaluate("() => [...document.querySelectorAll('.bubble')].map(b => ({ id: b.hash.split('/').pop(), w: b.offsetWidth, ring: b.querySelectorAll('.bubble-ring circle').length, part: parseFloat(b.querySelector('.bubble-ring circle + circle')?.getAttribute('stroke-dasharray')) }))")
+        check("a bubble for each category with spend, biggest first", {b["id"] for b in seen} == {p["category"] or "sin" for p in spent} and [b["w"] for b in seen] == sorted((b["w"] for b in seen), reverse=True) and seen[0]["w"] > seen[-1]["w"], seen)
+        rings = {p["category"]: min(100, 100 * p["spent_cents"] / p["cap_cents"]) for p in spent if p["cap_cents"]}
+        check("the ring is the part of the cap used", len(rings) > 2 and {b["id"]: round(b["part"], 3) for b in seen if b["ring"]} == {k: round(v, 3) for k, v in rings.items()}, (seen, rings))
+        page.locator(".unused summary").focus(); page.keyboard.press("Enter")
+        check("the rest are listed below", page.locator(".unused a:visible").count() == 19 - len([p for p in spent if p["category"]]))
+        page.locator(".unused a", has_text="Mascota").focus(); page.keyboard.press("Enter"); settle(page)
+        check("an empty one opens too", focused(page) == "H1:Mascota" and "Sin pagos en" in page.inner_text("main"), focused(page))
+        page.goto(base + "/?s=normal#/bolsillos"); settle(page); page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
+        leak = page.evaluate("() => ({ sizes: new Set([...document.querySelectorAll('.bubbles li')].map(e => e.style.width)).size, rings: document.querySelectorAll('.bubble-ring').length, ids: [...document.querySelectorAll('.bubble')].map(b => b.hash.split('/').pop()), text: document.querySelector('.overview').innerText })")
+        order = [p["category"] or "sin" for p in month["pockets"] if p["count"]]
+        check("hidden amounts do not show in sizes, rings or order", leak["sizes"] == 1 and leak["rings"] == 0 and leak["ids"] == order and not re.search(r"\d+,\d\d", leak["text"]), leak)
+        ctx.close()
+        # Past its cap: said in words, marked, and never more than a full ring
+        ctx, page = open_page("/?s=largo#/bolsillos")
+        check("what passes its cap is said in words", "Súper pasa del tope de" in " ".join(page.inner_text(".over-note").split()) and page.locator(".bubble.c-super .flag").count() == 1 and page.locator(".over-note a").count() == page.locator(".flag").count(), page.inner_text("main")[:300])
+        check("and its ring is full, not more", page.locator(".bubble.c-super .bubble-ring circle + circle").get_attribute("stroke-dasharray") == "100 100")
+        check("every category fits as a bubble", page.locator(".bubble").count() >= 19, page.locator(".bubble").count())
+        ctx.close()
+        # More refunds than spend: a ring with nothing in it, not a full one
+        ctx, page = open_page("/?s=devuelto#/bolsillos")
+        check("a refund fills no ring", page.locator(".bubble.c-compras .bubble-ring circle").count() == 1 and page.locator(".flag").count() == 0, page.inner_html(".bubbles"))
+        ctx.close()
+        # All nineteen can be chosen, the most used first
+        ctx, page = open_page("/?s=juntos#/revisar")
+        use = page.evaluate("() => fetch('/api/year/' + new Date().getFullYear()).then(r => r.json())")["categories"]
+        count = {c["category"]: c["count"] for c in use if c["category"]}
+        ids = lambda sel: page.evaluate("s => [...document.querySelectorAll(s + ' .coin')].map(e => e.className.split('c-').pop())", sel)
+        front = ids(".coins:not(.small)")
+        page.get_by_role("button", name=re.compile("^Ver las otras")).focus(); page.keyboard.press("Enter"); page.wait_for_timeout(200)
+        back = ids(".coins.small")
+        check("nineteen to choose from", len(set(front + back)) == 19 == len(front + back), front + back)
+        check("the most used come first", min(count.get(c, 0) for c in front[:6]) >= max(count.get(c, 0) for c in back), (front, back, count))
+        small = page.evaluate("[...document.querySelectorAll('.coin')].filter(e => e.offsetWidth < 44 || e.offsetHeight < 44).length")
+        check("all easy to hit", small == 0, small)
+        ctx.close()
 
-    # Setup from nothing, then settings
-    ctx, page = open_page("/?s=vacio#/mes")
-    text = page.inner_text("main")
-    check("without a salary the month still shows what is spent", "Llevas gastado" in text and "de tu paga" not in text, text[:200])
-    page.get_by_role("link", name="pon tu nómina en Ajustes").click(); settle(page)
-    page.get_by_label("Nómina al mes, en euros").fill("2.000,00"); page.get_by_label("Euros", exact=True).first.fill("900")
-    page.get_by_role("button", name=re.compile("Guardar desde")).click(); settle(page)
-    page.goto(base + "/#/mes"); settle(page)
-    check("saving the plan adds what is left", "Te quedan 1.100,00" in page.locator(".hero").inner_text().replace("\xa0", " "), page.inner_text("main")[:200])
-    page.goto(base + "/#/ajustes"); settle(page)
-    page.get_by_role("button", name="Añadir tarjeta").click(); d = page.locator("dialog")
-    d.get_by_label("Nombre").fill("Pruebas"); d.get_by_label("Últimas 4 cifras").fill("12"); d.get_by_role("button", name="Guardar tarjeta").click()
-    check("short card ending is refused", "4 últimas cifras" in d.inner_text())
-    d.get_by_label("Últimas 4 cifras").fill("2222"); d.get_by_role("button", name="Guardar tarjeta").click(); settle(page)
-    check("card is added", page.get_by_role("button", name=re.compile("Quitar la tarjeta Pruebas")).count() == 1)
-    page.get_by_role("button", name="Quitar la tarjeta Pruebas").click(); settle(page)
-    check("focus stays after removing a card", focused(page) != "BODY", focused(page))
-    check("card is removed", page.get_by_role("button", name="Quitar la tarjeta Pruebas").count() == 0)
-    page.get_by_role("button", name="Deshacer").click(); settle(page)
-    check("card removal can be undone", page.get_by_role("button", name="Quitar la tarjeta Pruebas").count() == 1)
-    page.get_by_role("button", name="Añadir regla").click(); d.get_by_label("Comercio", exact=True).fill("Kiosco Prueba"); d.get_by_role("button", name="Guardar regla").click(); settle(page)
-    check("rule is added", page.get_by_role("button", name="Quitar la regla de Kiosco Prueba").count() == 1)
-    page.get_by_role("button", name="Quitar la regla de Kiosco Prueba").click(); settle(page)
-    page.get_by_role("button", name="Deshacer").click(); settle(page)
-    check("rule removal can be undone", page.get_by_role("button", name="Quitar la regla de Kiosco Prueba").count() == 1)
-    ctx.close()
+    def review_and_setup():
+        # Card and pocket on one screen, with what that shop had last time
+        def review(name="juntos"):
+            ctx, page = open_page(f"/?s={name}#/revisar", expected=True); page.posts = []
+            page.on("request", lambda r: r.method in ("POST", "PUT", "DELETE") and page.posts.append((r.method, r.url.split("/api")[1], r.post_data_json if r.post_data else None)))
+            return ctx, page, page.locator(".case")
+        def bodies(page): return [b for _, u, b in page.posts if u.endswith("/resolve")]
+        def pocket(c, n):  # the less used ones wait one tap away
+            coin = c.locator(".coin", has_text=n)
+            if not coin.count(): c.get_by_role("button", name=re.compile("^Ver las otras")).click()
+            return coin
+        ctx, page, case = review()
+        check("card and pocket are asked together", page.locator("#ask").inner_text() == "¿Cómo lo apunto?")
+        check("the usual card is chosen and the usual pocket marked", case.locator(".pay[aria-pressed=true]").inner_text().count("Virtual") == 1 and "Última vez" in pocket(case, "Súper").inner_text(), case.inner_text())
+        check("the rest is listed, folded", page.locator(".waiting .row").count() == 5 and page.get_by_role("button", name="Ver los 7").count() == 1, page.inner_text(".waiting"))
+        pocket(case, "Súper").click(); settle(page)
+        check("one tap saves card, then pocket", bodies(page) == [{"issue": "card", "card_last4": "2222"}, {"issue": "category", "category": "super", "remember": False}], page.posts)
+        check("what was stored stays in sight", "21,35 € en Súper, con Virtual" in page.inner_text(".last").replace("\xa0", " "), page.inner_text(".last"))
+        always = page.get_by_role("button", name="Siempre Mercado del Puente en Súper")
+        always.click(); settle(page)
+        check("'Siempre así' makes the rule", page.posts[-1] == ("PUT", "/rules", {"merchant": "Mercado del Puente", "category": "super"}) and always.get_attribute("aria-pressed") == "true", page.posts[-1])
+        always.click(); settle(page)
+        check("and a second tap takes it back", page.posts[-1][0] == "DELETE" and always.get_attribute("aria-pressed") == "false", page.posts[-1])
+        page.get_by_role("button", name="Cambiar", exact=True).click(); settle(page)
+        page.locator("dialog select[name=category]").select_option("casa"); page.get_by_role("button", name="Guardar cambios").click(); settle(page)
+        check("'Cambiar' corrects it and the strip follows", "en Casa" in page.inner_text(".last"), page.inner_text(".last"))
+        # A shop without history: nothing is chosen, any order works
+        check("no history, no hints", case.locator(".usual").count() == 0 and case.locator("[aria-pressed=true]").count() == 0)
+        n = len(page.posts); pocket(case, "Ocio").click(); page.wait_for_timeout(200)
+        check("pocket first waits for the card", len(page.posts) == n and "Toca con qué pagaste" in case.inner_text(), page.posts[n:])
+        case.get_by_role("button", name=re.compile("efectivo", re.I)).click(); settle(page)
+        check("then the card saves both", bodies(page)[-2:] == [{"issue": "card", "card_last4": None}, {"issue": "category", "category": "ocio", "remember": False}], page.posts)
+        page.locator(".waiting .row").nth(2).click(); settle(page)
+        check("another one can go first", "Tienda Tres" in case.inner_text() and focused(page).startswith("H2:¿"), case.inner_text())
+        ctx.close()
+        # The pocket fails after the card was stored: the retry sends only the pocket
+        ctx, page, case = review(); lost = []
+        def drop(r):
+            if r.request.post_data_json.get("issue") == "category" and not lost: lost.append(1); return r.abort()
+            r.continue_()
+        page.route("**/resolve", drop)
+        pocket(case, "Súper").click(); settle(page)
+        check("a half save is told and the card is locked", "No hay conexión" in case.inner_text() and case.locator(".pay[aria-disabled=true]").count() == 4, case.inner_text())
+        pocket(case, "Otros").click(); settle(page)
+        check("the retry sends only the pocket", [b["issue"] for b in bodies(page)] == ["card", "category", "category"] and "en Otros, con Virtual" in page.inner_text(".last"), page.posts)
+        ctx.close()
+        # The same half save, but then it turns out not to be ours
+        ctx, page, case = review(); lost.clear(); page.route("**/resolve", drop)
+        pocket(case, "Súper").click(); settle(page)
+        page.get_by_role("button", name="No es mío, no lo cuentes").click(); settle(page)
+        check("'No es mío' still works after a half save", bodies(page)[-1] == {"issue": "category", "action": "not_mine"} and "Ya estaba" not in toast(page) and page.locator(".last").get_by_role("button", name="Sí es mío").count() == 1, page.posts)
+        ctx.close()
+        # Renamed or moved to another month from the strip, it is still there
+        ctx, page, case = review()
+        pocket(case, "Súper").click(); settle(page)
+        for field, value in (("merchant", "Nombre Nuevo"), ("date", "2026-10-05")):
+            page.locator(".last").get_by_role("button", name="Cambiar", exact=True).click(); settle(page)
+            page.locator(f"dialog input[name={field}]").fill(value); page.get_by_role("button", name="Guardar cambios").click(); settle(page)
+            check(f"the strip survives a new {field}", "Nombre Nuevo" in page.locator(".deck").inner_text() and page.locator(".last").get_by_role("button", name="Cambiar", exact=True).count() == 1, page.inner_text("main"))
+        ctx.close()
+        # Bank names without spaces, one question after another, on small phones
+        for width in (320, 360, 390):
+            ctx, page = open_page("/?s=apretado#/revisar", width)
+            wide = lambda: page.evaluate("document.documentElement.scrollWidth") > width
+            bad = ["start"] if wide() else []
+            for i in range(page.locator(".waiting .row").count()):
+                page.locator(".waiting .row").nth(i).click(); settle(page)
+                if wide(): bad.append(page.inner_text("#ask"))
+            check(f"a name without spaces fits at {width}", not bad, bad)
+            ctx.close()
+        # Answered from another device meanwhile: nothing is overwritten
+        ctx, page, case = review()
+        page.evaluate("fetch('/api/review').then(r => r.json()).then(l => fetch(`/api/payments/${l[0].id}/resolve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ issue: 'card', card_last4: '3333' }) }))"); settle(page)
+        page.posts.clear(); pocket(case, "Súper").click(); settle(page)
+        check("another device's answer wins", [b["issue"] for b in bodies(page)] == ["card"] and page.locator("#ask").inner_text() == "¿En qué categoría va?" and "Ya estaba" in toast(page), page.posts)
+        ctx.close()
 
-    # Payments: search, month filter, older pages
-    ctx, page = open_page("/?s=largo#/historial")
-    n = page.locator(".row").count()
-    page.get_by_role("button", name="Ver pagos anteriores").click(); settle(page)
-    check("older payments are appended", page.locator(".row").count() > n, (n, page.locator(".row").count()))
-    page.get_by_placeholder("Buscar comercio o nota").fill("zzzz"); page.wait_for_timeout(400); settle(page)
-    check("search with no match says so", "Nada coincide" in page.inner_text("main"))
-    page.get_by_role("button", name="Quitar filtros").click(); settle(page)
-    check("filters can be cleared", page.locator(".row").count() > 0)
-    page.get_by_role("combobox", name="Mes", exact=True).select_option(index=2); settle(page)
-    check("a month can be picked", page.locator(".row").count() > 0 and any("month=" in r for r in page.requests), page.requests[-1:])
-    ctx.close()
+        # Without cards, what arrives waits and the way out is to add them
+        ctx, page = open_page("/?s=sintarjetas#/revisar"); case = page.locator(".case")
+        check("the ending it came with is shown", "acabada en 1111" in case.inner_text(), case.inner_text())
+        check("cash is not offered when there was a card", case.get_by_role("button", name=re.compile("efectivo", re.I)).count() == 0)
+        case.get_by_role("link", name="Añadir mis tarjetas").click(); settle(page)
+        check("adding cards leads to settings", "#/ajustes" in page.url and "espera en «Por revisar»" in page.inner_text("main"), page.url)
+        page.goto(base + "/#/revisar"); settle(page)
+        page.locator(".waiting .row").first.click(); settle(page)
+        case.get_by_role("button", name=re.compile("efectivo", re.I)).click(); settle(page)
+        check("a payment without card can still be cash", page.locator(".title .meta").inner_text() == "Queda uno", page.inner_text("main"))
+        ctx.close()
 
-    # Year: from the whole to a category, a month and a shop, and back
-    ctx, page = open_page("/?s=normal#/ano")
-    data = page.evaluate("() => fetch('/api/year/' + new Date().getFullYear()).then(r => r.json())")
-    num = lambda c: f"{c // 100:,}".replace(",", ".") + f",{c % 100:02}"
-    text = page.inner_text("main")
-    check("year shows the total and every category", num(data["spent_cents"]) in page.locator(".year-card .sr").first.inner_text() and all(num(c["spent_cents"]) in text for c in data["categories"]))
-    check("twelve places, only months with data open", page.locator(".slot").count() == 12 and page.locator("button.slot").count() == len(data["months"]))
-    page.locator("a.share.c-comida").focus(); page.keyboard.press("Enter"); settle(page)
-    food = next(c for c in data["categories"] if c["category"] == "comida")
-    check("a category opens on its own", focused(page) == "H1:Comida" and num(food["spent_cents"]) in page.locator(".year-card .sr").first.inner_text(), focused(page))
-    page.locator("button.slot").first.click(); settle(page)
-    check("its month opens that pocket", "bolsillos/comida" in page.url and "Enero" in page.locator(".months").inner_text(), page.url)
-    page.go_back(); settle(page)
-    check("back returns to the category", "ano/comida" in page.url and page.locator("h1").inner_text() == "Comida")
-    page.get_by_role("link", name="Volver al año").click(); settle(page)
-    page.get_by_role("link", name=re.compile("Mercado del Puente")).click(); settle(page)
-    check("a shop opens its payments", page.get_by_role("searchbox").input_value() == "Mercado del Puente" and all("Mercado del Puente" in t for t in page.locator(".row").all_inner_texts()))
-    page.locator(".tab-ano").click(); settle(page)
-    page.get_by_role("button", name="Año anterior").click(); settle(page)
-    check("the year before loads", str(data["year"] - 1) in page.locator(".years").inner_text() and page.locator("button.slot").count() == 12)
-    check("and stops at the first with payments", page.get_by_role("button", name="Año anterior").get_attribute("aria-disabled") == "true")
-    page.goto(base + "/#/historial/%E0%A4%A"); settle(page)
-    check("a broken address opens the plain view", page.locator("h1").inner_text() == "Pagos")
-    ctx.close()
+        # Another person's card shows nowhere, and more refunds than purchases read as money back
+        ctx, page = open_page("/?s=normal#/historial")
+        check("another person's card is not in the list", "El Recodo" not in page.inner_text("main") and "no seguida" not in page.inner_text("main"))
+        page.goto(base + "/?s=devuelto#/ano"); settle(page)
+        card = page.locator(".year-card").inner_text().replace("\xa0", " ")
+        check("a year of refunds says money back", "Te han devuelto" in card and "-" not in card.split("€")[0] and "−" not in card.split("€")[0], card)
+        ctx.close()
 
-    # Password, logout
-    ctx, page = open_page("/?s=clave#/mes", expected=True)
-    check("locked shows the door", "Entra en" in page.inner_text("main"))
-    check("password field is focused", focused(page) == "INPUT:password", focused(page))
-    page.keyboard.type("mal"); page.keyboard.press("Enter"); settle(page)
-    check("wrong password is explained", "Contraseña incorrecta" in page.inner_text("main"))
-    page.get_by_label("Contraseña").fill("clave-pruebas"); page.keyboard.press("Enter"); settle(page)
-    check("right password gets in", page.locator(".hero").count() == 1)
-    page.goto(base + "/#/ajustes"); settle(page); page.get_by_role("button", name="Cerrar sesión").click(); settle(page)
-    check("logout returns to the door", "Entra en" in page.inner_text("main"))
-    ctx.close()
+        # Setup from nothing, then settings
+        ctx, page = open_page("/?s=vacio#/mes")
+        text = page.inner_text("main")
+        check("without a salary the month still shows what is spent", "Llevas gastado" in text and "de tu paga" not in text, text[:200])
+        page.get_by_role("link", name="pon tu nómina en Ajustes").click(); settle(page)
+        page.get_by_label("Nómina al mes, en euros").fill("2.000,00"); page.get_by_label("Euros", exact=True).first.fill("900")
+        page.get_by_role("button", name=re.compile("Guardar desde")).click(); settle(page)
+        page.goto(base + "/#/mes"); settle(page)
+        check("saving the plan adds what is left", "Te quedan 1.100,00" in page.locator(".hero").inner_text().replace("\xa0", " "), page.inner_text("main")[:200])
+        page.goto(base + "/#/ajustes"); settle(page)
+        page.get_by_role("button", name="Añadir tarjeta").click(); d = page.locator("dialog")
+        d.get_by_label("Nombre").fill("Pruebas"); d.get_by_label("Últimas 4 cifras").fill("12"); d.get_by_role("button", name="Guardar tarjeta").click()
+        check("short card ending is refused", "4 últimas cifras" in d.inner_text())
+        d.get_by_label("Últimas 4 cifras").fill("2222"); d.get_by_role("button", name="Guardar tarjeta").click(); settle(page)
+        check("card is added", page.get_by_role("button", name=re.compile("Quitar la tarjeta Pruebas")).count() == 1)
+        page.get_by_role("button", name="Quitar la tarjeta Pruebas").click(); settle(page)
+        check("focus stays after removing a card", focused(page) != "BODY", focused(page))
+        check("card is removed", page.get_by_role("button", name="Quitar la tarjeta Pruebas").count() == 0)
+        page.get_by_role("button", name="Deshacer").click(); settle(page)
+        check("card removal can be undone", page.get_by_role("button", name="Quitar la tarjeta Pruebas").count() == 1)
+        page.get_by_role("button", name="Añadir regla").click(); d.get_by_label("Comercio", exact=True).fill("Kiosco Prueba"); d.get_by_role("button", name="Guardar regla").click(); settle(page)
+        check("rule is added", page.get_by_role("button", name="Quitar la regla de Kiosco Prueba").count() == 1)
+        page.get_by_role("button", name="Quitar la regla de Kiosco Prueba").click(); settle(page)
+        page.get_by_role("button", name="Deshacer").click(); settle(page)
+        check("rule removal can be undone", page.get_by_role("button", name="Quitar la regla de Kiosco Prueba").count() == 1)
+        ctx.close()
 
-    # Server error then retry; offline and back
-    ctx, page = open_page("/?s=normal#/ajustes", expected=True)
-    hits = []
-    def flaky(route):
-        hits.append(1)
-        if len(hits) <= 2: route.fulfill(status=500, content_type="application/json", body='{"error":"Fallo de prueba."}')
-        else: route.continue_()
-    page.route("**/api/month/**", flaky)
-    page.goto(base + "/?x=1#/mes"); settle(page)
-    check("500 is shown", "Fallo de prueba" in page.inner_text("main"), page.inner_text("main")[:200])
-    page.get_by_role("button", name="Reintentar").click(); settle(page)
-    check("retry recovers", page.locator(".hero").count() == 1)
-    ctx.set_offline(True); page.wait_for_timeout(300)
-    check("offline is announced", "Sin conexión" in page.inner_text("main"))
-    page.get_by_role("button", name="Añadir pago").first.click(); page.wait_for_timeout(500)
-    ctx.set_offline(False); settle(page)
-    check("back online clears the notice", "Sin conexión" not in page.inner_text("main"))
-    ctx.close()
+    def hidden():
+        # Nor what the figures would say: past a cap, overspent, refunded, overdrawn or which is bigger
+        for name in ("largo", "negativo", "reparto", "devuelto", "normal"):
+            ctx, page = open_page(f"/?s={name}#/mes")
+            page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
+            for view in ("mes", "bolsillos", "bolsillos/super", "bolsillos/compras", "ano", "ano/compras", "inversiones", "ahorro"):
+                page.goto(base + "/#/" + view); page.reload(); settle(page)
+                marks = page.evaluate("[...document.querySelectorAll('.over, .is-over, .flag, .over-note, .below')].map(e => e.className)")
+                said = re.findall(r"(?i)pasa del tope|te has pasado|supera tu nómina|te han devuelto|en descubierto|al mes\b", page.evaluate("document.querySelector('main').textContent"))
+                check(f"hidden, nothing told on {view} ({name})", not marks and not said, (marks, said))
+                if view in ("mes", "bolsillos", "ano"):
+                    ids = page.evaluate("[...document.querySelectorAll('.share, .bubble')].map(e => e.hash.split('/').pop())")
+                    fixed = "casa super fuera transporte moto suscripciones ocio compras ropa tecnologia salud deporte cuidado regalos formacion mascota seguros viajes otros sin".split()
+                    check(f"hidden, fixed order on {view} ({name})", ids == sorted(ids, key=fixed.index), ids)
+            ctx.close()
 
-    # Net worth: doubtful price with its three answers, split, trade, correction
-    def fund(page, name="Acciones de chips"):
-        data = page.evaluate("() => fetch('/api/networth').then(r => r.json())")
-        return next(a for a in data["accounts"] if a["name"] == name)
-    def open_account(page, name): page.locator("button.account", has_text=name).click(); settle(page)
+    def rest():
+        # Payments: search, month filter, older pages
+        ctx, page = open_page("/?s=largo#/historial")
+        n = page.locator(".row").count()
+        page.get_by_role("button", name="Ver pagos anteriores").click(); settle(page)
+        check("older payments are appended", page.locator(".row").count() > n, (n, page.locator(".row").count()))
+        page.get_by_placeholder("Buscar comercio o nota").fill("zzzz"); page.wait_for_timeout(400); settle(page)
+        check("search with no match says so", "Nada coincide" in page.inner_text("main"))
+        page.get_by_role("button", name="Quitar filtros").click(); settle(page)
+        check("filters can be cleared", page.locator(".row").count() > 0)
+        page.get_by_role("combobox", name="Mes", exact=True).select_option(index=2); settle(page)
+        check("a month can be picked", page.locator(".row").count() > 0 and any("month=" in r for r in page.requests), page.requests[-1:])
+        ctx.close()
 
-    ctx, page = open_page("/?s=normal#/inversiones"); d = page.locator("dialog")
-    kinds = page.locator(".account-group.kind")
-    check("holdings are split into funds, stocks and gold", kinds.locator("h3").all_inner_texts() == ["Fondos", "Acciones", "Oro"], str(kinds.locator("h3").all_inner_texts()))
-    check("each holding is in its group, largest first", [g.locator(".account-top > b:first-child").all_inner_texts() for g in kinds.all()] == [["Fondo mundial", "Plan indexado", "Mercados emergentes", "Fondo nuevo"], ["Acciones de chips", "Apple", "Cervezas del Norte"], ["Lingote de oro"]])
-    cents = lambda t: int(re.sub(r"[^0-9]", "", t))
-    groups = [cents(t) for t in page.locator(".kind-top b").all_inner_texts()]
-    check("group totals add up to their rows", groups == [sum(cents(t) for t in g.locator(".account-value").all_inner_texts()) for g in kinds.all()], str(groups))
-    check("weights are shown", [t.split(" %")[0] for t in page.locator(".kind-weight .meta").all_inner_texts()] == ["62", "28", "10"], str(page.locator(".kind-weight .meta").all_inner_texts()))
-    check("known companies carry a logo and the rest initials", page.locator(".logo:not(.drawn) svg").count() == 2 and page.locator(".logo.letters").inner_text() == "CN")
-    open_account(page, "Acciones de chips")
-    for label in ("Es correcto", "No lo uses", "La acción se ha dividido"):
-        check(f"doubtful price offers: {label}", d.get_by_role("button", name=label, exact=True).count() == 1)
-    d.get_by_role("button", name="La acción se ha dividido").click()
-    check("split is preselected and the units are empty", d.locator("input[value=split]").is_checked() and d.locator("input[name=units]").input_value() == "")
-    d.locator("input[name=units]").fill("45"); d.get_by_role("button", name="Guardar participaciones").click()
-    check("a split with the same units is refused", "después de la división" in d.inner_text())
-    before = fund(page)["investment"]
-    d.locator("input[name=units]").fill("90"); d.get_by_role("button", name="Guardar participaciones").click(); settle(page)
-    after = fund(page)
-    check("split: new units and new price, no false loss", after["investment"]["units"] == "90" and after["investment"]["price"] == "82.60" and after["value_cents"] == 743400, after)
-    check("split: start and added unchanged", all(after["investment"][k] == before[k] for k in ("start_cents", "added_cents")), after)
-    check("split is sent as split", page.requests.count(f"PUT /accounts/{after['id']}/units") == 1)
-    ctx.close()
-    for label, price in (("Es correcto", "82.60"), ("No lo uses", "165.00")):
+        # Year: from the whole to a category, a month and a shop, and back
+        ctx, page = open_page("/?s=normal#/ano")
+        data = page.evaluate("() => fetch('/api/year/' + new Date().getFullYear()).then(r => r.json())")
+        num = lambda c: f"{c // 100:,}".replace(",", ".") + f",{c % 100:02}"
+        text = page.inner_text("main")
+        check("year shows the total and every category", num(data["spent_cents"]) in page.locator(".year-card .sr").first.inner_text() and all(num(c["spent_cents"]) in text for c in data["categories"]))
+        check("twelve places, only months with data open", page.locator(".slot").count() == 12 and page.locator("button.slot").count() == len(data["months"]))
+        page.locator("a.share.c-super").focus(); page.keyboard.press("Enter"); settle(page)
+        food = next(c for c in data["categories"] if c["category"] == "super")
+        check("a category opens on its own", focused(page) == "H1:Súper" and num(food["spent_cents"]) in page.locator(".year-card .sr").first.inner_text(), focused(page))
+        page.locator("button.slot").first.click(); settle(page)
+        check("its month opens that pocket", "bolsillos/super" in page.url and "Enero" in page.locator(".months").inner_text(), page.url)
+        page.go_back(); settle(page)
+        check("back returns to the category", "ano/super" in page.url and page.locator("h1").inner_text() == "Súper")
+        page.get_by_role("link", name="Volver al año").click(); settle(page)
+        page.get_by_role("link", name=re.compile("Mercado del Puente")).click(); settle(page)
+        check("a shop opens its payments", page.get_by_role("searchbox").input_value() == "Mercado del Puente" and all("Mercado del Puente" in t for t in page.locator(".row").all_inner_texts()))
+        page.locator(".tab-ano").click(); settle(page)
+        page.get_by_role("button", name="Año anterior").click(); settle(page)
+        check("the year before loads", str(data["year"] - 1) in page.locator(".years").inner_text() and page.locator("button.slot").count() == 12)
+        check("and stops at the first with payments", page.get_by_role("button", name="Año anterior").get_attribute("aria-disabled") == "true")
+        page.goto(base + "/#/historial/%E0%A4%A"); settle(page)
+        check("a broken address opens the plain view", page.locator("h1").inner_text() == "Pagos")
+        ctx.close()
+
+        # Password, logout
+        ctx, page = open_page("/?s=clave#/mes", expected=True)
+        check("locked shows the door", "Entra en" in page.inner_text("main"))
+        check("password field is focused", focused(page) == "INPUT:password", focused(page))
+        page.keyboard.type("mal"); page.keyboard.press("Enter"); settle(page)
+        check("wrong password is explained", "Contraseña incorrecta" in page.inner_text("main"))
+        page.get_by_label("Contraseña").fill("clave-pruebas"); page.keyboard.press("Enter"); settle(page)
+        check("right password gets in", page.locator(".hero").count() == 1)
+        page.goto(base + "/#/ajustes"); settle(page); page.get_by_role("button", name="Cerrar sesión").click(); settle(page)
+        check("logout returns to the door", "Entra en" in page.inner_text("main"))
+        ctx.close()
+
+        # Server error then retry; offline and back
+        ctx, page = open_page("/?s=normal#/ajustes", expected=True)
+        hits = []
+        def flaky(route):
+            hits.append(1)
+            if len(hits) <= 2: route.fulfill(status=500, content_type="application/json", body='{"error":"Fallo de prueba."}')
+            else: route.continue_()
+        page.route("**/api/month/**", flaky)
+        page.goto(base + "/?x=1#/mes"); settle(page)
+        check("500 is shown", "Fallo de prueba" in page.inner_text("main"), page.inner_text("main")[:200])
+        page.get_by_role("button", name="Reintentar").click(); settle(page)
+        check("retry recovers", page.locator(".hero").count() == 1)
+        ctx.set_offline(True); page.wait_for_timeout(300)
+        check("offline is announced", "Sin conexión" in page.inner_text("main"))
+        page.get_by_role("button", name="Añadir pago").first.click(); page.wait_for_timeout(500)
+        ctx.set_offline(False); settle(page)
+        check("back online clears the notice", "Sin conexión" not in page.inner_text("main"))
+        ctx.close()
+
+        # Net worth: doubtful price with its three answers, split, trade, correction
+        def fund(page, name="Acciones de chips"):
+            data = page.evaluate("() => fetch('/api/networth').then(r => r.json())")
+            return next(a for a in data["accounts"] if a["name"] == name)
+        def open_account(page, name): page.locator("button.account", has_text=name).click(); settle(page)
+
         ctx, page = open_page("/?s=normal#/inversiones"); d = page.locator("dialog")
+        kinds = page.locator(".account-group.kind")
+        check("holdings are split into funds, stocks and gold", kinds.locator("h3").all_inner_texts() == ["Fondos", "Acciones", "Oro"], str(kinds.locator("h3").all_inner_texts()))
+        check("each holding is in its group, largest first", [g.locator(".account-top > b:first-child").all_inner_texts() for g in kinds.all()] == [["Fondo mundial", "Plan indexado", "Mercados emergentes", "Fondo nuevo"], ["Acciones de chips", "Apple", "Cervezas del Norte"], ["Lingote de oro"]])
+        cents = lambda t: int(re.sub(r"[^0-9]", "", t))
+        groups = [cents(t) for t in page.locator(".kind-top b").all_inner_texts()]
+        check("group totals add up to their rows", groups == [sum(cents(t) for t in g.locator(".account-value").all_inner_texts()) for g in kinds.all()], str(groups))
+        check("weights are shown", [t.split(" %")[0] for t in page.locator(".kind-weight .meta").all_inner_texts()] == ["62", "28", "10"], str(page.locator(".kind-weight .meta").all_inner_texts()))
+        check("known companies carry a logo and the rest initials", page.locator(".logo:not(.drawn) svg").count() == 2 and page.locator(".logo.letters").inner_text() == "CN")
         open_account(page, "Acciones de chips")
-        d.get_by_role("button", name=label, exact=True).click(); settle(page)
-        v = fund(page)["investment"]
-        check(f"price answered with {label}", v["price"] == price and v["price_state"] == "ok", v)
+        for label in ("Es correcto", "No lo uses", "La acción se ha dividido"):
+            check(f"doubtful price offers: {label}", d.get_by_role("button", name=label, exact=True).count() == 1)
+        d.get_by_role("button", name="La acción se ha dividido").click()
+        check("split is preselected and the units are empty", d.locator("input[value=split]").is_checked() and d.locator("input[name=units]").input_value() == "")
+        d.locator("input[name=units]").fill("45"); d.get_by_role("button", name="Guardar participaciones").click()
+        check("a split with the same units is refused", "después de la división" in d.inner_text())
+        before = fund(page)["investment"]
+        d.locator("input[name=units]").fill("90"); d.get_by_role("button", name="Guardar participaciones").click(); settle(page)
+        after = fund(page)
+        check("split: new units and new price, no false loss", after["investment"]["units"] == "90" and after["investment"]["price"] == "82.60" and after["value_cents"] == 743400, after)
+        check("split: start and added unchanged", all(after["investment"][k] == before[k] for k in ("start_cents", "added_cents")), after)
+        check("split is sent as split", page.requests.count(f"PUT /accounts/{after['id']}/units") == 1)
+        ctx.close()
+        for label, price in (("Es correcto", "82.60"), ("No lo uses", "165.00")):
+            ctx, page = open_page("/?s=normal#/inversiones"); d = page.locator("dialog")
+            open_account(page, "Acciones de chips")
+            d.get_by_role("button", name=label, exact=True).click(); settle(page)
+            v = fund(page)["investment"]
+            check(f"price answered with {label}", v["price"] == price and v["price_state"] == "ok", v)
+            ctx.close()
+
+        ctx, page = open_page("/?s=normal#/inversiones"); d = page.locator("dialog")
+        for reason, held, field in (("trade", "130", "added_cents"), ("correction", "140", "start_cents")):
+            open_account(page, "Fondo mundial")
+            before = fund(page, "Fondo mundial")["investment"]
+            d.get_by_role("button", name="Cambiar participaciones").click()
+            d.locator("input[name=units]").fill(held); d.get_by_role("button", name="Guardar participaciones").click()
+            check(f"units need a reason ({reason})", "Di por qué" in d.inner_text())
+            d.locator(f"input[value={reason}]").check(); d.get_by_role("button", name="Guardar participaciones").click(); settle(page)
+            after = fund(page, "Fondo mundial")["investment"]
+            check(f"{reason} moves only {field}", after[field] != before[field] and after["market_cents"] == before["market_cents"], (before, after))
+        open_account(page, "Fondo nuevo")
+        d.get_by_role("button", name="Cambiar participaciones").click()
+        check("waiting fund: only correction", d.locator("input[name=reason]").count() == 1 and d.locator("input[value=correction]").is_checked())
+        d.get_by_role("button", name="Volver").click()
+        check("Volver returns to the account and keeps focus", focused(page) == "H2:Fondo nuevo", focused(page))
+        check("waiting fund says up to an hour", "hasta una hora" in d.inner_text())
+        page.keyboard.press("Escape"); settle(page)
+        check("Escape closes and focus returns to the row", "Fondo nuevo" in focused(page), focused(page))
+        # Keyboard only: open, save a balance, undo
+        page.goto(base + "/#/ahorro"); settle(page)
+        page.locator("button.account", has_text="Banco del día a día").focus(); page.keyboard.press("Enter"); settle(page)
+        page.get_by_role("button", name="Poner saldo real").focus(); page.keyboard.press("Enter"); settle(page)
+        check("balance field has the focus", focused(page) == "INPUT:cents", focused(page))
+        page.keyboard.type("999,00"); page.keyboard.press("Enter"); settle(page)
+        check("balance saved by keyboard", fund(page, "Banco del día a día")["value_cents"] == 99900)
+        check("focus after saving is not lost", focused(page) != "BODY", focused(page))
         ctx.close()
 
-    ctx, page = open_page("/?s=normal#/inversiones"); d = page.locator("dialog")
-    for reason, held, field in (("trade", "130", "added_cents"), ("correction", "140", "start_cents")):
-        open_account(page, "Fondo mundial")
-        before = fund(page, "Fondo mundial")["investment"]
-        d.get_by_role("button", name="Cambiar participaciones").click()
-        d.locator("input[name=units]").fill(held); d.get_by_role("button", name="Guardar participaciones").click()
-        check(f"units need a reason ({reason})", "Di por qué" in d.inner_text())
-        d.locator(f"input[value={reason}]").check(); d.get_by_role("button", name="Guardar participaciones").click(); settle(page)
-        after = fund(page, "Fondo mundial")["investment"]
-        check(f"{reason} moves only {field}", after[field] != before[field] and after["market_cents"] == before["market_cents"], (before, after))
-    open_account(page, "Fondo nuevo")
-    d.get_by_role("button", name="Cambiar participaciones").click()
-    check("waiting fund: only correction", d.locator("input[name=reason]").count() == 1 and d.locator("input[value=correction]").is_checked())
-    d.get_by_role("button", name="Volver").click()
-    check("Volver returns to the account and keeps focus", focused(page) == "H2:Fondo nuevo", focused(page))
-    check("waiting fund says up to an hour", "hasta una hora" in d.inner_text())
-    page.keyboard.press("Escape"); settle(page)
-    check("Escape closes and focus returns to the row", "Fondo nuevo" in focused(page), focused(page))
-    # Keyboard only: open, save a balance, undo
-    page.goto(base + "/#/ahorro"); settle(page)
-    page.locator("button.account", has_text="Banco del día a día").focus(); page.keyboard.press("Enter"); settle(page)
-    page.get_by_role("button", name="Poner saldo real").focus(); page.keyboard.press("Enter"); settle(page)
-    check("balance field has the focus", focused(page) == "INPUT:cents", focused(page))
-    page.keyboard.type("999,00"); page.keyboard.press("Enter"); settle(page)
-    check("balance saved by keyboard", fund(page, "Banco del día a día")["value_cents"] == 99900)
-    check("focus after saving is not lost", focused(page) != "BODY", focused(page))
-    ctx.close()
+        # No emergency account: never "covers 0 months"
+        ctx, page = open_page("/?s=normal#/ahorro")
+        open_account(page, "Colchón"); page.get_by_role("button", name="Cerrar cuenta").click(); settle(page)
+        text = page.inner_text("main")
+        check("no emergency account is said", "Aún no hay fondo de emergencia apuntado" in text and "Cubre 0" not in text)
+        ctx.close()
 
-    # No emergency account: never "covers 0 months"
-    ctx, page = open_page("/?s=normal#/ahorro")
-    open_account(page, "Colchón"); page.get_by_role("button", name="Cerrar cuenta").click(); settle(page)
-    text = page.inner_text("main")
-    check("no emergency account is said", "Aún no hay fondo de emergencia apuntado" in text and "Cubre 0" not in text)
-    ctx.close()
+        # Save errors leave everything as it was
+        ctx, page = open_page("/?s=guardar#/inversiones", expected=True); d = page.locator("dialog")
+        open_account(page, "Acciones de chips")
+        d.get_by_role("button", name="Es correcto").click(); settle(page)
+        check("failed answer is explained in the sheet", "No se ha podido guardar" in d.inner_text())
+        ctx.close()
 
-    # Save errors leave everything as it was
-    ctx, page = open_page("/?s=guardar#/inversiones", expected=True); d = page.locator("dialog")
-    open_account(page, "Acciones de chips")
-    d.get_by_role("button", name="Es correcto").click(); settle(page)
-    check("failed answer is explained in the sheet", "No se ha podido guardar" in d.inner_text())
-    ctx.close()
+        # Hidden figures: remembered, and nothing readable in text, labels or charts
+        ctx, page = open_page("/?s=normal#/ahorro")
+        page.get_by_role("button", name="Ocultar cifras").focus(); page.keyboard.press("Enter"); settle(page)
+        for view in ("mes", "bolsillos", "historial", "ano", "ano/super", "inversiones", "ahorro", "revisar", "ajustes"):
+            page.goto(base + "/#/" + view); page.reload(); settle(page)
+            spoken = page.evaluate("""() => [document.body.innerText, ...[...document.querySelectorAll('.sr')].map(e => e.textContent),
+              ...[...document.querySelectorAll('[aria-label],[aria-valuetext],[title],input,select option')].flatMap(e => [e.getAttribute('aria-label'), e.getAttribute('aria-valuetext'), e.title, e.value, e.tagName === 'OPTION' ? e.textContent : ''])].join(' ')""")
+            found = re.findall(r"\d[\d.]*,\d\d|\d+,?\d* ?€", spoken)
+            check(f"hidden figures on {view}", not found, found)
+        page.goto(base + "/#/ano"); settle(page)
+        check("hidden: no month columns or bars", page.locator(".fill, .share-bar").count() == 0 and "Gráfico oculto" in page.inner_text("main"))
+        page.goto(base + "/#/ahorro"); settle(page)
+        check("hidden: no value chart", page.locator(".plot polyline").count() == 0 and "Gráfico oculto" in page.inner_text("main"))
+        ctx.close()
 
-    # Hidden figures: remembered, and nothing readable in text, labels or charts
-    ctx, page = open_page("/?s=normal#/ahorro")
-    page.get_by_role("button", name="Ocultar cifras").focus(); page.keyboard.press("Enter"); settle(page)
-    for view in ("mes", "bolsillos", "historial", "ano", "ano/comida", "inversiones", "ahorro", "revisar", "ajustes"):
-        page.goto(base + "/#/" + view); page.reload(); settle(page)
-        spoken = page.evaluate("""() => [document.body.innerText, ...[...document.querySelectorAll('.sr')].map(e => e.textContent),
-          ...[...document.querySelectorAll('[aria-label],[aria-valuetext],[title],input,select option')].flatMap(e => [e.getAttribute('aria-label'), e.getAttribute('aria-valuetext'), e.title, e.value, e.tagName === 'OPTION' ? e.textContent : ''])].join(' ')""")
-        found = re.findall(r"\d[\d.]*,\d\d|\d+,?\d* ?€", spoken)
-        check(f"hidden figures on {view}", not found, found)
-    page.goto(base + "/#/ano"); settle(page)
-    check("hidden: no month columns or bars", page.locator(".fill, .share-bar").count() == 0 and "Gráfico oculto" in page.inner_text("main"))
-    page.goto(base + "/#/ahorro"); settle(page)
-    check("hidden: no value chart", page.locator(".plot polyline").count() == 0 and "Gráfico oculto" in page.inner_text("main"))
-    ctx.close()
+        # Offline on the savings view
+        ctx, page = open_page("/?s=normal#/ahorro", expected=True)
+        ctx.set_offline(True); page.wait_for_timeout(300)
+        check("offline is announced on savings", "Sin conexión" in page.inner_text("main"))
+        open_account(page, "Banco del día a día"); page.get_by_role("button", name="Poner saldo real").click()
+        page.locator("input[name=cents]").fill("10,00"); page.get_by_role("button", name="Guardar saldo").click(); page.wait_for_timeout(600)
+        check("saving offline is explained", "No hay conexión" in page.locator("dialog").inner_text())
+        ctx.set_offline(False); ctx.close()
 
-    # Offline on the savings view
-    ctx, page = open_page("/?s=normal#/ahorro", expected=True)
-    ctx.set_offline(True); page.wait_for_timeout(300)
-    check("offline is announced on savings", "Sin conexión" in page.inner_text("main"))
-    open_account(page, "Banco del día a día"); page.get_by_role("button", name="Poner saldo real").click()
-    page.locator("input[name=cents]").fill("10,00"); page.get_by_role("button", name="Guardar saldo").click(); page.wait_for_timeout(600)
-    check("saving offline is explained", "No hay conexión" in page.locator("dialog").inner_text())
-    ctx.set_offline(False); ctx.close()
+        # Reduced motion
+        ctx, page = open_page("/?s=normal#/mes", reduced_motion="reduce")
+        check("reduced motion: only fades", page.evaluate("() => [...document.querySelectorAll('.hero-art,.bar')].every(e => getComputedStyle(e).animationName === 'fade')"))
+        check("reduced motion: reels do not roll", page.evaluate("() => getComputedStyle(document.querySelector('.reel>span')).transitionDuration === '0s'"))
+        ctx.close()
 
-    # Reduced motion
-    ctx, page = open_page("/?s=normal#/mes", reduced_motion="reduce")
-    check("reduced motion: only fades", page.evaluate("() => [...document.querySelectorAll('.hero-art,.bar')].every(e => getComputedStyle(e).animationName === 'fade')"))
-    check("reduced motion: reels do not roll", page.evaluate("() => getComputedStyle(document.querySelector('.reel>span')).transitionDuration === '0s'"))
-    ctx.close()
+    parts = {"start": start, "review": review_and_setup, "hidden": hidden, "rest": rest}
+    for name in sys.argv[2:] or parts: parts[name]()
     browser.close()
 
 for x in dict.fromkeys(problems): print(x)

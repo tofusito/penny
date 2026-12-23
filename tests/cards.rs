@@ -138,7 +138,7 @@ async fn without_cards_everything_waits_and_adding_them_settles_it() {
     );
     // Saving the form without touching the card does not decide whose it is.
     let mut form = edit("Mercado", 2000, AT);
-    form["category"] = json!("comida");
+    form["category"] = json!("super");
     t.ok("PUT", &format!("/api/payments/{}", own["id"]), form)
         .await;
     assert_eq!(t.month("2026-12").await["spent_cents"], 0);

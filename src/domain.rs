@@ -15,7 +15,12 @@ macro_rules! words {
         }
     };
 }
-words!(Category { Casa = "casa", Comida = "comida", Transporte = "transporte", Ocio = "ocio", Compras = "compras", Salud = "salud", Viajes = "viajes", Otros = "otros" });
+words!(Category {
+    Casa = "casa", Super = "super", Fuera = "fuera", Transporte = "transporte", Moto = "moto", Suscripciones = "suscripciones",
+    Ocio = "ocio", Compras = "compras", Ropa = "ropa", Tecnologia = "tecnologia", Salud = "salud", Deporte = "deporte",
+    Cuidado = "cuidado", Regalos = "regalos", Formacion = "formacion", Mascota = "mascota", Seguros = "seguros", Viajes = "viajes",
+    Otros = "otros"
+});
 words!(Kind { Purchase = "purchase", Refund = "refund", Settlement = "settlement", Transfer = "transfer" });
 words!(Source { Manual = "manual", Wallet = "wallet", Notification = "notification", Email = "email", Subs = "subs", Other = "other" });
 words!(Issue { Duplicate = "duplicate", Amount = "amount", Fx = "fx", Card = "card", Share = "share", Category = "category" });
