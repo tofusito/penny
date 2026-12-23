@@ -3,7 +3,8 @@ WORKDIR /web
 COPY web/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY web ./
-RUN npm run build
+# The app runs as another user, so it must be able to read files that a strict umask left private.
+RUN npm run build && chmod -R a+rX dist
 
 FROM rust:1-alpine AS src
 RUN apk add --no-cache musl-dev
