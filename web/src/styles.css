@@ -223,7 +223,7 @@ dl:not(.legend){display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16
 /* Cards: one finish each, the same on any theme */
 .steel{background:linear-gradient(135deg,#6C6E75,#54565D);color:#fff}.graphite{background:linear-gradient(135deg,#4C4C4F,#242426);color:#fff}.white{background:linear-gradient(135deg,#FFFFFF,#DADCE3);color:#221B3A}
 .plastic,.face{box-shadow:inset 0 0 0 1px rgb(128 128 140/.45)}
-.purse{display:grid;max-width:420px}.purse li{height:78px}.purse li:last-child{height:auto}.purse li:focus-within{position:relative;z-index:1}
+.purse{display:grid;max-width:420px}.purse li{height:78px}.purse li:last-child{height:auto}.purse li{position:relative}.purse .face:focus-visible{outline-color:currentColor;outline-offset:-5px;border-radius:20px}
 .face{display:grid;grid-template-rows:auto auto 1fr;gap:2px;width:100%;min-height:196px;padding:16px 18px;border-radius:20px;text-align:left;transition:transform .18s var(--out)}
 .purse li+li .face{box-shadow:inset 0 0 0 1px rgb(128 128 140/.45),0 -6px 14px rgb(20 16 34/.16)}
 .face-top{display:flex;justify-content:space-between;gap:12px;min-width:0;font-size:18px}.face-top>b:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

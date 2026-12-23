@@ -67,6 +67,17 @@ with sync_playwright() as p:
     faces = page.locator(".purse button")
     check("one card each, with its finish", [f.get_attribute("class") for f in faces.all()] == ["face steel", "face white", "face graphite"])
     check("cards fill the column", page.evaluate("() => { const w = document.querySelector('.purse').clientWidth; return w > 300 && [...document.querySelectorAll('.purse .face')].every(f => f.offsetWidth === w); }"))
+    # A raised or focused card must never hide the ones in front of it
+    seen = "() => [...document.querySelectorAll('.purse .face')].every(f => { const r = f.closest('li').getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + 30)?.closest('.face') === f; })"
+    page.locator(".purse").scroll_into_view_if_needed()
+    hidden = [] if page.evaluate(seen) else ["at rest"]
+    for i in range(faces.count()):
+        faces.nth(i).focus(); page.wait_for_timeout(250)
+        if not page.evaluate(seen): hidden.append(f"focus {i}")
+        faces.nth(i).hover(position={"x": 60, "y": 30}); page.wait_for_timeout(250)
+        if not page.evaluate(seen): hidden.append(f"hover {i}")
+    page.mouse.move(0, 0)
+    check("no card hides the next one", not hidden, hidden)
     m = page.evaluate("async () => { const s = await (await fetch('/api/settings')).json(), t = new Date().toLocaleDateString('sv', { timeZone: 'Europe/Madrid' }).slice(0, 7); return { cards: s.cards, m: await (await fetch('/api/month/' + t)).json() }; }")
     figure = lambda t: int(re.sub(r"[^0-9-]", "", t.replace("\u2212", "-")))
     own = [p for p in m["m"]["payments"] if p["counts"] and not p["card_last4"]]
