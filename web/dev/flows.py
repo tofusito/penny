@@ -1,5 +1,5 @@
 """Keyboard walkthrough and user flows against dev/server.mjs, made-up data only.
-Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|review|hidden|rest]
+Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|review|hidden|rest|received]
 The parts can run at the same time, each with its own server."""
 import sys, re
 from playwright.sync_api import sync_playwright
@@ -349,6 +349,75 @@ with sync_playwright() as p:
                     check(f"hidden, fixed order on {view} ({name})", ids == sorted(ids, key=fixed.index), ids)
             ctx.close()
 
+    def received():
+        # A part paid back, from the + button: the purchase counts less, in its month and its category
+        month = lambda page: page.evaluate("() => { const d = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid' }).format(new Date()).slice(0, 7); return fetch('/api/month/' + d).then(r => r.json()) }")
+        num = lambda c: f"{c // 100:,}".replace(",", ".") + f",{c % 100:02}"
+        ctx, page = open_page("/?s=normal#/mes", expected=True); sheet = page.locator("dialog")
+        check("nothing came in, nothing is said", "Han entrado" not in page.inner_text("main"))
+        def start(kind):
+            page.get_by_role("button", name="Añadir pago").first.click(); settle(page)
+            sheet.get_by_role("button", name="Ha entrado").click(); sheet.get_by_role("radio", name=kind).check(); settle(page)
+        was = month(page)
+        page.get_by_role("button", name="Añadir pago").first.click(); settle(page)
+        sheet.get_by_role("button", name="Ha entrado").click(); sheet.get_by_role("button", name="Añadir cobro").click()
+        check("it asks what came in", "Elige qué es lo que ha entrado" in sheet.inner_text(), sheet.inner_text())
+        sheet.get_by_role("radio", name="Me pagan su parte").check(); sheet.get_by_label("Importe").fill("20"); sheet.get_by_role("button", name="Añadir cobro").click()
+        check("a part needs its purchase", "Elige qué compra" in sheet.locator(".form-error").inner_text())
+        check("only purchases with room are offered", sheet.locator(".finder .row").count() > 0 and "Café Lorenzo" not in sheet.locator(".finder").inner_text(), sheet.locator(".finder").inner_text())
+        sheet.get_by_label("Buscar la compra").fill("Trenes"); page.wait_for_timeout(400); settle(page)
+        sheet.locator(".finder .row", has_text="Trenes del Valle").first.click()
+        sheet.get_by_label("Quién te paga").fill("Persona Inventada"); sheet.get_by_label("¿En qué cuenta ha entrado?").select_option("1")
+        sheet.get_by_role("button", name="Añadir cobro").click(); settle(page)
+        m = month(page)
+        check("the purchase counts 20 € less", was["spent_cents"] - m["spent_cents"] == 2000 and m["income_cents"] == 0, (was["spent_cents"], m["spent_cents"]))
+        check("and says so", "Cobro añadido" in toast(page) and page.locator(".row", has_text="Persona Inventada").locator(".plus").count() == 1, toast(page))
+        page.goto(base + "/#/ahorro"); settle(page)
+        check("the account grows", page.evaluate("fetch('/api/networth?days=1').then(r => r.json()).then(n => n.accounts.find(a => a.id === 1).money.estimated)"))
+        page.goto(base + "/#/historial"); settle(page)
+        row = page.locator(".row", has_text=re.compile("^Trenes del Valle")).first
+        check("the purchase shows what it counts", "Te cuenta 42,80" in row.inner_text().replace("\xa0", " "), row.inner_text()); row.click(); settle(page)
+        sheet.get_by_role("button", name="Me pagan su parte").click(); settle(page)
+        check("from the purchase it comes chosen", sheet.locator(".chosen").count() == 1 and sheet.locator(".chosen").inner_text().startswith("Trenes del Valle") and sheet.locator("h2").inner_text() == "Añadir cobro")
+        sheet.get_by_label("Importe").fill("50"); sheet.get_by_role("button", name="Añadir cobro").click(); settle(page)
+        check("never more than what is left", "más de lo que queda" in sheet.inner_text()); page.keyboard.press("Escape"); settle(page)
+
+        # A sale: apart from the spending, and it adds to what is left
+        page.goto(base + "/#/mes"); settle(page); was = month(page); start("Un ingreso")
+        check("no card nor category for income", sheet.locator("select[name=card], select[name=category]").count() == 0)
+        sheet.get_by_label("Importe").fill("80"); sheet.get_by_label("De qué es").fill("Venta de prueba"); sheet.get_by_role("button", name="Añadir cobro").click(); settle(page)
+        m = month(page)
+        check("a sale leaves the spending alone", m["spent_cents"] == was["spent_cents"] and m["left_cents"] == was["left_cents"] + 8000 and "Han entrado 80,00" in page.locator(".hero").inner_text().replace("\xa0", " "), page.locator(".hero").inner_text())
+        page.goto(base + "/#/historial"); settle(page); page.get_by_role("button", name="Lo que ha entrado").click(); settle(page)
+        check("the filter shows only money in", page.locator(".row").count() == page.locator(".row .plus").count() == 3, page.inner_text("main"))
+        page.locator(".row", has_text="Venta de prueba").click(); sheet.get_by_role("button", name="Editar").click(); settle(page)
+        check("it is edited as money in", sheet.get_by_role("radio", name="Un ingreso").is_checked() and sheet.locator("h2").inner_text() == "Editar cobro")
+        sheet.get_by_role("button", name="Ha salido").click(); sheet.get_by_role("button", name="Guardar cambios").click(); settle(page)
+        check("and can turn out to be a purchase", page.locator(".row", has_text="Venta de prueba").count() == 0 and month(page)["income_cents"] == 0)
+
+        # A refund, as before
+        page.goto(base + "/#/mes"); settle(page); was = month(page); start("Me devuelven una compra")
+        sheet.get_by_label("Importe").fill("5"); sheet.get_by_label("Comercio", exact=True).fill("Zapatería Lis"); sheet.locator("select[name=category]").select_option("ropa")
+        sheet.get_by_role("button", name="Añadir cobro").click(); settle(page)
+        check("a refund lowers its category", was["spent_cents"] - month(page)["spent_cents"] == 500)
+        ctx.close()
+
+        # What arrives without saying of which purchase waits in the review
+        ctx, page = open_page("/?s=cobros#/revisar"); case = page.locator(".case")
+        check("it asks which purchase", page.locator("#ask").inner_text() == "¿De qué compra es este dinero?", page.locator("#ask").inner_text())
+        n = page.locator(".title .meta").inner_text(); was = month(page)
+        case.locator(".row", has_text="Cena en La Terraza").click(); settle(page)
+        check("one tap answers it", page.locator(".title .meta").inner_text() != n and was["spent_cents"] - month(page)["spent_cents"] == 1200 and "Te pagan 12,00" in page.locator(".last").inner_text().replace("\xa0", " "), page.inner_text("main"))
+        ctx.close()
+        ctx, page = open_page("/?s=cobros#/revisar"); was = month(page)
+        page.get_by_role("button", name="No es de ninguna").click(); settle(page)
+        check("or it becomes income", month(page)["income_cents"] == was["income_cents"] + 1200 and "Han entrado 12,00" in page.locator(".last").inner_text().replace("\xa0", " "), page.locator(".last").inner_text())
+        page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
+        for view in ("mes", "historial", "revisar"):
+            page.goto(base + "/#/" + view); page.reload(); settle(page)
+            check(f"hidden money in on {view}", not re.search(r"\d+,\d\d", page.inner_text("main")), re.findall(r".*\d+,\d\d.*", page.inner_text("main")))
+        ctx.close()
+
     def rest():
         # Payments: search, month filter, older pages
         ctx, page = open_page("/?s=largo#/historial")
@@ -574,7 +643,7 @@ with sync_playwright() as p:
         check("reduced motion: reels do not roll", page.evaluate("() => getComputedStyle(document.querySelector('.reel>span')).transitionDuration === '0s'"))
         ctx.close()
 
-    parts = {"start": start, "review": review_and_setup, "hidden": hidden, "rest": rest}
+    parts = {"start": start, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received}
     for name in sys.argv[2:] or parts: parts[name]()
     browser.close()
 

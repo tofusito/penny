@@ -16,10 +16,17 @@ const states = new Map();
 const state = name => states.get(name) ?? states.set(name, { ...scenario(name), deleted: new Map(), signed: name !== "clave" }).get(name);
 
 function derive(p, s) {
+  // The same rules as the server: paybacks lower their purchase, income is apart.
+  const live = s.payments, of = p.kind === "payback" ? live.find(x => x.id === p.for_payment && !x.excluded) : undefined;
+  if (p.kind === "payback" && !p.excluded) { p.issues = p.issues.filter(i => i !== "purchase"); if (!of) p.issues.push("purchase"); }
+  p.purchase = of ? { id: of.id, occurred_at: of.occurred_at, merchant: of.merchant, eur_cents: of.eur_cents } : null;
+  p.back_cents = p.kind === "purchase" ? live.filter(x => x.kind === "payback" && x.for_payment === p.id && !x.excluded).reduce((t, x) => t + (x.eur_cents ?? 0), 0) : 0;
+  p.own_cents = p.eur_cents === null ? null : Math.max(0, Math.min(p.mine_cents ?? p.eur_cents, p.eur_cents - p.back_cents));
   p.counts = (p.kind === "purchase" || p.kind === "refund") && p.eur_cents !== null && !p.excluded && !p.issues.some(i => i !== "category");
   return p;
 }
-const value = p => (p.kind === "refund" ? -1 : 1) * (p.mine_cents ?? p.eur_cents);
+const value = p => (p.kind === "refund" ? -1 : 1) * p.own_cents;
+const arrived = p => (p.kind === "payback" || p.kind === "income") && !p.excluded && p.issues.every(i => i === "purchase");
 /** Another person's card, told by an automatic notice: kept, but shown nowhere. */
 const shown = p => p.excluded !== "untracked_card" || p.receipts.some(r => r.source === "manual");
 const newest = (a, b) => b.occurred_at.localeCompare(a.occurred_at) || b.id - a.id;
@@ -27,7 +34,7 @@ const sum = list => list.reduce((t, p) => t + value(p), 0);
 /** Spent the month before, up to the same day while `m` is the current month. Null when nothing counted. */
 function before(s, m) {
   const last = shift(m, -1), until = m === today.slice(0, 7) ? last + today.slice(7) : last + "-99";
-  const list = s.payments.filter(p => p.occurred_at.startsWith(last) && derive(p).counts);
+  const list = s.payments.filter(p => p.occurred_at.startsWith(last) && derive(p, s).counts);
   return list.length ? sum(list.filter(p => p.occurred_at.slice(0, 10) <= until)) : null;
 }
 function shops(list) {
@@ -35,7 +42,7 @@ function shops(list) {
   return [...by].map(([merchant, of]) => ({ merchant, spent_cents: sum(of), count: of.length })).sort((a, b) => b.spent_cents - a.spent_cents);
 }
 function year(s, y) {
-  const counted = s.payments.filter(p => derive(p).counts), now = today.slice(0, 7), list = counted.filter(p => p.occurred_at.startsWith(y + "-"));
+  const counted = s.payments.filter(p => derive(p, s).counts), now = today.slice(0, 7), list = counted.filter(p => p.occurred_at.startsWith(y + "-"));
   const months = Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, "0")}`).filter(m => m <= now);
   const first = list.map(p => p.occurred_at.slice(0, 7)).sort()[0], whole = first ? months.filter(m => m >= first && m < now) : [];
   const average = of => whole.length ? Math.round(sum(of.filter(p => whole.includes(p.occurred_at.slice(0, 7)))) / whole.length) : null;
@@ -51,25 +58,34 @@ function month(s, m) {
   const from = Object.keys(s.plans).filter(k => k <= m).sort().at(-1) ?? null;
   const plan = from ? s.plans[from] : { salary_cents: null, allocations: [], caps: {} };
   const list = s.payments.filter(p => shown(p) && p.occurred_at.startsWith(m)).sort(newest);
-  const counted = list.filter(p => derive(p).counts);
+  const counted = list.filter(p => derive(p, s).counts);
   const spent = counted.reduce((t, p) => t + value(p), 0);
+  const income = list.filter(p => p.kind === "income" && arrived(p)).reduce((t, p) => t + p.eur_cents, 0);
   const allowance = plan.salary_cents === null ? null : plan.salary_cents - plan.allocations.reduce((t, a) => t + a.cents, 0);
   const pockets = [...CATS, null].map(c => {
     const of = counted.filter(p => p.category === c);
     return { category: c, spent_cents: of.reduce((t, p) => t + value(p), 0), cap_cents: c ? plan.caps[c] ?? null : null, count: of.length };
   });
   return {
-    month: m, today, plan, plan_from: from, allowance_cents: allowance, spent_cents: spent, previous_cents: before(s, m), left_cents: allowance === null ? null : allowance - spent,
-    pockets, payments: list, review_count: s.payments.filter(p => p.issues.length).length,
+    month: m, today, plan, plan_from: from, allowance_cents: allowance, spent_cents: spent, income_cents: income, previous_cents: before(s, m), left_cents: allowance === null ? null : allowance - spent + income,
+    pockets, payments: list, review_count: s.payments.filter(p => derive(p, s) && p.issues.length).length,
     uncounted_cents: list.filter(p => !p.counts && p.issues.length && p.eur_cents !== null).reduce((t, p) => t + p.eur_cents, 0), password: true,
   };
 }
 function save(s, p, b) {
+  const got = b.kind === "payback" || b.kind === "income", of = s.payments.find(x => x.id === b.purchase_id);
+  if (b.kind === "payback") {
+    if (!of) return "Elige qué compra te están pagando.";
+    const others = s.payments.filter(x => x !== p && x.kind === "payback" && x.for_payment === of.id).reduce((t, x) => t + x.eur_cents, 0);
+    if (b.eur_cents > of.eur_cents - others) return "Te devuelven más de lo que queda de esa compra. Revisa el importe o elige otra.";
+  }
+  if (got) b = { ...b, card_last4: null, category: null, mine_cents: null };
   const known = !b.card_last4 || s.cards.some(c => c.last4 === b.card_last4);
-  const { remember, ...fields } = b;
+  const { remember, purchase_id, ...fields } = b;
+  p.for_payment = b.kind === "payback" ? purchase_id : null;
   Object.assign(p, fields, { excluded: known ? null : "untracked_card", issues: b.eur_cents === null ? ["fx"] : [], duplicate_of: null });
   if (remember && b.category && b.merchant) rule(s, b.merchant, b.category);
-  return derive(p);
+  derive(p, s);
 }
 function rule(s, merchant, category) {
   const old = s.rules.find(r => r.merchant.toLowerCase() === merchant.toLowerCase());
@@ -83,10 +99,11 @@ function account(s, a) {
     return { id, name, group, closed, value_cents: worth, money: null, investment: { ...v, units: v.price === null ? null : v.units, market_cents: worth - v.start_cents - v.added_cents } };
   }
   const { reading, older } = a.money, cards = s.cards.filter(c => c.account_id === a.id).map(c => c.last4);
-  const after = p => derive(p).counts && cards.includes(p.card_last4) && (p.occurred_at.length > 10 ? p.occurred_at > reading.at : p.occurred_at > reading.at.slice(0, 10));
-  const paid = s.payments.filter(after);
-  return { id: a.id, name: a.name, group: a.group, closed: a.closed, value_cents: reading.cents - paid.reduce((t, p) => t + (p.kind === "refund" ? -p.eur_cents : p.eur_cents), 0),
-    money: { estimated: paid.length > 0, reading, can_undo: older.length > 0 }, investment: null };
+  const after = p => derive(p, s).counts && cards.includes(p.card_last4) && (p.occurred_at.length > 10 ? p.occurred_at > reading.at : p.occurred_at > reading.at.slice(0, 10));
+  const when = p => (p.occurred_at.length > 10 ? p.occurred_at > reading.at : p.occurred_at > reading.at.slice(0, 10));
+  const paid = s.payments.filter(after), got = s.payments.filter(p => derive(p, s) && p.account_id === a.id && when(p) && (arrived(p) || (p.kind === "refund" && p.counts)));
+  return { id: a.id, name: a.name, group: a.group, closed: a.closed, value_cents: reading.cents - paid.reduce((t, p) => t + (p.kind === "refund" ? -p.eur_cents : p.eur_cents), 0) + got.reduce((t, p) => t + p.eur_cents, 0),
+    money: { estimated: paid.length + got.length > 0, reading, can_undo: older.length > 0 }, investment: null };
 }
 function networth(s, days) {
   const accounts = s.accounts.map(a => account(s, a)).sort((a, b) => a.closed - b.closed);
@@ -122,19 +139,20 @@ function route(s, method, url, body) {
   }
   if (path === "/payments" && method === "GET") {
     const text = (q.get("q") ?? "").toLowerCase();
-    const all = s.payments.map(p => derive(p)).filter(p => shown(p) && (!text || (p.merchant + " " + p.note).toLowerCase().includes(text))
-      && (!q.get("month") || p.occurred_at.startsWith(q.get("month"))) && (!q.get("category") || p.category === q.get("category"))).sort(newest);
+    const all = s.payments.map(p => derive(p, s)).filter(p => shown(p) && (!text || (p.merchant + " " + p.note).toLowerCase().includes(text))
+      && (!q.get("month") || p.occurred_at.startsWith(q.get("month"))) && (!q.get("category") || p.category === q.get("category"))
+      && (!q.get("flow") || (q.get("flow") === "in" ? ["refund", "payback", "income"].includes(p.kind) : p.kind === "purchase" && p.counts))).sort(newest);
     const at = +q.get("before") || 0, next = all.length > at + 50 ? String(at + 50) : null;
     return [200, { items: all.slice(at, at + 50), next }];
   }
   if (path === "/payments" && method === "POST") {
     const p = payment({ receipts: [{ source: "manual", by: "person", received_at: `${today}T12:00:00`, text: "" }] });
-    p.id = Date.now(); s.payments.push(save(s, p, body)); return [201, { id: p.id }];
+    p.id = Date.now(); const bad = save(s, p, body); if (bad) return [400, { error: bad }]; s.payments.push(p); derive(p, s); return [201, { id: p.id }];
   }
   if ((m = path.match(/^\/payments\/(\d+)$/))) {
     const p = find(m[1]); if (!p) return miss;
-    if (method === "GET") return [200, derive(p)];
-    if (method === "PUT") { save(s, p, body); return [204]; }
+    if (method === "GET") return [200, derive(p, s)];
+    if (method === "PUT") { const bad = save(s, p, body); return bad ? [400, { error: bad }] : [204]; }
     s.deleted.set(p.id, p); s.payments.splice(s.payments.indexOf(p), 1); return [204];
   }
   if ((m = path.match(/^\/payments\/(\d+)\/restore$/))) {
@@ -143,13 +161,13 @@ function route(s, method, url, body) {
   }
   if ((m = path.match(/^\/payments\/(\d+)\/mine$/))) {
     const p = find(m[1]); if (!p) return miss;
-    p.excluded = null; p.issues = p.set_aside ?? p.issues; derive(p); return [204];
+    p.excluded = null; p.issues = p.set_aside ?? p.issues; derive(p, s); return [204];
   }
-  if (path === "/review") return [200, s.payments.filter(p => p.issues.length).sort(newest).map(p => derive(p))];
+  if (path === "/review") return [200, s.payments.filter(p => derive(p, s).issues.length).sort(newest).map(p => derive(p, s))];
   if ((m = path.match(/^\/payments\/(\d+)\/resolve$/))) {
     const p = find(m[1]); if (!p) return miss;
     if (!p.issues.includes(body.issue)) return [409, { error: "Ya estaba resuelto." }];
-    if (body.action === "not_mine") { p.excluded = "person"; p.set_aside = p.issues; p.issues = []; derive(p); return [204]; }
+    if (body.action === "not_mine") { p.excluded = "person"; p.set_aside = p.issues; p.issues = []; derive(p, s); return [204]; }
     p.issues = p.issues.filter(i => i !== body.issue);
     if (body.issue === "duplicate") { if (body.action === "same") s.payments.splice(s.payments.indexOf(p), 1); p.duplicate_of = null; }
     if (body.issue === "category") { p.category = body.category; if (body.remember && p.merchant) rule(s, p.merchant, body.category); }
@@ -157,7 +175,8 @@ function route(s, method, url, body) {
     if (body.issue === "fx") p.eur_cents = body.eur_cents;
     if (body.issue === "card") p.card_last4 = body.card_last4;
     if (body.issue === "share") p.mine_cents = body.mine_cents;
-    derive(p); return [204];
+    if (body.issue === "purchase") { p.for_payment = body.purchase_id; if (!body.purchase_id) p.kind = "income"; }
+    derive(p, s); return [204];
   }
   if ((m = path.match(/^\/plan\/(\d{4}-\d{2})$/))) { s.plans[m[1]] = body; return [204]; }
   if (path === "/networth") return [200, networth(s, +q.get("days") || 90)];

@@ -7,7 +7,7 @@ base, out = sys.argv[1], pathlib.Path(sys.argv[2]); out.mkdir(parents=True, exis
 problems, count = [], 0
 VIEWS = {"mes": "#/mes", "bolsillos": "#/bolsillos", "bolsillo-super": "#/bolsillos/super", "historial": "#/historial", "ano": "#/ano", "ano-super": "#/ano/super", "inversiones": "#/inversiones", "ahorro": "#/ahorro", "revisar": "#/revisar", "ajustes": "#/ajustes"}
 STATES = [("normal", v) for v in VIEWS] + [("vacio", v) for v in VIEWS if v != "bolsillo-super"] + [("largo", v) for v in VIEWS if v != "revisar"] + [("error", v) for v in ("mes", "historial", "ano", "inversiones", "ahorro", "revisar")] + [
-    ("negativo", "mes"), ("negativo", "bolsillos"), ("negativo", "ano"), ("negativo", "ahorro"), ("reparto", "mes"), ("sintarjetas", "mes"), ("sintarjetas", "revisar"), ("juntos", "revisar"), ("apretado", "revisar"), ("sintarjetas", "ajustes"), ("devuelto", "mes"), ("devuelto", "bolsillos"), ("devuelto", "ano"), ("caducada", "mes"), ("clave", "mes"), ("undia", "ahorro"), ("uno", "ahorro"), ("corto", "ahorro"), ("singoles", "ahorro"), ("uno", "inversiones")]
+    ("negativo", "mes"), ("negativo", "bolsillos"), ("negativo", "ano"), ("negativo", "ahorro"), ("reparto", "mes"), ("sintarjetas", "mes"), ("sintarjetas", "revisar"), ("juntos", "revisar"), ("apretado", "revisar"), ("sintarjetas", "ajustes"), ("devuelto", "mes"), ("devuelto", "bolsillos"), ("devuelto", "ano"), ("caducada", "mes"), ("clave", "mes"), ("undia", "ahorro"), ("uno", "ahorro"), ("corto", "ahorro"), ("singoles", "ahorro"), ("uno", "inversiones"), ("cobros", "mes"), ("cobros", "historial"), ("cobros", "revisar")]
 ONLY = sys.argv[3].split(",") if len(sys.argv) > 3 else []  # one width and theme, and one share of the states, so parts can run at the same time
 if len(sys.argv) > 4: nth, parts = map(int, sys.argv[4].split("/")); STATES = STATES[nth::parts]
 
@@ -88,6 +88,14 @@ with sync_playwright() as p:
                         if not row.count(): break
                         row.click(); page.wait_for_timeout(200)
                     page.locator(".coin").first.or_(page.get_by_role("button", name="Toda es mía")).or_(page.get_by_role("button", name="Efectivo")).first.click(); shot(page, tag, "revisar-respondido")
+                if scen == "cobros" and view == "mes":
+                    page.get_by_role("button", name="Añadir pago").first.click(); page.get_by_role("button", name="Ha entrado").click(); shot(page, tag, "hoja-cobro")
+                    page.get_by_role("radio", name="Me pagan su parte").check(); page.get_by_label("Importe").fill("30"); shot(page, tag, "hoja-cobro-parte")
+                    page.locator(".finder .row").first.click(); shot(page, tag, "hoja-cobro-elegida"); page.locator(".sheet").evaluate("e => e.closest('dialog').scrollTo(0, 9999)"); shot(page, tag, "hoja-cobro-final"); page.keyboard.press("Escape")
+                if scen == "cobros" and view == "historial":
+                    page.locator(".row", has_text="Alba").first.click(); shot(page, tag, "hoja-detalle-parte"); page.keyboard.press("Escape")
+                    page.locator(".row", has_text=re.compile("^Cena en La Terraza")).first.click(); shot(page, tag, "hoja-detalle-cena"); page.keyboard.press("Escape")
+                    page.get_by_role("button", name="Lo que ha entrado").click(); shot(page, tag, "cobros-entradas")
                 ctx.close()
     browser.close()
 print(f"{count} screenshots")

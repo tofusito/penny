@@ -11,7 +11,7 @@ const KIND = { graphite: "Crédito", white: "Virtual", steel: "Débito" } as con
 
 export const MiniCard = ({ c }: { c: Card }) => <span className={"plastic " + finish(c)} aria-hidden="true">{c.last4}</span>;
 
-const net = (of: Payment[]) => of.reduce((t, p) => t + (p.counts ? (p.kind === "refund" ? -1 : 1) * (p.mine_cents ?? p.eur_cents ?? 0) : 0), 0);
+const net = (of: Payment[]) => of.reduce((t, p) => t + (p.counts ? (p.kind === "refund" ? -1 : 1) * (p.own_cents ?? 0) : 0), 0);
 const many = (n: number) => (n === 0 ? "sin pagos" : n === 1 ? "un pago" : `${n} pagos`);
 
 function Face({ c, of }: { c: Card; of: Payment[] }) {

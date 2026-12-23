@@ -21,9 +21,15 @@ words!(Category {
     Cuidado = "cuidado", Regalos = "regalos", Formacion = "formacion", Mascota = "mascota", Seguros = "seguros", Viajes = "viajes",
     Otros = "otros"
 });
-words!(Kind { Purchase = "purchase", Refund = "refund", Settlement = "settlement", Transfer = "transfer" });
+words!(Kind {
+    Purchase = "purchase", Refund = "refund", Settlement = "settlement", Transfer = "transfer",
+    // Somebody pays the person their part of a purchase.
+    Payback = "payback",
+    // Money that is new: a sale, a present.
+    Income = "income"
+});
 words!(Source { Manual = "manual", Wallet = "wallet", Notification = "notification", Email = "email", Subs = "subs", Other = "other" });
-words!(Issue { Duplicate = "duplicate", Amount = "amount", Fx = "fx", Card = "card", Share = "share", Category = "category" });
+words!(Issue { Duplicate = "duplicate", Amount = "amount", Fx = "fx", Card = "card", Share = "share", Category = "category", Purchase = "purchase" });
 words!(Excluded { UntrackedCard = "untracked_card", Person = "person" });
 // What each account is for. `reserve` is put aside for the bills and `bills` is where they are charged.
 words!(Group {
@@ -32,12 +38,17 @@ words!(Group {
 
 impl Kind {
     /// Purchases add and refunds subtract. Settlements and transfers move money already counted or still yours.
+    /// A payback lowers its purchase instead, and income is never spending.
     pub fn sign(self) -> i64 {
         match self {
             Kind::Purchase => 1,
             Kind::Refund => -1,
-            Kind::Settlement | Kind::Transfer => 0,
+            Kind::Settlement | Kind::Transfer | Kind::Payback | Kind::Income => 0,
         }
+    }
+    /// Money received that is not a refund: it has no card, category or share.
+    pub fn received(self) -> bool {
+        matches!(self, Kind::Payback | Kind::Income)
     }
 }
 
@@ -50,6 +61,10 @@ pub struct Facts {
     pub amount_cents: Option<i64>,
     pub eur_cents: Option<i64>,
     pub mine_cents: Option<i64>,
+    /// What others have paid back of this purchase.
+    pub back_cents: i64,
+    /// A payback whose purchase is not known, or is gone.
+    pub purchase_open: bool,
     pub has_card: bool,
     /// Entered by the person, who may have paid in cash.
     pub manual: bool,
@@ -68,6 +83,10 @@ pub struct Verdict {
     pub value: i64,
     /// Known euros that would count once the open issues are answered.
     pub waiting: i64,
+    /// The person's part, less what others paid back.
+    pub own: i64,
+    /// Euros that came in as a payback or income. Never part of the spending.
+    pub received: i64,
 }
 
 /// The only place that says whether a payment counts. Totals, pockets, history, review and MCP all use it.
@@ -81,8 +100,11 @@ pub fn judge(f: &Facts) -> Verdict {
         }
         if f.amount_cents.is_none() {
             issues.push(Issue::Amount);
-        } else if f.eur_cents.is_none() && spending {
+        } else if f.eur_cents.is_none() && (spending || f.kind.received()) {
             issues.push(Issue::Fx);
+        }
+        if f.kind == Kind::Payback && f.purchase_open {
+            issues.push(Issue::Purchase);
         }
         if spending {
             if !f.has_card && !f.manual && !f.card_answered {
@@ -96,8 +118,16 @@ pub fn judge(f: &Facts) -> Verdict {
             }
         }
     }
-    let signed = f.kind.sign() * f.mine_cents.or(f.eur_cents).unwrap_or(0);
-    let open = f.excluded.is_none() && !f.deleted && f.kind.sign() != 0 && f.eur_cents.is_some();
+    // What others pay back covers their part first, so a purchase already shared is not lowered twice.
+    let mut own = f.mine_cents.or(f.eur_cents).unwrap_or(0);
+    if let (Kind::Purchase, Some(eur)) = (f.kind, f.eur_cents) {
+        own = own.min((eur - f.back_cents).max(0));
+    }
+    let signed = f.kind.sign() * own;
+    let live = f.excluded.is_none() && !f.deleted;
+    let open = live && f.kind.sign() != 0 && f.eur_cents.is_some();
+    // The money came in even when nobody knows yet which purchase it was for.
+    let arrived = live && f.kind.received() && issues.iter().all(|i| *i == Issue::Purchase);
     let blocked = issues.iter().any(|i| *i != Issue::Category);
     let counts = open && !blocked;
     Verdict {
@@ -105,6 +135,8 @@ pub fn judge(f: &Facts) -> Verdict {
         counts,
         value: if counts { signed } else { 0 },
         waiting: if open && blocked { signed } else { 0 },
+        own,
+        received: f.eur_cents.filter(|_| arrived).unwrap_or(0),
     }
 }
 

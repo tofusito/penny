@@ -179,6 +179,28 @@ with sync_playwright() as p:
         settle(page)
         check("undo brings it back", spent() == 1200, spent())
 
+        # Money that comes in, against the real rules.
+        row.click()
+        page.get_by_role("button", name="Me pagan su parte").click()
+        settle(page)
+        sheet.get_by_label("Importe").fill("35")
+        sheet.get_by_label("Quién te paga").fill("Persona Inventada")
+        sheet.get_by_role("button", name="Añadir cobro").click()
+        settle(page)
+        check("a part paid back leaves only the rest", spent() == 500, spent())
+        page.get_by_role("button", name="Añadir pago").first.click()
+        sheet.get_by_role("button", name="Ha entrado").click()
+        sheet.get_by_role("radio", name="Un ingreso").check()
+        sheet.get_by_label("Importe").fill("80")
+        sheet.get_by_label("De qué es").fill("Venta Inventada")
+        sheet.get_by_role("button", name="Añadir cobro").click()
+        settle(page)
+        check("a sale is told apart", spent() == 500 and "Han entrado 80,00" in page.locator(".hero").inner_text().replace("\xa0", " "), page.locator(".hero").inner_text())
+        go(page, "historial")
+        page.get_by_role("button", name="Lo que ha entrado").click()
+        settle(page)
+        check("the filter reads the same", page.locator(".row", has_text="Venta Inventada").count() == 1 and page.locator(".row", has_text="Persona Inventada").count() == 1 and page.locator(".row", has_text="Merienda").count() == 1, page.locator("main").inner_text())
+
         # Settings: an earlier month keeps its plan, a new card includes what it had paid.
         old = get("/month/2026-11")["left_cents"]
         left = get(f"/month/{NOW}")["left_cents"]

@@ -53,6 +53,7 @@ function Hero({ m }: { m: Month }) {
         <p id="hero-label">{m.spent_cents < 0 && !hidden() ? "Te han devuelto" : now ? "Llevas gastado" : `Gastaste en ${monthName(m.month)}`}</p>
         <Amount cents={Math.abs(m.spent_cents)} />
         {more !== null && !hidden() && <p className="hero-sub">{more === 0 ? "Lo mismo que" : `${eur(Math.abs(more))} ${more > 0 ? "más" : "menos"} que`} en {before}{now ? " a estas alturas" : ""}</p>}
+        {m.income_cents > 0 && <p className="hero-sub hero-in">Han entrado {eur(m.income_cents)}</p>}
         {left !== null && <p className="hero-sub hero-left">{m.allowance_cents! < 0 ? `El reparto supera tu nómina en ${eur(-m.allowance_cents!)}` : left < 0 ? `Te has pasado ${eur(-left)} de tu paga` : `Te quedan ${eur(left)} de tu paga`}</p>}
       </div>
     </section>
@@ -118,8 +119,8 @@ function Body({ ctx, m, setOpen }: { ctx: Ctx; m: Month; setOpen: (o: Opened) =>
 function Split({ m }: { m: Month }) {
   const allowance = m.allowance_cents!, salary = m.plan.salary_cents!;
   const parts = m.plan.allocations.map((a, i) => ({ key: "a" + i, name: a.name, cents: a.cents, cls: a.kind }));
-  const spent = Math.max(0, Math.min(m.spent_cents, allowance));
-  const bar = [...parts, { key: "spent", name: "Gastado", cents: spent, cls: "spent" }, { key: "free", name: "Libre", cents: Math.max(0, allowance - spent), cls: "free" }].filter(x => x.cents > 0);
+  const purse = Math.max(0, allowance) + m.income_cents, spent = Math.max(0, Math.min(m.spent_cents, purse));
+  const bar = [...parts, { key: "spent", name: "Gastado", cents: spent, cls: "spent" }, { key: "free", name: "Libre", cents: purse - spent, cls: "free" }].filter(x => x.cents > 0);
   return (
     <section className="split" aria-labelledby="split">
       <div className="split-head"><h2 id="split">Nómina</h2><b>{eur(salary)}</b></div>
@@ -127,6 +128,7 @@ function Split({ m }: { m: Month }) {
       <dl className="legend">
         {parts.map(x => <div key={x.key}><dt><i className={"seg-" + x.cls} />{x.name}</dt><dd>{eur(x.cents)}</dd></div>)}
         <div><dt><i className="seg-free" />Paga personal</dt><dd>{eur(allowance)}</dd></div>
+        {m.income_cents > 0 && <div><dt><i className="seg-free" />Ha entrado</dt><dd>+{eur(m.income_cents)}</dd></div>}
         <div className="strong"><dt><i className="seg-spent" />Gastado</dt><dd>{eur(m.spent_cents)}</dd></div>
       </dl>
       <a className="link" href="#/ajustes">Cambiar el reparto</a>

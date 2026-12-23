@@ -39,9 +39,16 @@ fn rows(c: &Connection, tables: &[impl std::fmt::Display]) -> Vec<Vec<Vec<Value>
         .iter()
         .map(|table| {
             let mut q = c.prepare(&format!("SELECT * FROM {table}")).unwrap();
-            let n = q.column_count();
+            // What version 5 added has nothing to be compared with.
+            let kept: Vec<usize> = q
+                .column_names()
+                .iter()
+                .enumerate()
+                .filter(|(_, name)| !["for_payment", "account_id"].contains(name))
+                .map(|(i, _)| i)
+                .collect();
             let rows = q
-                .query_map([], |r| (0..n).map(|i| r.get(i)).collect())
+                .query_map([], |r| kept.iter().map(|i| r.get(*i)).collect())
                 .unwrap();
             rows.map(Result::unwrap).collect()
         })
@@ -57,13 +64,13 @@ fn version(path: &Path) -> i64 {
 #[test]
 fn nothing_is_lost_and_a_copy_of_the_old_data_stays() {
     let dir = old_database("upgrade");
-    let (path, copy) = (dir.join("app.db"), dir.join("copias/antes-v4.db"));
+    let (path, copy) = (dir.join("app.db"), dir.join("copias/antes-v5.db"));
     let before = contents(&Connection::open(&path).unwrap());
     assert!(before.iter().all(|t| !t.is_empty()));
 
     let c = store::open(path.to_str().unwrap()).unwrap();
     assert_eq!(contents(&c), before);
-    assert_eq!(version(&path), 4);
+    assert_eq!(version(&path), 5);
     assert_eq!(version(&copy), 1, "the previous version can read the copy");
     assert_eq!(contents(&Connection::open(&copy).unwrap()), before);
     // What the app reads from the old data still works.
@@ -109,7 +116,7 @@ fn a_new_installation_needs_no_copy() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("app.db");
     store::open(path.to_str().unwrap()).unwrap();
-    assert_eq!(version(&path), 4);
+    assert_eq!(version(&path), 5);
     assert!(!dir.join("copias").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -167,8 +174,8 @@ fn food_becomes_groceries_everywhere_and_the_rest_stays() {
     drop(c);
 
     let c = store::open(path.to_str().unwrap()).unwrap();
-    assert_eq!(version(&path), 4);
-    let copy = dir.join("copias/antes-v4.db");
+    assert_eq!(version(&path), 5);
+    let copy = dir.join("copias/antes-v5.db");
     assert_eq!(version(&copy), 2);
     assert_eq!(contents(&Connection::open(&copy).unwrap()), before);
 
@@ -249,9 +256,9 @@ fn new_purposes_arrive_without_touching_the_accounts() {
     drop(c);
 
     let c = store::open(path.to_str().unwrap()).unwrap();
-    assert_eq!(version(&path), 4);
+    assert_eq!(version(&path), 5);
     assert_eq!(rows(&c, &tables), before);
-    let copy = dir.join("copias/antes-v4.db");
+    let copy = dir.join("copias/antes-v5.db");
     assert_eq!(version(&copy), 3);
     assert_eq!(rows(&Connection::open(&copy).unwrap(), &tables), before);
 
@@ -306,6 +313,76 @@ fn a_failed_upgrade_leaves_the_accounts_as_they_were() {
     let c = Connection::open(&path).unwrap();
     assert_eq!(rows(&c, &["accounts", "readings"]), before);
     drop(c);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The payments table is made again to take the two kinds of received money.
+#[test]
+fn received_money_arrives_without_touching_the_payments() {
+    let dir = std::env::temp_dir().join(format!("expenses-received-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("app.db");
+    let c = Connection::open(&path).unwrap();
+    c.execute_batch(include_str!("v4.sql")).unwrap();
+    c.execute_batch(
+        "INSERT INTO cards VALUES('1111','Diaria','debit');
+         INSERT INTO accounts(id,name,grp) VALUES(1,'Diaria','bills');
+         INSERT INTO card_accounts VALUES('1111',1);
+         INSERT INTO goals(id,name,saved_cents,target_cents) VALUES(1,'Viaje',500,NULL);
+         INSERT INTO payments(id,occurred_at,merchant,kind,amount_cents,currency,eur_cents,mine_cents,card_last4,category,note,manual,share,not_mine,deleted) VALUES
+           (3,'2026-12-01T10:00:00','Cena Inventada','purchase',6000,'EUR',6000,3000,'1111','restaurantes','nota',1,1,0,0),
+           (5,'2026-12-02','Tienda Ficticia','refund',100,'USD',90,NULL,NULL,NULL,'',0,0,0,1);
+         INSERT INTO payments(id,occurred_at,merchant,kind,amount_cents,currency,eur_cents,merged_into) VALUES(9,'2026-12-01','CENA INVENTADA','purchase',6000,'EUR',6000,3);
+         INSERT INTO payments(id,occurred_at,merchant,kind,amount_cents,currency,eur_cents,duplicate_of) VALUES(12,'2026-12-01','Cena Inv.','purchase',6000,'EUR',6000,9);
+         INSERT INTO receipts(payment_id,source,external_id,content,agent,received_at,text) VALUES(9,'other','x','{}','fino','2026-12-01T10:00:00','texto inventado');
+         PRAGMA user_version=4;",
+    )
+    .unwrap();
+    assert!(c
+        .execute("UPDATE payments SET kind='income' WHERE id=3", [])
+        .is_err());
+    let tables = [
+        "payments",
+        "receipts",
+        "cards",
+        "accounts",
+        "card_accounts",
+        "goals",
+    ];
+    let before = rows(&c, &tables);
+    drop(c);
+
+    let c = store::open(path.to_str().unwrap()).unwrap();
+    assert_eq!(version(&path), 5);
+    assert_eq!(rows(&c, &tables), before);
+    let copy = dir.join("copias/antes-v5.db");
+    assert_eq!(version(&copy), 4);
+    assert_eq!(rows(&Connection::open(&copy).unwrap(), &tables), before);
+    let shape = |c: &Connection| -> Vec<(String, Option<String>)> {
+        c.prepare("SELECT name,sql FROM sqlite_schema ORDER BY name")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(
+        shape(&c),
+        shape(&store::open(dir.join("new.db").to_str().unwrap()).unwrap())
+    );
+    let count = |sql: &str| c.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(count("SELECT count(*) FROM pragma_foreign_key_check"), 0);
+    assert_eq!(count("SELECT count(*) FROM temp.sqlite_schema"), 0);
+    // References are on again and both kinds fit. A new row never takes the number of an old one.
+    assert!(c
+        .execute("UPDATE payments SET for_payment=99 WHERE id=3", [])
+        .is_err());
+    c.execute("INSERT INTO payments(occurred_at,merchant,kind,currency,for_payment,account_id) VALUES('2026-12-03','A','payback','EUR',3,1)", [])
+        .unwrap();
+    assert_eq!(c.last_insert_rowid(), 13);
+    c.execute("UPDATE payments SET kind='income' WHERE id=13", [])
+        .unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
 

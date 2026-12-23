@@ -14,7 +14,7 @@ export function payment(p) {
   return {
     id: ++id, occurred_at: day(0, "10:00"), merchant: "", kind: "purchase", amount_cents: cents, currency: "EUR",
     eur_cents: p.currency && p.currency !== "EUR" ? null : cents, mine_cents: null, card_last4: "1111", category: null, proposal: null,
-    note: "", counts: true, excluded: null, issues: [], duplicate_of: null,
+    note: "", counts: true, excluded: null, issues: [], duplicate_of: null, for_payment: null, purchase: null, back_cents: 0, own_cents: null, account_id: null,
     receipts: [{ source: "wallet", by: "iphone", received_at: p.occurred_at ?? day(0, "10:00"), text: "" }], ...p,
   };
 }
@@ -87,6 +87,14 @@ export function scenario(name) {
     const tight = "PAYPAL*NORTHWINDINDUSTRIESHOLDINGSLTD", twin = s.payments.find(p => p.merchant === "Tienda Uno");
     for (const p of s.payments.slice(-8, -5)) p.merchant = tight;
     Object.assign(twin, { eur_cents: 1000, issues: ["duplicate"], duplicate_of: { id: 1, occurred_at: twin.occurred_at, merchant: "OTRO" + tight, eur_cents: 1000, sources: ["email"] } });
+  }
+  // Money that comes in: a sale, a present, a part paid back and one that does not say of what.
+  if (name === "cobros" || name === "largo") {
+    const by = { card_last4: null, receipts: [{ source: "manual", by: "person", received_at: day(0, "12:00"), text: "" }] };
+    s.payments.push({ ...P(4, "21:30", "Cena en La Terraza", 6000, "fuera"), id: 950 },
+      P(1, "18:00", "Venta de la bici", 8000, null, { ...by, kind: "income", account_id: 1 }), P(3, "10:00", "", 2000, null, { ...by, kind: "income" }),
+      P(2, "12:15", name === "largo" ? "Persona_con_un_nombre_sin_espacios_larguísimo_que_no_cabe" : "Alba", 3000, null, { ...by, kind: "payback", for_payment: 950, account_id: 1 }),
+      P(0, "08:30", "Bizum de Bruno", 1200, null, { ...by, kind: "payback", receipts: [{ source: "other", by: "dot", received_at: day(0, "08:31"), text: "Bizum recibido de 12,00 €" }] }));
   }
   if (name === "devuelto") s.payments = [P(0, "09:14", "Librería Faro", 1500, "compras", { kind: "refund" })];
   if (name === "largo") {

@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS payments(
   -- Madrid local time, or only the date when the time is unknown. `at_utc` exists only with a time.
   occurred_at TEXT NOT NULL, at_utc INTEGER,
   merchant TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK(kind IN('purchase','refund','settlement','transfer')),
+  kind TEXT NOT NULL CHECK(kind IN('purchase','refund','settlement','transfer','payback','income')),
   amount_cents INTEGER CHECK(amount_cents > 0), currency TEXT NOT NULL,
   eur_cents INTEGER CHECK(eur_cents > 0), mine_cents INTEGER CHECK(mine_cents >= 0),
   card_last4 TEXT, category TEXT, proposal_category TEXT, proposal_by TEXT, note TEXT NOT NULL DEFAULT '',
@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS payments(
   duplicate_of INTEGER REFERENCES payments(id),
   untracked INTEGER NOT NULL DEFAULT 0, not_mine INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0,
   -- Set when the person says it was the same payment as another one: it stays only so ids keep answering.
-  merged_into INTEGER REFERENCES payments(id)
+  merged_into INTEGER REFERENCES payments(id),
+  -- Version 5. The purchase that a payback lowers, and the account where received money went in.
+  for_payment INTEGER REFERENCES payments(id), account_id INTEGER REFERENCES accounts(id)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS payments_by_day ON payments(occurred_at);
 CREATE TABLE IF NOT EXISTS receipts(

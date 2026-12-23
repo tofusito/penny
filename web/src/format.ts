@@ -1,4 +1,4 @@
-import type { Category, Payment, Source } from "./contract";
+import type { Category, Kind, Payment, Source } from "./contract";
 
 export const CATEGORIES: Category[] = ["casa", "super", "fuera", "transporte", "moto", "suscripciones", "ocio", "compras", "ropa", "tecnologia", "salud", "deporte", "cuidado", "regalos", "formacion", "mascota", "seguros", "viajes", "otros"];
 export const NAME: Record<Category | "none", string> = {
@@ -74,7 +74,11 @@ export const asText = (c: number | null) => (c === null ? "" : (c / 100).toFixed
 
 /** The same shop written two ways, near enough to the server's rule. */
 export const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
-export const merchantName = (p: { merchant: string }) => p.merchant || "Comercio sin leer";
+export const merchantName = (p: { merchant: string; kind?: Kind }) => p.merchant || (p.kind === "income" ? "Ingreso" : p.kind === "payback" ? "Te pagan su parte" : "Comercio sin leer");
+/** Money that came in and is not a refund: no card, no category, never part of the spending. */
+export const received = (p: { kind: Kind }) => p.kind === "payback" || p.kind === "income";
+/** Which drawing and colour a payment wears. */
+export const look = (p: Payment) => (received(p) ? "in" : p.category ?? p.proposal?.category ?? "none");
 /** Why a payment is left out of the totals. The server decides `counts`; this only words it. */
 export function whyNot(p: Payment): string {
   if (p.counts) return "";
@@ -82,5 +86,6 @@ export function whyNot(p: Payment): string {
   if (p.excluded === "untracked_card") return "No suma: tarjeta no seguida";
   if (p.kind === "settlement") return "No suma: liquidación de la tarjeta";
   if (p.kind === "transfer") return "No suma: traspaso entre cuentas";
+  if (received(p)) return p.issues.length ? "Por revisar" : "";
   return "Aún no suma: por revisar";
 }

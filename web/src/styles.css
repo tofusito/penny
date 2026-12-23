@@ -6,7 +6,7 @@
   --denim:#2F2158;--on-denim:#FFFFFF;--denim-mut:#D6CBF7;--stitch:#B7A2F5;--coin:#FFC94D;
   --bad:#A81D3C;--bad-bg:#FFE0E5;--good:#12704F;--warn-bg:#FFE9A6;--warn-fg:#3D2E00;
   --primary:#2F2158;--on-primary:#FFFFFF;
-  --casa:#C3DBFF;--super:#CDEBC0;--fuera:#FFD5AE;--transporte:#BDEBD6;--moto:#FFCFC2;--suscripciones:#CFD6FF;--ocio:#E2CFFF;--compras:#FFC9DA;--ropa:#CBE8FF;--tecnologia:#D9D4F2;--salud:#C3EDF2;--deporte:#D5F0B0;--cuidado:#FBD0EC;--regalos:#EBD0F7;--formacion:#D6DDF5;--mascota:#F1DCC4;--seguros:#D3E0EA;--viajes:#FFE69A;--otros:#DCE3C4;--none:#E2DFEA;
+  --casa:#C3DBFF;--super:#CDEBC0;--fuera:#FFD5AE;--transporte:#BDEBD6;--moto:#FFCFC2;--suscripciones:#CFD6FF;--ocio:#E2CFFF;--compras:#FFC9DA;--ropa:#CBE8FF;--tecnologia:#D9D4F2;--salud:#C3EDF2;--deporte:#D5F0B0;--cuidado:#FBD0EC;--regalos:#EBD0F7;--formacion:#D6DDF5;--mascota:#F1DCC4;--seguros:#D3E0EA;--viajes:#FFE69A;--otros:#DCE3C4;--none:#E2DFEA;--in:#C4F0DA;
   --out:cubic-bezier(.23,1,.32,1);--drawer:cubic-bezier(.32,.72,0,1);
   --safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px);--safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px);
   color-scheme:light dark;
@@ -16,9 +16,9 @@
   --denim:#3D2C72;--denim-mut:#DDD3FF;
   --bad:#FF9DAC;--bad-bg:#4A1724;--good:#7EDCB4;--warn-bg:#4A3B08;--warn-fg:#FFE9A6;
   --primary:#C9B8FF;--on-primary:#1B1430;
-  --casa:#23406B;--super:#2C4F22;--fuera:#66391A;--transporte:#154D3A;--moto:#6B2A1C;--suscripciones:#2C3470;--ocio:#43306E;--compras:#642541;--ropa:#16456B;--tecnologia:#34305C;--salud:#14505A;--deporte:#3D5216;--cuidado:#5E2350;--regalos:#502562;--formacion:#2B3658;--mascota:#5A3D20;--seguros:#29424F;--viajes:#5A4708;--otros:#3E4A24;--none:#37304D;
+  --casa:#23406B;--super:#2C4F22;--fuera:#66391A;--transporte:#154D3A;--moto:#6B2A1C;--suscripciones:#2C3470;--ocio:#43306E;--compras:#642541;--ropa:#16456B;--tecnologia:#34305C;--salud:#14505A;--deporte:#3D5216;--cuidado:#5E2350;--regalos:#502562;--formacion:#2B3658;--mascota:#5A3D20;--seguros:#29424F;--viajes:#5A4708;--otros:#3E4A24;--none:#37304D;--in:#14503A;
 }}
-.c-casa{--c:var(--casa)}.c-super{--c:var(--super)}.c-fuera{--c:var(--fuera)}.c-transporte{--c:var(--transporte)}.c-moto{--c:var(--moto)}.c-suscripciones{--c:var(--suscripciones)}.c-ocio{--c:var(--ocio)}.c-compras{--c:var(--compras)}.c-ropa{--c:var(--ropa)}.c-tecnologia{--c:var(--tecnologia)}.c-salud{--c:var(--salud)}.c-deporte{--c:var(--deporte)}.c-cuidado{--c:var(--cuidado)}.c-regalos{--c:var(--regalos)}.c-formacion{--c:var(--formacion)}.c-mascota{--c:var(--mascota)}.c-seguros{--c:var(--seguros)}.c-viajes{--c:var(--viajes)}.c-otros{--c:var(--otros)}.c-none{--c:var(--none)}
+.c-casa{--c:var(--casa)}.c-super{--c:var(--super)}.c-fuera{--c:var(--fuera)}.c-transporte{--c:var(--transporte)}.c-moto{--c:var(--moto)}.c-suscripciones{--c:var(--suscripciones)}.c-ocio{--c:var(--ocio)}.c-compras{--c:var(--compras)}.c-ropa{--c:var(--ropa)}.c-tecnologia{--c:var(--tecnologia)}.c-salud{--c:var(--salud)}.c-deporte{--c:var(--deporte)}.c-cuidado{--c:var(--cuidado)}.c-regalos{--c:var(--regalos)}.c-formacion{--c:var(--formacion)}.c-mascota{--c:var(--mascota)}.c-seguros{--c:var(--seguros)}.c-viajes{--c:var(--viajes)}.c-otros{--c:var(--otros)}.c-none{--c:var(--none)}.c-in{--c:var(--in)}
 
 *{box-sizing:border-box;margin:0}
 html{-webkit-text-size-adjust:100%;background:var(--bg);scrollbar-gutter:stable}
@@ -179,6 +179,7 @@ details[open]>summary::before{transform:rotate(135deg)}summary::-webkit-details-
 
 /* History */
 .history{max-width:760px}
+.filters>.seg{grid-column:1/-1}
 .filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:18px}
 .search{grid-column:1/-1;position:relative}.search .ico{position:absolute;left:14px;top:13px;color:var(--mut)}.search input{padding-left:46px}
 .day{margin-bottom:18px}.day h2{font-size:16px;margin:0 0 8px 8px}
@@ -328,11 +329,17 @@ dialog div.face{margin-bottom:14px}dialog div.face:active{transform:none}
 .option input{width:22px;height:22px;min-height:0;flex:none;margin-top:1px;accent-color:var(--primary)}
 .option:has(input:checked){border-color:var(--primary)}
 .option>span{display:grid;min-width:0}
+.way{background:var(--soft)}
+.options{gap:8px}
+.finder{display:grid;gap:8px;min-width:0}.finder-label{font-weight:600;font-size:15px}.finder .rows{background:var(--soft)}.finder .row:hover{background:var(--card)}
+.chosen{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px;border:2px solid var(--primary);border-radius:16px}
+.hero-front .hero-in{color:var(--on-denim);font-weight:700}
 .veil{display:grid;gap:12px;justify-items:start;padding:16px;border-radius:18px;background:var(--soft)}
 .ticket>span{font-weight:600}
 
 /* States */
 .notice{padding:12px 16px;border-radius:16px;background:var(--soft);font-weight:600}
+.notice.warn{background:var(--warn-bg);color:var(--warn-fg)}
 .notice.bad{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--bad-bg);color:var(--bad);margin-bottom:16px}
 .notice.bad .btn{background:var(--card);color:var(--fg)}
 .loading{display:grid;justify-items:center;gap:10px;padding:56px 0;color:var(--mut);animation:fade .2s .25s both}

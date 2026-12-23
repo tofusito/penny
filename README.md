@@ -11,6 +11,7 @@ Payments arrive from your iPhone and from your assistants; you see what you have
 
 - **One payment, many witnesses:** wallet, bank notification and email about the same purchase count once. Anything doubtful waits for you.
 - **What counts:** refunds subtract, shared payments count only your part, and credit card bills and own transfers do not count twice.
+- **Money that comes in:** a friend paying their part of a dinner lowers that dinner. A sale or a present shows apart and never hides what you spent.
 - **Nothing is lost:** a notice that cannot be read is kept for you to complete.
 - **Month and year:** by category and by shop, against the month before. Your salary is optional: add it to see what is left.
 - **Savings and investments, apart:** your accounts and holdings, what your card payments have taken from each account since you last read its balance, and how each evolves. Holdings are split into funds, stocks and gold, and well-known companies carry their logo.
@@ -39,7 +40,7 @@ It was designed around two agents, FINO (reads receipts in the mail) and Dot (ch
 
 | MCP tool | FINO | Dot | What it does |
 |---|:-:|:-:|---|
-| `registrar_pago` | ✓ | ✓ | record a payment seen in an email or told in a chat |
+| `registrar_pago` | ✓ | ✓ | record a payment, a refund or money received, seen in an email or told in a chat |
 | `ver_mes` | ✓ | ✓ | the month: spent, left, by category |
 | `listar_pagos` | ✓ | ✓ | payments between two dates, to compare before recording |
 | `listar_pendientes` | ✓ | ✓ | what is waiting for you |

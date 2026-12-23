@@ -2,7 +2,8 @@ import type { Category, Group } from "./contract";
 
 /* Original flat objects, 96×96. `k` is the ink outline; fills are fixed so they read on any pocket. */
 const k = { stroke: "#221B3A", strokeWidth: 3, strokeLinejoin: "round", strokeLinecap: "round" } as const;
-const ART: Record<Category | "none", React.ReactNode> = {
+const ART: Record<Category | "none" | "in", React.ReactNode> = {
+  in: <g {...k}><path d="M10 54h18l8 12h24l8-12h18v26a6 6 0 01-6 6H16a6 6 0 01-6-6z" fill="#2FA77F" /><circle cx="48" cy="26" r="18" fill="#FFC94D" /><path d="M48 16v20M40 29l8 8 8-8" fill="none" strokeWidth="5" /></g>,
   casa: <g {...k}><path d="M64 24V14h10v18" fill="#E8735A" /><path d="M20 44v40h56V44" fill="#FFF8EC" /><path d="M10 48L48 16l38 32" fill="#E8735A" /><circle cx="48" cy="48" r="9" fill="#7FB2F5" /><path d="M48 39v18M39 48h18" fill="none" /><path d="M40 84V66a8 8 0 0116 0v18" fill="#3F6FC4" /></g>,
   fuera: <g {...k}><path d="M34 30c-7-7 5-10 0-18M50 30c-7-7 5-10 0-18" fill="none" /><path d="M58 40l24-28M66 42l22-20" fill="none" /><path d="M10 44h76c-2 22-16 34-38 34S12 66 10 44z" fill="#F0663F" /><path d="M16 44c4-12 16-8 18-4 4-10 20-10 24 0 6-8 20-4 22 4" fill="#FFD76A" /><path d="M36 78h24l-3 8H39z" fill="#FFF8EC" /><path d="M24 57c8 6 36 6 48 0" fill="none" stroke="#FFF8EC" /></g>,
   super: <g {...k}><path d="M30 40c-4-14 4-22 12-16M44 38c-4-18 8-26 16-14" fill="#9DBB6A" /><path d="M58 40V20a7 7 0 0114 0v20" fill="#F2B56B" /><path d="M12 40h72l-8 42a6 6 0 01-6 5H26a6 6 0 01-6-5z" fill="#4FA85B" /><path d="M8 40h80" fill="none" strokeWidth="6" /><path d="M34 52l3 24M48 52v24M62 52l-3 24" fill="none" stroke="#FFF8EC" /></g>,
@@ -24,7 +25,7 @@ const ART: Record<Category | "none", React.ReactNode> = {
   otros: <g {...k}><rect x="30" y="12" width="36" height="14" rx="4" fill="#C79461" /><path d="M32 26c0 8-12 8-12 22v30a8 8 0 008 8h40a8 8 0 008-8V48c0-14-12-14-12-22z" fill="#DDF5FF" /><circle cx="38" cy="70" r="9" fill="#F5B82E" /><circle cx="57" cy="72" r="9" fill="#E8735A" /><circle cx="50" cy="55" r="9" fill="#9DBB6A" /></g>,
   none: <g {...k}><path d="M46 12h32a6 6 0 016 6v32L46 88 8 50z" fill="#FFF8EC" /><circle cx="70" cy="26" r="5" fill="#221B3A" /><path d="M37 43c0-12 20-12 20 0 0 8-10 7-10 16" fill="none" strokeWidth="5" /><path d="M47 69v1" fill="none" strokeWidth="6" /></g>,
 };
-export const Art = ({ of }: { of: Category | "none" }) => <svg className="art" viewBox="0 0 96 96" aria-hidden="true" focusable="false">{ART[of]}</svg>;
+export const Art = ({ of }: { of: Category | "none" | "in" }) => <svg className="art" viewBox="0 0 96 96" aria-hidden="true" focusable="false">{ART[of]}</svg>;
 
 const GROUP: Record<Group, React.ReactNode> = {
   daily: <g {...k}><path d="M20 30l44-16 6 16" fill="#9DBB6A" /><rect x="10" y="30" width="76" height="54" rx="12" fill="#E8735A" /><path d="M86 46H64a11 11 0 000 22h22z" fill="#FFF8EC" /><circle cx="66" cy="57" r="4" fill="#221B3A" /></g>,

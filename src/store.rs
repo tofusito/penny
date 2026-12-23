@@ -15,11 +15,14 @@ use std::{
 };
 
 const PAGE: usize = 50;
-const SCHEMA: i64 = 4;
+const SCHEMA: i64 = 5;
 /// Version 4 adds two purposes for accounts. SQLite cannot change a CHECK, so the table is made again with the same rows.
 const KEEP_ACCOUNTS: &str =
     "CREATE TEMP TABLE kept AS SELECT * FROM accounts; DROP TABLE accounts;";
 const PUT_ACCOUNTS_BACK: &str = "INSERT INTO accounts SELECT * FROM kept; DROP TABLE kept;";
+/// Version 5 adds two kinds of payment, so that table is made again too.
+const KEEP_PAYMENTS: &str =
+    "CREATE TEMP TABLE kept_payments AS SELECT * FROM payments; DROP TABLE payments;";
 /// Version 3 splits food in two: groceries (`super`) and eating out (`fuera`). What was saved as food becomes groceries.
 const SPLIT_FOOD: &str = "
 UPDATE payments SET category='super' WHERE category='comida';
@@ -74,15 +77,21 @@ pub fn open(path: &str) -> Result<Connection, Box<dyn std::error::Error>> {
         copy_before_upgrade(&c, Path::new(path))?;
     }
     let had_accounts = (2..4).contains(&version);
+    let had_payments = (1..5).contains(&version);
+    let put_payments_back = format!(
+        "INSERT INTO payments({OLD_COLUMNS}) SELECT {OLD_COLUMNS} FROM kept_payments; DROP TABLE kept_payments;"
+    );
     // All or nothing: a failure drops the connection, and with it everything since BEGIN.
     c.execute_batch(&format!(
-        "BEGIN; {} {} {} {} PRAGMA user_version={SCHEMA};",
+        "BEGIN; {} {} {} {} {} {} PRAGMA user_version={SCHEMA};",
         if had_accounts { KEEP_ACCOUNTS } else { "" },
+        if had_payments { KEEP_PAYMENTS } else { "" },
         include_str!("schema.sql"),
         if had_accounts { PUT_ACCOUNTS_BACK } else { "" },
+        if had_payments { &put_payments_back } else { "" },
         if version < 3 { SPLIT_FOOD } else { "" }
     ))?;
-    if had_accounts {
+    if had_payments {
         let loose: i64 = c.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
             r.get(0)
         })?;
@@ -90,7 +99,7 @@ pub fn open(path: &str) -> Result<Connection, Box<dyn std::error::Error>> {
             return Err("La base de datos tiene datos sueltos. No la actualizo.".into());
         }
     }
-    // References are off until here because the accounts table is made again.
+    // References are off until here because those tables are made again.
     c.execute_batch("COMMIT; PRAGMA foreign_keys=ON;")?;
     Ok(c)
 }
@@ -195,6 +204,12 @@ pub(crate) struct Row {
     not_mine: bool,
     deleted: bool,
     merged_into: Option<i64>,
+    /// The purchase that a payback lowers.
+    for_payment: Option<i64>,
+    /// Where received money went in.
+    pub(crate) account_id: Option<i64>,
+    back_cents: i64,
+    purchase_open: bool,
 }
 impl Row {
     fn blank(kind: Kind, when: &When) -> Self {
@@ -222,6 +237,10 @@ impl Row {
             not_mine: false,
             deleted: false,
             merged_into: None,
+            for_payment: None,
+            account_id: None,
+            back_cents: 0,
+            purchase_open: kind == Kind::Payback,
         }
     }
     pub(crate) fn date(&self) -> NaiveDate {
@@ -253,6 +272,8 @@ impl Row {
             amount_cents: self.amount_cents,
             eur_cents: self.eur_cents,
             mine_cents: self.mine_cents,
+            back_cents: self.back_cents,
+            purchase_open: self.purchase_open,
             has_card: self.card_last4.is_some() && !waiting,
             manual: self.manual,
             card_answered: self.card_answered && !waiting,
@@ -265,7 +286,8 @@ impl Row {
     }
 }
 
-const COLUMNS: &str = "id,occurred_at,at_utc,merchant,kind,amount_cents,currency,eur_cents,mine_cents,card_last4,category,\
+/// The columns up to version 4.
+const OLD_COLUMNS: &str = "id,occurred_at,at_utc,merchant,kind,amount_cents,currency,eur_cents,mine_cents,card_last4,category,\
 proposal_category,proposal_by,note,manual,edited,card_answered,share,duplicate_of,untracked,not_mine,deleted,merged_into";
 
 fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
@@ -306,11 +328,17 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
         not_mine: r.get(20)?,
         deleted: r.get(21)?,
         merged_into: r.get(22)?,
+        for_payment: r.get(23)?,
+        account_id: r.get(24)?,
+        back_cents: 0,
+        purchase_open: false,
     })
 }
 
 pub(crate) fn select(c: &Connection, filter: &str, p: impl rusqlite::Params) -> Res<Vec<Row>> {
-    let mut q = c.prepare(&format!("SELECT {COLUMNS} FROM payments {filter}"))?;
+    let mut q = c.prepare(&format!(
+        "SELECT {OLD_COLUMNS},for_payment,account_id FROM payments {filter}"
+    ))?;
     let mut rows: Vec<Row> = q.query_map(p, row)?.collect::<Result<_, _>>()?;
     for p in &mut rows {
         if let Some(of) = p.duplicate_of {
@@ -321,8 +349,69 @@ pub(crate) fn select(c: &Connection, filter: &str, p: impl rusqlite::Params) -> 
                 |r| r.get(0),
             )?;
         }
+        if p.kind == Kind::Payback {
+            p.purchase_open = purchase_of(c, p)?.is_none();
+        }
+    }
+    if rows.iter().any(|p| p.kind == Kind::Purchase) {
+        let back = paid_back(c)?;
+        for p in rows.iter_mut().filter(|p| p.kind == Kind::Purchase) {
+            p.back_cents = back.get(&p.id).copied().unwrap_or(0);
+        }
     }
     Ok(rows)
+}
+/// The purchase a payback lowers, while it is still there.
+fn purchase_of(c: &Connection, p: &Row) -> Res<Option<i64>> {
+    let Some(id) = p.for_payment else {
+        return Ok(None);
+    };
+    let id = follow(c, id)?;
+    let there: bool = c.query_row(
+        "SELECT kind='purchase' AND deleted=0 FROM payments WHERE id=?",
+        [id],
+        |r| r.get(0),
+    )?;
+    Ok(there.then_some(id))
+}
+/// What each purchase has got back. A payback that still asks something, or is excluded, lowers nothing.
+fn paid_back(c: &Connection) -> Res<HashMap<i64, i64>> {
+    let mut back = HashMap::new();
+    for p in select(
+        c,
+        "WHERE kind='payback' AND for_payment IS NOT NULL AND deleted=0 AND merged_into IS NULL",
+        [],
+    )? {
+        if let Some(purchase) = purchase_of(c, &p)? {
+            *back.entry(purchase).or_default() += p.verdict().received;
+        }
+    }
+    Ok(back)
+}
+/// A payback can only lower a purchase that is there, and by no more than is left of it.
+fn check_purchase(c: &Connection, p: &Row) -> Res<()> {
+    let Some(id) = p.for_payment else {
+        return Ok(());
+    };
+    let gone = || Error::bad("Esa compra ya no existe.");
+    get(c, id)?.ok_or_else(gone)?;
+    let of = get(c, follow(c, id)?)?.ok_or_else(gone)?;
+    if of.id == p.id || of.kind != Kind::Purchase || of.deleted || of.hidden() {
+        return Err(gone());
+    }
+    let Some(eur) = of.eur_cents else {
+        return Err(Error::bad("A esa compra le falta el importe en euros."));
+    };
+    let before = get(c, p.id)?;
+    let already = before
+        .filter(|b| b.kind == Kind::Payback && b.for_payment == p.for_payment)
+        .map_or(0, |b| b.verdict().received);
+    if p.eur_cents.unwrap_or(0) > eur - (of.back_cents - already) {
+        return Err(Error::bad(
+            "Te devuelven más de lo que queda de esa compra. Revisa el importe o elige otra.",
+        ));
+    }
+    Ok(())
 }
 fn get(c: &Connection, id: i64) -> Res<Option<Row>> {
     Ok(select(c, "WHERE id=?", [id])?.pop())
@@ -376,11 +465,12 @@ fn save(c: &Connection, p: &Row) -> Res<()> {
     c.execute(
         "UPDATE payments SET occurred_at=?2,at_utc=?3,merchant=?4,kind=?5,amount_cents=?6,currency=?7,eur_cents=?8,mine_cents=?9,
          card_last4=?10,category=?11,proposal_category=?12,proposal_by=?13,note=?14,manual=?15,edited=?16,card_answered=?17,share=?18,
-         duplicate_of=?19,untracked=?20,not_mine=?21,deleted=?22,merged_into=?23 WHERE id=?1",
+         duplicate_of=?19,untracked=?20,not_mine=?21,deleted=?22,merged_into=?23,for_payment=?24,account_id=?25 WHERE id=?1",
         params![
             p.id, p.occurred_at, p.at_utc, p.merchant, p.kind.as_str(), p.amount_cents, p.currency, p.eur_cents, p.mine_cents, p.card_last4,
             p.category.map(Category::as_str), p.proposal.map(|x| x.0.as_str()), p.proposal.map(|x| x.1.as_str()), p.note, p.manual,
-            p.edited, p.card_answered, p.share, p.duplicate_of, p.tracking as i64, p.not_mine, p.deleted, p.merged_into
+            p.edited, p.card_answered, p.share, p.duplicate_of, p.tracking as i64, p.not_mine, p.deleted, p.merged_into,
+            p.for_payment, p.account_id
         ],
     )?;
     Ok(())
@@ -506,7 +596,7 @@ fn remember(c: &Connection, merchant: &str, category: Category) -> Res<()> {
         "WHERE category IS NULL AND deleted=0 AND merged_into IS NULL",
         [],
     )? {
-        if normalize(&p.merchant) == key {
+        if normalize(&p.merchant) == key && !p.kind.received() {
             (p.category, p.proposal) = (Some(category), None);
             save(c, &p)?;
         }
@@ -540,6 +630,8 @@ pub struct PaymentIn {
     pub category: Option<Category>,
     /// Emails only: the nth payment of that same amount in the message, from 1.
     pub item: u32,
+    /// Paybacks only: the purchase it is for, when it is known.
+    pub purchase: Option<i64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize)]
@@ -669,9 +761,13 @@ fn understand(c: &Connection, today: NaiveDate, by: Agent, i: &PaymentIn) -> Res
         (a, "EUR") => a,
         _ => eur,
     };
+    if i.purchase.is_some() && kind != Kind::Payback {
+        return Err(Error::bad("La compra solo va con kind payback."));
+    }
+    p.for_payment = i.purchase;
     p.card_last4 = match &i.card {
-        Some(t) => card_of(c, t)?,
-        None => None,
+        Some(t) if !kind.received() => card_of(c, t)?,
+        _ => None,
     };
     if let Some(card) = &p.card_last4 {
         p.tracking = tracking(c, card)?;
@@ -691,9 +787,14 @@ fn ask_whose(c: &Connection, p: &mut Row) -> Res<()> {
         return Ok(());
     }
     let from = p.date() - Days::new(90);
-    let shared = select(c, "WHERE kind='purchase' AND mine_cents IS NOT NULL AND deleted=0 AND not_mine=0 AND merged_into IS NULL", [])?;
+    let shared = select(
+        c,
+        "WHERE kind='purchase' AND deleted=0 AND not_mine=0 AND merged_into IS NULL",
+        [],
+    )?;
     if shared
         .iter()
+        .filter(|s| s.mine_cents.is_some() || s.back_cents > 0)
         .any(|s| s.date() >= from && s.date() <= p.date() && similar(&s.merchant, &p.merchant))
     {
         p.share = 1;
@@ -709,8 +810,9 @@ fn candidates(c: &Connection, p: &Row) -> Res<Vec<Row>> {
     };
     let found = select(
         c,
-        "WHERE merged_into IS NULL AND kind=?1 AND ((amount_cents=?2 AND currency=?3) OR eur_cents=?4)",
-        params![p.kind.as_str(), amount, p.currency, p.eur_cents],
+        // Income and payback are two ways to tell the same transfer.
+        "WHERE merged_into IS NULL AND (kind=?1 OR (?5 AND kind IN('income','payback'))) AND ((amount_cents=?2 AND currency=?3) OR eur_cents=?4)",
+        params![p.kind.as_str(), amount, p.currency, p.eur_cents, p.kind.received()],
     )?;
     let mut near: Vec<Row> = found
         .into_iter()
@@ -742,7 +844,7 @@ fn join_or_ask(p: &Row, mut near: Vec<Row>) -> Route {
         } else {
             similar(&p.merchant, &o.merchant) && (close || same_day)
         };
-        !o.deleted && !o.hidden() && merchant
+        !o.deleted && !o.hidden() && merchant && o.kind == p.kind
     };
     match near.first() {
         Some(_) if clear => Route::Join(Box::new(near.remove(0))),
@@ -932,6 +1034,9 @@ fn fill(c: &Connection, into: &mut Row, from: &Row) -> Res<()> {
             into.tracking = tracking(c, card)?;
         }
     }
+    if into.kind == Kind::Payback {
+        into.for_payment = into.for_payment.or(from.for_payment);
+    }
     if into.category.is_none() && into.kind.sign() != 0 {
         into.category = from.category.or(rule_for(c, &into.merchant)?);
     }
@@ -987,6 +1092,7 @@ pub fn receive(c: &mut Connection, now: Now, by: Agent, i: &PaymentIn) -> Res<Re
         }
         Route::Join(mut into) => {
             fill(&tx, &mut into, &p)?;
+            check_purchase(&tx, &into)?;
             save(&tx, &into)?;
             receipt(into.id)?;
             (into.id, Outcome::Merged)
@@ -994,6 +1100,7 @@ pub fn receive(c: &mut Connection, now: Now, by: Agent, i: &PaymentIn) -> Res<Re
         Route::New(repeats) => {
             p.duplicate_of = repeats;
             ask_whose(&tx, &mut p)?;
+            check_purchase(&tx, &p)?;
             let id = insert(&tx, &p)?;
             receipt(id)?;
             (id, Outcome::Created)
@@ -1069,6 +1176,7 @@ pub fn from_iphone(body: &[u8]) -> PaymentIn {
         category: None,
         raw,
         item: 1,
+        purchase: None,
     }
 }
 
@@ -1088,6 +1196,12 @@ pub struct PaymentEdit {
     pub note: String,
     #[serde(default)]
     pub remember: bool,
+    /// Paybacks only: the purchase it lowers.
+    #[serde(default)]
+    pub purchase_id: Option<i64>,
+    /// Received money only: the account where it went in.
+    #[serde(default)]
+    pub account_id: Option<i64>,
 }
 
 fn positive(n: i64) -> Res<i64> {
@@ -1157,6 +1271,30 @@ fn apply(c: &Connection, p: &mut Row, e: &PaymentEdit) -> Res<()> {
         p.proposal = None;
     }
     p.note = e.note.trim().to_string();
+    if e.kind.received() {
+        (p.card_last4, p.category, p.proposal, p.mine_cents) = (None, None, None, None);
+        p.tracking = Tracking::Followed;
+    }
+    p.for_payment = e.purchase_id.filter(|_| e.kind == Kind::Payback);
+    if e.kind == Kind::Payback && p.for_payment.is_none() {
+        return Err(Error::bad("Elige qué compra te están pagando."));
+    }
+    check_purchase(c, p)?;
+    // With a card, the card already says which account it is.
+    let account = e
+        .account_id
+        .filter(|_| e.kind.received() || (e.kind == Kind::Refund && e.card_last4.is_none()));
+    if account.is_some() && account != p.account_id {
+        let money: bool = c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM accounts WHERE id=? AND quote IS NULL AND closed IS NULL)",
+            [account],
+            |r| r.get(0),
+        )?;
+        if !money {
+            return Err(Error::bad("Elige una cuenta de dinero abierta."));
+        }
+    }
+    p.account_id = account;
     (p.edited, p.card_answered, p.share) = (true, true, 2);
     Ok(())
 }
@@ -1227,6 +1365,8 @@ pub enum Resolution {
     Fx(i64),
     Card(Option<String>),
     Share(Option<i64>),
+    /// The purchase it was for. None: it was for none, so it is income.
+    Purchase(Option<i64>),
     NotMine(Issue),
 }
 impl Resolution {
@@ -1241,7 +1381,7 @@ impl Resolution {
             None => {}
         }
         // A field that must be present, even when it is null.
-        let optional_cents = |k: &str| match v.get(k) {
+        let optional_number = |k: &str| match v.get(k) {
             Some(Value::Null) => Ok(None),
             Some(n) => n.as_i64().map(Some).ok_or_else(no),
             None => Err(no()),
@@ -1257,7 +1397,7 @@ impl Resolution {
             Issue::Amount => Resolution::Amount(
                 v["amount_cents"].as_i64().ok_or_else(no)?,
                 v["currency"].as_str().ok_or_else(no)?.into(),
-                optional_cents("eur_cents")?,
+                optional_number("eur_cents")?,
             ),
             Issue::Fx => Resolution::Fx(v["eur_cents"].as_i64().ok_or_else(no)?),
             Issue::Card => Resolution::Card(match v.get("card_last4") {
@@ -1265,7 +1405,8 @@ impl Resolution {
                 Some(Value::String(s)) if four_digits(s) => Some(s.clone()),
                 _ => return Err(no()),
             }),
-            Issue::Share => Resolution::Share(optional_cents("mine_cents")?),
+            Issue::Share => Resolution::Share(optional_number("mine_cents")?),
+            Issue::Purchase => Resolution::Purchase(optional_number("purchase_id")?),
             Issue::Duplicate => return Err(no()),
         })
     }
@@ -1277,6 +1418,7 @@ impl Resolution {
             Resolution::Fx(_) => Issue::Fx,
             Resolution::Card(_) => Issue::Card,
             Resolution::Share(_) => Issue::Share,
+            Resolution::Purchase(_) => Issue::Purchase,
             Resolution::NotMine(i) => *i,
         }
     }
@@ -1334,6 +1476,13 @@ pub fn resolve(c: &mut Connection, id: i64, r: &Resolution) -> Res<()> {
             check_mine(*mine, p.eur_cents)?;
             (p.mine_cents, p.share) = (*mine, 2);
         }
+        Resolution::Purchase(of) => {
+            p.for_payment = *of;
+            if of.is_none() {
+                p.kind = Kind::Income;
+            }
+            check_purchase(&tx, &p)?;
+        }
         Resolution::NotMine(_) => p.not_mine = true,
     }
     save(&tx, &p)?;
@@ -1377,6 +1526,13 @@ pub struct Original {
     sources: Vec<Source>,
 }
 #[derive(Serialize)]
+pub struct Purchase {
+    id: i64,
+    occurred_at: String,
+    merchant: String,
+    eur_cents: Option<i64>,
+}
+#[derive(Serialize)]
 pub struct Payment {
     pub id: i64,
     pub occurred_at: String,
@@ -1386,6 +1542,13 @@ pub struct Payment {
     pub currency: String,
     pub eur_cents: Option<i64>,
     pub mine_cents: Option<i64>,
+    /// What others have paid back of this purchase.
+    pub back_cents: i64,
+    /// What it adds to the spending, or would: the person's part, less what came back.
+    pub own_cents: Option<i64>,
+    /// Paybacks only: the purchase it lowers.
+    pub purchase: Option<Purchase>,
+    pub account_id: Option<i64>,
     pub card_last4: Option<String>,
     pub category: Option<Category>,
     pub proposal: Option<Proposal>,
@@ -1445,6 +1608,15 @@ fn views(c: &Connection, rows: &[Row]) -> Res<Vec<Payment>> {
                 });
             }
         }
+        let purchase = match purchase_of(c, p)? {
+            Some(of) => get(c, of)?.map(|o| Purchase {
+                id: o.id,
+                occurred_at: o.occurred_at,
+                merchant: o.merchant,
+                eur_cents: o.eur_cents,
+            }),
+            None => None,
+        };
         out.push(Payment {
             id: p.id,
             occurred_at: p.occurred_at.clone(),
@@ -1454,6 +1626,10 @@ fn views(c: &Connection, rows: &[Row]) -> Res<Vec<Payment>> {
             currency: p.currency.clone(),
             eur_cents: p.eur_cents,
             mine_cents: p.mine_cents,
+            back_cents: p.back_cents,
+            own_cents: p.eur_cents.map(|_| v.own),
+            purchase,
+            account_id: p.account_id,
             card_last4: p.card_last4.clone(),
             category: p.category,
             proposal: p.proposal.map(|(category, by)| Proposal { category, by }),
@@ -1554,7 +1730,10 @@ pub struct Month {
     pub allowance_cents: Option<i64>,
     pub spent_cents: i64,
     pub previous_cents: Option<i64>,
+    /// Allowance less spent, plus what came in.
     pub left_cents: Option<i64>,
+    /// Income of the month. Never lowers what was spent.
+    pub income_cents: i64,
     pub pockets: Vec<Pocket>,
     pub payments: Vec<Payment>,
     pub review_count: usize,
@@ -1600,10 +1779,13 @@ pub fn month(c: &Connection, today: NaiveDate, month: &str) -> Res<Month> {
 
     let mut pockets: BTreeMap<Option<Category>, (i64, usize)> =
         plan.caps.keys().map(|k| (Some(*k), (0, 0))).collect();
-    let (mut spent, mut uncounted) = (0, 0);
+    let (mut spent, mut uncounted, mut income) = (0, 0, 0);
     for p in &rows {
         let v = p.verdict();
         uncounted += v.waiting;
+        if p.kind == Kind::Income {
+            income += v.received;
+        }
         if v.counts {
             spent += v.value;
             let pocket = pockets.entry(p.category).or_default();
@@ -1629,7 +1811,8 @@ pub fn month(c: &Connection, today: NaiveDate, month: &str) -> Res<Month> {
         allowance_cents: allowance,
         spent_cents: spent,
         previous_cents,
-        left_cents: allowance.map(|a| a - spent),
+        left_cents: allowance.map(|a| a - spent + income),
+        income_cents: income,
         plan,
         plan_from,
         pockets,
@@ -1819,6 +2002,8 @@ pub struct Search {
     q: Option<String>,
     month: Option<String>,
     category: Option<String>,
+    /// `in`: only money received; `out`: only purchases that count.
+    flow: Option<String>,
     before: Option<String>,
 }
 #[derive(Serialize)]
@@ -1836,6 +2021,10 @@ pub fn payments(c: &Connection, s: &Search) -> Res<Page> {
     let category = given(&s.category)
         .map(|k| Category::parse(&k).ok_or_else(|| Error::bad("Esa categoría no existe.")))
         .transpose()?;
+    let flow = given(&s.flow);
+    if flow.as_deref().is_some_and(|f| !["in", "out"].contains(&f)) {
+        return Err(Error::bad("Ese filtro no existe."));
+    }
     // The cursor is the last payment of the page before.
     let before = given(&s.before)
         .map(|b| {
@@ -1849,6 +2038,11 @@ pub fn payments(c: &Connection, s: &Search) -> Res<Page> {
         .into_iter()
         .filter(|p| month.as_deref().is_none_or(|m| p.month() == m))
         .filter(|p| category.is_none_or(|k| p.category == Some(k)))
+        .filter(|p| match flow.as_deref() {
+            Some("in") => p.kind.received() || p.kind == Kind::Refund,
+            Some(_) => p.kind == Kind::Purchase && p.verdict().counts,
+            None => true,
+        })
         .filter(|p| q.is_empty() || normalize(&format!("{} {}", p.merchant, p.note)).contains(&q))
         .filter(|p| {
             before
@@ -1893,6 +2087,10 @@ pub struct Entry {
     amount_cents: Option<i64>,
     currency: String,
     eur_cents: Option<i64>,
+    /// What others have already paid back of this purchase.
+    back_cents: i64,
+    /// Paybacks only: the purchase it lowers.
+    purchase_id: Option<i64>,
     card_last4: Option<String>,
     counts: bool,
     issues: Vec<Issue>,
@@ -1930,6 +2128,7 @@ pub fn between(c: &Connection, from: &str, to: &str) -> Res<Vec<Entry>> {
                 list.dedup();
             }
             let excluded = p.excluded();
+            let purchase_id = purchase_of(c, &p)?;
             Ok(Entry {
                 id: p.id,
                 occurred_at: p.occurred_at,
@@ -1938,6 +2137,8 @@ pub fn between(c: &Connection, from: &str, to: &str) -> Res<Vec<Entry>> {
                 amount_cents: p.amount_cents,
                 currency: p.currency,
                 eur_cents: p.eur_cents,
+                back_cents: p.back_cents,
+                purchase_id,
                 card_last4: p.card_last4,
                 counts: v.counts,
                 issues: v.issues,

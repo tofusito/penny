@@ -1,8 +1,9 @@
-// Shared contract, v8. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
+// Shared contract, v9. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
 export type Category = "casa" | "super" | "fuera" | "transporte" | "moto" | "suscripciones" | "ocio" | "compras" | "ropa" | "tecnologia" | "salud" | "deporte" | "cuidado" | "regalos" | "formacion" | "mascota" | "seguros" | "viajes" | "otros";
-export type Kind = "purchase" | "refund" | "settlement" | "transfer";
+/** `payback`: somebody pays their part of a purchase, which then counts less. `income`: a sale, a present; apart from the spending. */
+export type Kind = "purchase" | "refund" | "settlement" | "transfer" | "payback" | "income";
 export type Source = "manual" | "wallet" | "notification" | "email" | "subs" | "other";
-export type Issue = "duplicate" | "amount" | "fx" | "card" | "share" | "category";
+export type Issue = "duplicate" | "amount" | "fx" | "card" | "share" | "purchase" | "category";
 export type Excluded = "untracked_card" | "person";
 
 export interface Receipt { source: Source; by: "person" | "iphone" | "dot" | "fino"; received_at: string; text: string }
@@ -18,6 +19,14 @@ export interface Payment {
   eur_cents: number | null;
   /** The person's part in euros when shared; null when it is all theirs. */
   mine_cents: number | null;
+  /** What others have paid back of this purchase. */
+  back_cents: number;
+  /** What this one counts as, once their parts are off. Null without euros. */
+  own_cents: number | null;
+  /** The purchase this payback belongs to. */
+  purchase: { id: number; occurred_at: string; merchant: string; eur_cents: number | null } | null;
+  /** The account the money went into, when the person said so. */
+  account_id: number | null;
   card_last4: string | null;
   category: Category | null;
   proposal: { category: Category; by: "dot" | "fino" } | null;
@@ -45,9 +54,11 @@ export interface Month {
   /** salary − allocations; null without salary. May be negative. */
   allowance_cents: number | null;
   spent_cents: number;
+  /** Sales, presents and the like. Neither the salary nor paybacks. */
+  income_cents: number;
   /** Spent the month before: by the same day while this month is under way, all of it afterwards. Null when nothing counted then. */
   previous_cents: number | null;
-  /** allowance − spent. */
+  /** allowance − spent + income. */
   left_cents: number | null;
   pockets: { category: Category | null; spent_cents: number; cap_cents: number | null; count: number }[];
   payments: Payment[];
@@ -89,6 +100,10 @@ export interface PaymentEdit {
   card_last4: string | null;
   category: Category | null;
   note: string;
+  /** Only with `payback`, which needs it. */
+  purchase_id: number | null;
+  /** Only for money that comes in without a card. */
+  account_id: number | null;
   /** Remember the category for this merchant. */
   remember: boolean;
 }
@@ -99,6 +114,8 @@ export type Resolution =
   | { issue: "fx"; eur_cents: number }
   | { issue: "card"; card_last4: string | null }
   | { issue: "share"; mine_cents: number | null }
+  /** Null: it belongs to no purchase, so it is income. */
+  | { issue: "purchase"; purchase_id: number | null }
   | { issue: Issue; action: "not_mine" };
 export interface Card { last4: string; name: string; type: "debit" | "credit"; account_id: number | null }
 export interface Settings {

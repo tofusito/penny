@@ -2,24 +2,25 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
 import { Art, Coin } from "../art";
 import type { Category, Issue, Payment, Resolution, Settings, Year } from "../contract";
-import { asText, CATEGORIES, cents, dayTitle, eur, hidden, masked, merchantName, money, NAME, plain, SOURCE, time, today, whyNot } from "../format";
+import { asText, CATEGORIES, cents, dayTitle, eur, hidden, look, masked, merchantName, money, NAME, plain, received, SOURCE, time, today, whyNot } from "../format";
 import { Empty, Failure, Form, Loading, useLoad, useOnce, type Ctx } from "../ui";
 import { MiniCard } from "./cards";
 import { CURRENCIES, type Opened } from "./payments";
 import { Picker } from "./Picker";
+import { PurchasePicker } from "./received";
 
 type Page = { items: Payment[]; next: string | null };
 /** What was just answered, to show it and take it back. */
 type Answered = { p: Payment; same: boolean };
 
-const ORDER: Issue[] = ["duplicate", "amount", "fx", "card", "share", "category"];
+const ORDER: Issue[] = ["duplicate", "amount", "fx", "card", "share", "purchase", "category"];
 const ASK: Record<Issue, string> = {
   duplicate: "¿Es el mismo pago?", amount: "¿Cuánto fue?", fx: "¿Cuánto fue en euros?",
-  card: "¿Con qué pagaste?", share: "¿Qué parte de la devolución es tuya?", category: "¿En qué categoría va?",
+  card: "¿Con qué pagaste?", share: "¿Qué parte de la devolución es tuya?", purchase: "¿De qué compra es este dinero?", category: "¿En qué categoría va?",
 };
 const MISSING: Record<Issue, string> = {
   duplicate: "Puede estar repetido", amount: "Falta el importe", fx: "Faltan los euros",
-  card: "Falta la tarjeta", share: "Falta tu parte", category: "Falta la categoría",
+  card: "Falta la tarjeta", share: "Falta tu parte", purchase: "Falta la compra", category: "Falta la categoría",
 };
 const first = (p: Payment) => ORDER.find(i => p.issues.includes(i));
 /** Card and pocket are asked together: two taps on one screen instead of two screens. */
@@ -66,11 +67,11 @@ export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => voi
         {answered && data && !data.some(x => x.id === answered.p.id) && <Last key={answered.p.id} ctx={ctx} of={answered} settings={settings.data} setOpen={setOpen} back={() => { setAnswered(null); show(answered.p.id); }} />}
         {!ready ? !error && <Loading />
           : !p || !issue ? <Empty art={<Coin />} title="Todo al día"><p>No hay nada que revisar.</p><a className="btn" href="#/mes">Volver al mes</a></Empty>
-          : <article key={key} className={`case c-${p.category ?? p.proposal?.category ?? "none"}`} aria-labelledby="ask">
+          : <article key={key} className={`case c-${look(p)}`} aria-labelledby="ask">
               <div className="case-top">
-                <Art of={p.category ?? p.proposal?.category ?? "none"} />
+                <Art of={look(p)} />
                 <div><b>{merchantName(p)}</b><span>{dayTitle(p.occurred_at)} {time(p.occurred_at)}</span></div>
-                <strong>{total(p)}</strong>
+                <strong>{look(p) === "in" && p.eur_cents !== null ? "+" : ""}{total(p)}</strong>
               </div>
               <h2 id="ask" ref={heading} tabIndex={-1}>{together(p, settings.data) ? "¿Cómo lo apunto?" : ASK[issue]}</h2>
               <Answer ctx={ctx} order={order.current!} p={p} issue={issue} settings={settings.data} settingsError={settings.error} onDone={same => setAnswered({ p, same })} />
@@ -79,7 +80,7 @@ export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => voi
           <h2 id="waiting">También esperan</h2>
           <ul className="rows">{(short ? rest.slice(0, 5) : rest).map(x => (
             <li key={x.id}><button className="row" onClick={() => show(x.id)}>
-              <span className={`chip c-${x.category ?? x.proposal?.category ?? "none"}`}><Art of={x.category ?? x.proposal?.category ?? "none"} /></span>
+              <span className={`chip c-${look(x)}`}><Art of={look(x)} /></span>
               <span className="row-main"><b>{merchantName(x)}</b><span className="meta">{dayTitle(x.occurred_at)}</span><span className="why">{together(x, settings.data) ? "Faltan la tarjeta y la categoría" : MISSING[first(x)!]}</span></span>
               <span className="row-money"><b>{total(x)}</b></span>
             </button></li>))}</ul>
@@ -104,9 +105,9 @@ function Last({ ctx, of, settings, setOpen, back }: { ctx: Ctx; of: Answered; se
   const always = !!p?.category && rule?.category === p.category;
   const card = p?.card_last4 ? settings?.cards.find(c => c.last4 === p.card_last4)?.name : "";
   return (
-    <div className={`last c-${p?.category ?? "none"}`} role="status">
+    <div className={`last c-${p ? look(p) : "none"}`} role="status">
       {p && <>
-        <p><b>{merchantName(p)}</b><span>{p.counts ? `${p.kind === "refund" ? "Devolución de " : ""}${eur(p.mine_cents ?? p.eur_cents ?? 0)} en ${p.category ? NAME[p.category] : NAME.none}${card ? `, con ${card}` : ""}` : whyNot(p)}</span></p>
+        <p><b>{merchantName(p)}</b><span>{p.counts ? `${p.kind === "refund" ? "Devolución de " : ""}${eur(p.own_cents ?? 0)} en ${p.category ? NAME[p.category] : NAME.none}${card ? `, con ${card}` : ""}` : whyNot(p) || (p.purchase ? `Te pagan ${eur(p.eur_cents ?? 0)} de ${merchantName(p.purchase)}` : `Han entrado ${eur(p.eur_cents ?? 0)}`)}</span></p>
         <div>
           {p.counts && p.category && p.merchant && settings && <button className="btn" aria-pressed={always} aria-disabled={busy} aria-label={`Siempre ${p.merchant} en ${NAME[p.category]}`}
             onClick={() => run(async () => { await (always ? api("DELETE", `/rules/${rule!.id}`) : api("PUT", "/rules", { merchant: p.merchant, category: p.category })); ctx.changed(); })}>Siempre así</button>}
@@ -132,7 +133,7 @@ function Answer({ ctx, order, p, issue, settings, settingsError, onDone }: { ctx
   const [pocket, setPocket] = useState<Category>();
   // The card is already stored and only the pocket failed: a retry must not touch it.
   const [cardSaved, setCardSaved] = useState(false);
-  const asksHistory = !!p.merchant && (issue === "card" || issue === "category");
+  const asksHistory = !!p.merchant && !received(p) && (issue === "card" || issue === "category");
   const { data: before } = useLoad(ctx, `before-${asksHistory ? p.merchant : ""}`, async () => !asksHistory ? [] :
     (await api<Page>("GET", `/payments?${new URLSearchParams({ q: p.merchant })}`)).items.filter(x => x.id !== p.id && !x.excluded && !x.issues.length && plain(x.merchant) === plain(p.merchant)));
   const usualCard = before?.find(x => settings?.cards.some(c => c.last4 === x.card_last4))?.card_last4 ?? undefined;
@@ -227,6 +228,12 @@ function Answer({ ctx, order, p, issue, settings, settingsError, onDone }: { ctx
         if (p.eur_cents !== null && mine > p.eur_cents) throw new Error("Tu parte no puede ser mayor que la devolución");
         await send({ issue, mine_cents: mine });
       }}><label>O solo una parte, en euros<input name="mine" inputMode="decimal" autoComplete="off" /></label></Form>
+    </>;
+  } else if (issue === "purchase") {
+    body = <>
+      <p>Elígela y pasará a contar solo tu parte.</p>
+      <PurchasePicker ctx={ctx} cents={p.eur_cents} chosen={null} shut={shut} onPick={of => of && tap({ issue, purchase_id: of.id })} />
+      <div className="choices">{choice("No es de ninguna, es un ingreso", { issue, purchase_id: null })}</div>
     </>;
   } else {
     body = <>

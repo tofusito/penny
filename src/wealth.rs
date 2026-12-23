@@ -93,14 +93,14 @@ fn latest(c: &Connection, account: i64) -> Res<Option<Reading>> {
     .optional()?)
 }
 
-/// What the linked cards have charged since the reading, and whether there was anything.
-/// Refunds give back. A payment with only a date applies from the day after the reading.
+/// What has gone out of the account since the reading, less what came in, and whether there was anything.
+/// It goes out through the linked cards; received money says its account. A payment with only a date applies from the day after the reading.
 fn charged_since(c: &Connection, account: i64, reading: &Reading) -> Res<(i64, bool)> {
     let day = reading.at.get(..10).unwrap_or_default();
     let payments = store::select(
         c,
         "WHERE deleted=0 AND merged_into IS NULL AND substr(occurred_at,1,10)>=?2
-         AND card_last4 IN (SELECT last4 FROM card_accounts WHERE account_id=?1)",
+         AND (account_id=?1 OR card_last4 IN (SELECT last4 FROM card_accounts WHERE account_id=?1))",
         params![account, day],
     )?;
     let (mut total, mut any) = (0, false);
@@ -109,9 +109,10 @@ fn charged_since(c: &Connection, account: i64, reading: &Reading) -> Res<(i64, b
             Some(at) => at > reading.at_utc,
             None => p.date().to_string().as_str() > day,
         };
-        if after && p.verdict().counts {
+        let v = p.verdict();
+        if after && (v.counts || v.received > 0) {
             // The whole charge, even when only part of it is the person's: the bank took all of it.
-            total += p.kind.sign() * p.eur_cents.unwrap_or(0);
+            total += p.kind.sign() * p.eur_cents.unwrap_or(0) - v.received;
             any = true;
         }
     }
