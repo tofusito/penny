@@ -1,0 +1,352 @@
+/* Rows */
+.rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  margin-inline: -12px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 68px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  text-decoration: none;
+  transition:
+    background-color 0.15s,
+    transform 0.14s var(--out);
+}
+.chip {
+  width: 44px;
+  height: 44px;
+  padding: 7px;
+  border-radius: 14px;
+  background: var(--c);
+  flex: none;
+}
+.row-main {
+  flex: 1 1 110px;
+  display: grid;
+  min-width: 0;
+}
+.row-main b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.row-main .meta.over {
+  color: var(--bad);
+  font-weight: 600;
+}
+.row-money {
+  display: grid;
+  margin-left: auto;
+  justify-items: end;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.plus {
+  color: var(--good);
+}
+.why {
+  justify-self: start;
+  margin-top: 3px;
+  padding: 1px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  font-size: 13px;
+  font-weight: 500;
+}
+.row.out .row-money b {
+  color: var(--mut);
+  font-weight: 500;
+}
+.row.out .chip {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+.rows.fresh > li,
+.fresh {
+  animation: rise 0.3s var(--out) both;
+}
+.count {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--coin);
+  color: #182338;
+  font:
+    700 18px Gabarito,
+    sans-serif;
+  flex: none;
+}
+.to-review {
+  background: var(--card);
+}
+.facts-line {
+  color: var(--mut);
+  font-size: 15px;
+}
+.month {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+}
+.split-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 18px;
+}
+.split-bar {
+  display: flex;
+  gap: 3px;
+  height: 14px;
+  margin: 14px 0;
+  border-radius: 7px;
+  overflow: hidden;
+}
+.split-bar span {
+  min-width: 4px;
+  flex-basis: 0;
+}
+.seg-joint {
+  background: #6d9df0;
+}
+.seg-savings {
+  background: #3fb38a;
+}
+.seg-other {
+  background: #b58bef;
+}
+.seg-free {
+  background: var(--coin);
+}
+.seg-spent {
+  background: var(--fg);
+}
+.legend > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 6px 0;
+}
+.legend dt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.legend i {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  flex: none;
+}
+.legend dd {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  margin-left: auto;
+  font-weight: 600;
+}
+.legend .strong {
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+  padding-top: 12px;
+  font-weight: 600;
+}
+
+/* Categories */
+.over-note {
+  display: grid;
+  gap: 2px;
+  padding: 6px 16px;
+  border-radius: 16px;
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+.over-note a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 5px;
+  min-height: 44px;
+}
+.over {
+  color: var(--bad);
+}
+.flag {
+  position: absolute;
+  top: 2%;
+  right: 8%;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--bad);
+  color: var(--bg);
+  font:
+    700 16px/1 Gabarito,
+    system-ui,
+    sans-serif;
+  border: 2px solid var(--bg);
+}
+.unused ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 4px 10px;
+  padding: 4px 0 10px;
+}
+.unused a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  text-decoration: none;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 500;
+  min-width: 0;
+}
+.unused a > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+.unused .chip {
+  width: 36px;
+  height: 36px;
+  padding: 5px;
+  border-radius: 12px;
+}
+.bubbles {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+}
+.bubbles li {
+  position: absolute;
+  animation: pop 0.28s var(--out) both;
+  animation-delay: calc(min(var(--n), 8) * 30ms);
+}
+.bubble {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  border-radius: 50%;
+  background: var(--c);
+  text-decoration: none;
+  text-align: center;
+  line-height: 1.15;
+  transition: transform 0.14s var(--out);
+}
+.bubble:active,
+.coin:active {
+  transform: scale(0.97);
+}
+.bubble:focus-visible {
+  border-radius: 50%;
+}
+.bubble-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+.bubble-ring circle {
+  stroke: color-mix(in srgb, var(--fg) 12%, transparent);
+  stroke-width: 2.5;
+}
+.bubble-ring circle + circle {
+  stroke: var(--fg);
+  stroke-linecap: round;
+}
+.bubble.is-over .bubble-ring circle + circle {
+  stroke: var(--bad);
+  stroke-width: 4;
+}
+.bubble-art {
+  width: 34%;
+  height: 34%;
+  flex: none;
+  transition: transform 0.25s var(--out);
+}
+.bubble-name {
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 100%;
+  text-wrap: balance;
+}
+.bubble.large .bubble-name {
+  font-size: 15px;
+}
+.bubble b {
+  font-family: Gabarito, system-ui, sans-serif;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.coin {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+  line-height: 1.2;
+  border-radius: 16px;
+  transition: transform 0.14s var(--out);
+}
+.coin-disc {
+  display: grid;
+  place-items: center;
+  border-radius: 20px;
+  background: var(--c);
+  transition: box-shadow 0.15s;
+}
+.coin[aria-pressed="true"] .coin-disc {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--fg);
+}
+.coins {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 8px;
+}
+.coins .coin-disc {
+  width: 76px;
+  height: 76px;
+}
+.coins .coin-disc .art {
+  width: 50px;
+  height: 50px;
+}
+.coins.small .coin-disc {
+  width: 60px;
+  height: 60px;
+}
+.coins.small .coin-disc .art {
+  width: 38px;
+  height: 38px;
+}

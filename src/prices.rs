@@ -1,8 +1,7 @@
 //! Public prices of investments. Two fixed addresses, one quote per request and nothing else about the person.
 //! Whatever comes back is untrusted: it is read by small pure functions and checked again before saving.
-use crate::{domain::*, wealth, App};
-use chrono::NaiveDate;
-use chrono_tz::Europe::Madrid;
+use crate::{domain::*, time, wealth, App};
+use jiff::{civil::Date, Timestamp};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use std::{future::Future, pin::Pin, time::Duration};
@@ -25,7 +24,7 @@ pub struct Found {
     /// Millionths, in `currency`.
     pub price: i64,
     pub currency: String,
-    pub date: NaiveDate,
+    pub date: Date,
 }
 
 /// The fund page of the Financial Times for `ISIN:EUR`.
@@ -41,7 +40,7 @@ pub fn read_fund(page: &str, isin: &str) -> Option<Found> {
         .strip_prefix(r#")</span><span class="mod-ui-data-list__value">"#)?;
     let (number, rest) = after.split_once('<')?;
     let rest = &rest[rest.find(", as of ")? + ", as of ".len()..];
-    let date = NaiveDate::parse_from_str(rest.get(..11)?, "%b %d %Y").ok()?;
+    let date = time::parse_page_date(rest.get(..11)?)?;
     Some(Found {
         price: parse_decimal(&number.replace(',', "")).filter(|p| *p > 0)?,
         currency: currency.into(),
@@ -81,11 +80,11 @@ pub fn read_chart(body: &str, symbol: &str) -> Option<Found> {
     if !meta.symbol.eq_ignore_ascii_case(symbol) {
         return None;
     }
-    let time = chrono::DateTime::from_timestamp(meta.regular_market_time, 0)?;
+    let at = Timestamp::from_second(meta.regular_market_time).ok()?;
     Some(Found {
         price: parse_decimal(meta.regular_market_price.get()).filter(|p| *p > 0)?,
         currency: meta.currency,
-        date: time.with_timezone(&Madrid).date_naive(),
+        date: time::in_madrid(at).date(),
     })
 }
 
@@ -131,7 +130,7 @@ pub async fn refresh(app: &App, reader: &dyn Prices, now: i64) {
         };
         let today = app.now().today;
         let saved = price
-            .filter(|_| (found.date - today).num_days() <= 1)
+            .filter(|_| (found.date - today).get_days() <= 1)
             .is_some_and(|p| wealth::set_price(&mut app.db(), &quote, p, found.date).is_ok());
         failed |= !saved;
     }

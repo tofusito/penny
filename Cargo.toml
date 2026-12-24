@@ -1,6 +1,6 @@
 [package]
 name = "penny"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 
 # Code, tests and the container use neutral names: the product name may change.
@@ -13,11 +13,10 @@ path = "src/main.rs"
 
 [dependencies]
 axum = "0.8"
-chrono = { version = "0.4", features = ["serde"] }
-chrono-tz = "0.10"
-jsonwebtoken = "9"
+jiff = { version = "1", default-features = false, features = ["std", "serde", "tzdb-bundle-always", "perf-inline"] }
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
-rusqlite = { version = "0.32", features = ["bundled", "chrono"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 subtle = "2"

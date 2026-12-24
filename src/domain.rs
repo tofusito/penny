@@ -1,6 +1,6 @@
 //! Pure rules: the vocabulary, whether a payment counts, and how raw text is read. Money is whole cents.
-use chrono::{NaiveDate, NaiveDateTime, TimeZone};
-use chrono_tz::Europe::Madrid;
+use crate::time;
+use jiff::civil::{Date, DateTime};
 use serde::{Deserialize, Serialize};
 
 /// A closed set of words, spelled the same in JSON and in the database.
@@ -438,19 +438,23 @@ pub fn read_quote(s: &str) -> Option<String> {
 pub struct When {
     pub local: String,
     pub utc: Option<i64>,
-    pub date: NaiveDate,
+    pub date: Date,
 }
 impl When {
-    pub fn day(date: NaiveDate) -> Self {
+    pub fn day(date: Date) -> Self {
         When {
             local: date.to_string(),
             utc: None,
             date,
         }
     }
-    fn timed(local: NaiveDateTime, utc: i64) -> Self {
+    fn timed(local: DateTime, leap: bool, utc: i64) -> Self {
+        let mut text = local.strftime("%Y-%m-%dT%H:%M:%S").to_string();
+        if leap {
+            text.replace_range(text.len() - 2.., "60");
+        }
         When {
-            local: local.format("%Y-%m-%dT%H:%M:%S").to_string(),
+            local: text,
             utc: Some(utc),
             date: local.date(),
         }
@@ -458,27 +462,15 @@ impl When {
     /// Accepts a date, a Madrid local time, or a time with offset (converted to Madrid).
     pub fn parse(s: &str) -> Option<Self> {
         let s = s.trim();
-        let when = if let Ok(t) = chrono::DateTime::parse_from_rfc3339(s) {
-            When::timed(t.with_timezone(&Madrid).naive_local(), t.timestamp())
-        } else if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
+        let when = if let Some((t, leap)) = time::parse_instant(s) {
+            When::timed(time::in_madrid(t), leap, t.as_second())
+        } else if let Some(d) = time::parse_date(s) {
             When::day(d)
         } else {
-            let t = [
-                "%Y-%m-%dT%H:%M:%S",
-                "%Y-%m-%dT%H:%M",
-                "%Y-%m-%d %H:%M:%S",
-                "%Y-%m-%d %H:%M",
-            ]
-            .iter()
-            .find_map(|f| NaiveDateTime::parse_from_str(s, f).ok())?;
             // In the hour that repeats or does not exist, any reading is at most one hour off.
-            let utc = Madrid
-                .from_local_datetime(&t)
-                .earliest()
-                .map_or_else(|| t.and_utc().timestamp() - 3600, |z| z.timestamp());
-            When::timed(t, utc)
+            let (t, leap) = time::parse_local(s)?;
+            When::timed(t, leap, time::from_madrid(t))
         };
-        use chrono::Datelike;
         (2000..2100).contains(&when.date.year()).then_some(when)
     }
 }

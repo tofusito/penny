@@ -42,7 +42,6 @@ fn rows(c: &Connection, tables: &[impl std::fmt::Display]) -> Vec<Vec<Vec<Value>
             // What version 5 added has nothing to be compared with.
             let kept: Vec<usize> = q
                 .column_names()
-                .iter()
                 .enumerate()
                 .filter(|(_, name)| !["for_payment", "account_id"].contains(name))
                 .map(|(i, _)| i)

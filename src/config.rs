@@ -1,6 +1,7 @@
 //! Reads the settings and refuses to start with unsafe ones.
 use crate::auth::{Access, Keys, Password, WebAuth};
-use chrono::NaiveDate;
+use crate::time;
+use jiff::civil::Date;
 
 const KEY_MIN: usize = 32;
 
@@ -8,7 +9,7 @@ pub struct Config {
     pub data: String,
     pub web_dir: String,
     pub addr: String,
-    pub today: Option<NaiveDate>,
+    pub today: Option<Date>,
     /// Off in development: made-up quotes are never asked about on the network.
     pub live_prices: bool,
     pub keys: Keys,
@@ -21,7 +22,7 @@ enum Web {
 }
 impl Config {
     /// The password pass is signed with a secret kept in the database, so this step comes after opening it.
-    pub fn into_parts(self, secret: Vec<u8>) -> (WebAuth, Keys, Option<NaiveDate>) {
+    pub fn into_parts(self, secret: Vec<u8>) -> (WebAuth, Keys, Option<Date>) {
         let web = match self.web {
             Web::Open => WebAuth::Open,
             Web::Access(a) => WebAuth::Access(a),
@@ -96,8 +97,8 @@ pub fn load(env: impl Fn(&str) -> Option<String>) -> Result<Config, String> {
     };
     let today = match var("APP_TODAY").filter(|_| dev) {
         Some(d) => Some(
-            d.parse()
-                .map_err(|_| "APP_TODAY se escribe como 2026-12-22.".to_string())?,
+            time::parse_date(d.trim())
+                .ok_or_else(|| "APP_TODAY se escribe como 2026-12-22.".to_string())?,
         ),
         None => None,
     };

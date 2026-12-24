@@ -1,0 +1,320 @@
+@font-face {
+  font-family: Gabarito;
+  src: url(/fonts/gabarito.woff2) format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Instrument;
+  src: url(/fonts/instrument-sans.woff2) format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+:root {
+  --page: #dfe2e7;
+  --deep: #101a2b;
+  --bg: #eef0f3;
+  --card: #fff;
+  --fg: #182338;
+  --mut: #5a6577;
+  --line: #e3e6eb;
+  --edge: #8b95a5;
+  --soft: #edf0f4;
+  --paper: #fffdf8;
+  --ink: #182338;
+  --ink-mut: #5d6472;
+  --wallet: #22304a;
+  --wallet-back: #131c2d;
+  --on-wallet: #fff;
+  --wallet-mut: #c9d3e3;
+  --focus: #2f62c9;
+  --pri: #22304a;
+  --on-pri: #fff;
+  --accent: #5b8def;
+  --coin: #ffc94d;
+  --on: #fff;
+  --sh: 16 28 50;
+  --bad: #a81d3c;
+  --bad-bg: #ffe0e5;
+  --good: #12704f;
+  --warn: #8a5a00;
+  --warn-bg: #ffe9a6;
+  --warn-fg: #3d2e00;
+  --casa: #c3dbff;
+  --super: #cdebc0;
+  --fuera: #ffd5ae;
+  --transporte: #bdebd6;
+  --moto: #ffcfc2;
+  --suscripciones: #cfd6ff;
+  --ocio: #e2cfff;
+  --compras: #ffc9da;
+  --ropa: #cbe8ff;
+  --tecnologia: #d9d4f2;
+  --salud: #c3edf2;
+  --deporte: #d5f0b0;
+  --cuidado: #fbd0ec;
+  --regalos: #ebd0f7;
+  --formacion: #d6ddf5;
+  --mascota: #f1dcc4;
+  --seguros: #d3e0ea;
+  --viajes: #ffe69a;
+  --credito: #cbd0e0;
+  --otros: #dce3c4;
+  --none: #e2dfea;
+  --in: #c4f0da;
+  --out: cubic-bezier(0.23, 1, 0.32, 1);
+  --inout: cubic-bezier(0.77, 0, 0.175, 1);
+  --drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --v: 0;
+  --y: 0px;
+  --down: 0px;
+  --hero: 392px;
+  --pad: 24px;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #07090d;
+    --deep: #040609;
+    --bg: #10141b;
+    --card: #1a2029;
+    --fg: #edf1f7;
+    --mut: #a3adbc;
+    --line: #2b333f;
+    --edge: #6f7b8d;
+    --soft: #262e3a;
+    --wallet: #2c3c59;
+    --wallet-back: #1a2436;
+    --focus: #8fb4ff;
+    --on: #3a4657;
+    --pri: #dbe4f3;
+    --on-pri: #0e1b30;
+    --sh: 0 0 0;
+    --bad: #ff9dac;
+    --bad-bg: #4a1724;
+    --good: #7edcb4;
+    --warn: #efbf62;
+    --warn-bg: #4a3b08;
+    --warn-fg: #ffe9a6;
+    --casa: #23406b;
+    --super: #2c4f22;
+    --fuera: #66391a;
+    --transporte: #154d3a;
+    --moto: #6b2a1c;
+    --suscripciones: #2c3470;
+    --ocio: #43306e;
+    --compras: #642541;
+    --ropa: #16456b;
+    --tecnologia: #34305c;
+    --salud: #14505a;
+    --deporte: #3d5216;
+    --cuidado: #5e2350;
+    --regalos: #502562;
+    --formacion: #2b3658;
+    --mascota: #5a3d20;
+    --seguros: #29424f;
+    --viajes: #5a4708;
+    --credito: #3a4159;
+    --otros: #3e4a24;
+    --none: #37304d;
+    --in: #14503a;
+  }
+}
+.c-casa {
+  --c: var(--casa);
+}
+.c-super {
+  --c: var(--super);
+}
+.c-fuera {
+  --c: var(--fuera);
+}
+.c-transporte {
+  --c: var(--transporte);
+}
+.c-moto {
+  --c: var(--moto);
+}
+.c-suscripciones {
+  --c: var(--suscripciones);
+}
+.c-ocio {
+  --c: var(--ocio);
+}
+.c-compras {
+  --c: var(--compras);
+}
+.c-ropa {
+  --c: var(--ropa);
+}
+.c-tecnologia {
+  --c: var(--tecnologia);
+}
+.c-salud {
+  --c: var(--salud);
+}
+.c-deporte {
+  --c: var(--deporte);
+}
+.c-cuidado {
+  --c: var(--cuidado);
+}
+.c-regalos {
+  --c: var(--regalos);
+}
+.c-formacion {
+  --c: var(--formacion);
+}
+.c-mascota {
+  --c: var(--mascota);
+}
+.c-seguros {
+  --c: var(--seguros);
+}
+.c-viajes {
+  --c: var(--viajes);
+}
+.c-credito {
+  --c: var(--credito);
+}
+.c-otros {
+  --c: var(--otros);
+}
+.c-none {
+  --c: var(--none);
+}
+.c-in {
+  --c: var(--in);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  background: var(--page);
+}
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+html.layered {
+  background: var(--deep);
+}
+body {
+  color: var(--fg);
+  font:
+    16px/1.45 Instrument,
+    system-ui,
+    sans-serif;
+  overflow-wrap: break-word;
+}
+h1,
+h2,
+h3,
+.amount,
+.wordmark,
+.ticket b,
+.case strong,
+.huge {
+  font-family: Gabarito, system-ui, sans-serif;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+h1 {
+  font-size: 24px;
+  font-weight: 700;
+}
+h2 {
+  font-size: 20px;
+  font-weight: 600;
+  text-wrap: balance;
+}
+h3 {
+  font-size: 17px;
+  font-weight: 600;
+}
+h1:focus,
+h2:focus {
+  outline: none;
+}
+b,
+strong {
+  font-weight: 600;
+}
+ul {
+  list-style: none;
+  padding: 0;
+}
+a {
+  color: inherit;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: inherit;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.meta {
+  font-size: 14px;
+  color: var(--mut);
+}
+.ico {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+}
+.skip {
+  position: fixed;
+  left: 8px;
+  top: -100px;
+  z-index: 30;
+  background: var(--card);
+  padding: 12px 16px;
+  border-radius: 12px;
+}
+.skip:focus {
+  top: calc(8px + var(--safe-t));
+}

@@ -210,7 +210,7 @@ fn call(c: &mut Connection, now: Now, by: Agent, name: &str, args: &Value) -> Op
         "ver_mes" => read::<OfMonth>(args).and_then(|a| {
             let month = a
                 .month
-                .unwrap_or_else(|| now.today.format("%Y-%m").to_string());
+                .unwrap_or_else(|| now.today.strftime("%Y-%m").to_string());
             let mut m = value(serde_json::to_value(store::month(c, now.today, &month)?))?;
             without_texts(&mut m["payments"]);
             m.as_object_mut().map(|m| m.remove("password"));

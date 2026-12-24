@@ -1,0 +1,120 @@
+/* Add a payment: a slip of paper, its categories and a keypad */
+.draft {
+  position: relative;
+  z-index: 0;
+  flex: none;
+  height: 132px;
+  margin: 0 44px -28px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 4px 14px -2px rgb(var(--sh) / 0.35);
+}
+.draft label {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-mut);
+}
+.draft-money {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--ink);
+  font:
+    700 44px/56px Gabarito,
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.draft input {
+  height: 56px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  caret-color: #2f62c9;
+}
+.draft input::placeholder {
+  color: var(--ink-mut);
+  opacity: 0.75;
+}
+.draft input:focus-visible {
+  outline: none;
+}
+.draft:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+.strip-cats {
+  min-height: 88px;
+}
+.quick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.strip-cats {
+  display: flex;
+  gap: 4px;
+  margin-inline: calc(var(--pad) * -1);
+  padding: 4px 18px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.strip-cats::-webkit-scrollbar {
+  display: none;
+}
+.strip-cats .coin {
+  flex: 0 0 74px;
+}
+.strip-cats .coin-disc {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+}
+.strip-cats .art {
+  width: 36px;
+  height: 36px;
+}
+.keys {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.keys button {
+  display: grid;
+  place-items: center;
+  height: 52px;
+  border-radius: 16px;
+  font:
+    600 24px Gabarito,
+    system-ui,
+    sans-serif;
+  transition:
+    background-color 0.15s,
+    transform 0.1s var(--out);
+}
+.keys button:active {
+  background: var(--soft);
+  transform: scale(0.95);
+}
+.save {
+  position: sticky;
+  bottom: calc(-32px - var(--safe-b));
+  z-index: 2;
+  margin: 0 calc(var(--pad) * -1) calc(-32px - var(--safe-b));
+  padding: 12px var(--pad) calc(16px + var(--safe-b));
+  background: linear-gradient(transparent, var(--bg) 12px);
+}
+.save .btn {
+  width: 100%;
+  min-height: 52px;
+}

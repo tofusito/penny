@@ -91,6 +91,8 @@ docker compose up -d --build
 
 Open `http://<your-server>:8080`. The build runs the tests: if they fail, there is no image.
 
+To stay on a numbered version instead of the latest code, run `git checkout v1.0.0` before the last line. What each one brings is in the [changelog](CHANGELOG.md).
+
 ### Your cards
 
 Penny comes with no cards. Add yours in **Ajustes** (settings): the last four digits, a name, and debit or credit. For a credit card, choose whether each purchase counts or only the monthly bill. They are stored only in your database.
@@ -177,6 +179,8 @@ python3 web/dev/e2e.py http://127.0.0.1:8080 /tmp/shots flows
 ```
 
 `tests/test-only.pem` is a throwaway key that signs fake sessions in the tests. It opens nothing.
+
+Every change goes through these checks on GitHub, in a browser too. How to take part: [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem: [SECURITY.md](SECURITY.md).
 
 `APP_DEV=1` opens the web app without a password. Never use it, or the demo keys, with your own data.
 

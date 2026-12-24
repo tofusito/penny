@@ -2,9 +2,14 @@ name: Image
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 permissions:
   contents: read
+# main publishes `latest`; a tag such as v1.0.0 publishes that version and its release.
+env:
+  TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
+  PREFIX: ${{ github.ref_type == 'tag' && format('{0}-', github.ref_name) || '' }}
 jobs:
   build:
     strategy:
@@ -17,15 +22,15 @@ jobs:
     permissions: { contents: read, packages: write }
     steps:
       - run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v5
-      - run: docker build -t "$IMAGE:${{ matrix.arch }}" . # includes the tests
+      - uses: actions/checkout@v7
+      - run: docker build -t "$IMAGE:$PREFIX${{ matrix.arch }}" . # includes the tests
       - if: matrix.arch == 'amd64'
         run: tests/install.sh # the README, followed by somebody new
       - if: github.event_name == 'push'
         run: | # the registry sometimes rejects the first push of a new package
           for i in 1 2 3 4 5; do
             echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin &&
-              docker push "$IMAGE:${{ matrix.arch }}" && exit 0
+              docker push "$IMAGE:$PREFIX${{ matrix.arch }}" && exit 0
             [ $i = 5 ] || sleep $((i * 10))
           done
           exit 1
@@ -40,8 +45,20 @@ jobs:
       - run: |
           for i in 1 2 3 4 5; do
             echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin &&
-              docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE:amd64" "$IMAGE:arm64" && exit 0
+              docker buildx imagetools create -t "$IMAGE:$TAG" "$IMAGE:${PREFIX}amd64" "$IMAGE:${PREFIX}arm64" && exit 0
             [ $i = 5 ] || sleep $((i * 10))
           done
           exit 1
         env: { TOKEN: "${{ github.token }}" }
+  release:
+    if: github.ref_type == 'tag'
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v7
+      - run: | # the notes are that version's part of CHANGELOG.md
+          awk -v v="## ${TAG#v} " 'index($0, "## ") == 1 { on = index($0, v) == 1; next } on' CHANGELOG.md > notes.md
+          grep -q . notes.md
+          gh release create "$TAG" --verify-tag --title "Penny ${TAG#v}" --notes-file notes.md
+        env: { GH_TOKEN: "${{ github.token }}" }

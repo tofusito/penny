@@ -1,12 +1,37 @@
 // Shared contract, v10. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
-export type Category = "casa" | "super" | "fuera" | "transporte" | "moto" | "suscripciones" | "ocio" | "compras" | "ropa" | "tecnologia" | "salud" | "deporte" | "cuidado" | "regalos" | "formacion" | "mascota" | "seguros" | "viajes" | "credito" | "otros";
+export type Category =
+  | "casa"
+  | "super"
+  | "fuera"
+  | "transporte"
+  | "moto"
+  | "suscripciones"
+  | "ocio"
+  | "compras"
+  | "ropa"
+  | "tecnologia"
+  | "salud"
+  | "deporte"
+  | "cuidado"
+  | "regalos"
+  | "formacion"
+  | "mascota"
+  | "seguros"
+  | "viajes"
+  | "credito"
+  | "otros";
 /** `payback`: somebody pays their part of a purchase, which then counts less. `income`: a sale, a present; apart from the spending. */
 export type Kind = "purchase" | "refund" | "settlement" | "transfer" | "payback" | "income";
 export type Source = "manual" | "wallet" | "notification" | "email" | "subs" | "other";
 export type Issue = "duplicate" | "amount" | "fx" | "card" | "share" | "purchase" | "category";
 export type Excluded = "untracked_card" | "person";
 
-export interface Receipt { source: Source; by: "person" | "iphone" | "dot" | "fino"; received_at: string; text: string }
+export interface Receipt {
+  source: Source;
+  by: "person" | "iphone" | "dot" | "fino";
+  received_at: string;
+  text: string;
+}
 export interface Payment {
   id: number;
   /** Madrid local time, `2026-12-22T09:14:00`, or only the date when the time is unknown. */
@@ -37,7 +62,13 @@ export interface Payment {
   excluded: Excluded | null;
   issues: Issue[];
   /** The payment this one may repeat, when `duplicate` is open. */
-  duplicate_of: { id: number; occurred_at: string; merchant: string; eur_cents: number | null; sources: Source[] } | null;
+  duplicate_of: {
+    id: number;
+    occurred_at: string;
+    merchant: string;
+    eur_cents: number | null;
+    sources: Source[];
+  } | null;
   receipts: Receipt[];
 }
 export interface Plan {
@@ -76,7 +107,11 @@ export interface HistoryMonth {
   spent_cents: number;
   by_category: Partial<Record<Category | "none", number>>;
 }
-export interface Merchant { merchant: string; spent_cents: number; count: number }
+export interface Merchant {
+  merchant: string;
+  spent_cents: number;
+  count: number;
+}
 /** A calendar year up to the current month. Averages use whole months only, from the first one with payments; null without any. */
 export interface Year {
   year: number;
@@ -88,7 +123,13 @@ export interface Year {
   average_cents: number | null;
   months: { month: string; spent_cents: number; by_category: Partial<Record<Category | "none", number>> }[];
   /** Most spent first, as their shops. */
-  categories: { category: Category | null; spent_cents: number; count: number; average_cents: number | null; merchants: Merchant[] }[];
+  categories: {
+    category: Category | null;
+    spent_cents: number;
+    count: number;
+    average_cents: number | null;
+    merchants: Merchant[];
+  }[];
   merchants: Merchant[];
 }
 export interface PaymentEdit {
@@ -119,9 +160,14 @@ export type Resolution =
   /** Null: it belongs to no purchase, so it is income. */
   | { issue: "purchase"; purchase_id: number | null }
   | { issue: Issue; action: "not_mine" };
-export interface Card { last4: string; name: string; type: "debit" | "credit"; account_id: number | null;
+export interface Card {
+  last4: string;
+  name: string;
+  type: "debit" | "credit";
+  account_id: number | null;
   /** Credit only: its monthly bill counts, instead of each purchase. */
-  by_bill: boolean }
+  by_bill: boolean;
+}
 export interface Settings {
   cards: Card[];
   rules: { id: number; merchant: string; category: Category }[];
@@ -178,9 +224,28 @@ export interface NetWorth {
   available_cents: number;
 }
 /** A share of the savings, never money of its own. */
-export interface GoalEdit { name: string; saved_cents: number; target_cents: number | null }
-export interface Goal extends GoalEdit { id: number }
-export interface AccountNew { name: string; group: Group; cents: number; quote: string | null; units: string | null }
+export interface GoalEdit {
+  name: string;
+  saved_cents: number;
+  target_cents: number | null;
+}
+export interface Goal extends GoalEdit {
+  id: number;
+}
+export interface AccountNew {
+  name: string;
+  group: Group;
+  cents: number;
+  quote: string | null;
+  units: string | null;
+}
 /** `group` cannot move between money and investment. */
-export interface AccountEdit { name: string; group: Group; quote: string | null }
-export interface UnitsEdit { units: string; reason: "trade" | "correction" | "split" }
+export interface AccountEdit {
+  name: string;
+  group: Group;
+  quote: string | null;
+}
+export interface UnitsEdit {
+  units: string;
+  reason: "trade" | "correction" | "split";
+}

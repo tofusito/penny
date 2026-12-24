@@ -2,8 +2,9 @@
 use crate::{
     domain::*,
     store::{self, Agent, Error, Now, Res},
+    time,
 };
-use chrono::{Days, NaiveDate};
+use jiff::{civil::Date, ToSpan};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -166,8 +167,7 @@ pub fn read_stated(
     let current = at_now(now)?;
     let when = match at {
         None => current.clone(),
-        Some(at) => chrono::DateTime::parse_from_rfc3339(at.trim())
-            .ok()
+        Some(at) => time::parse_instant(at.trim())
             .and_then(|_| When::parse(at))
             .ok_or_else(|| {
                 Error::bad("La fecha lleva hora y zona, como 2026-12-22T09:14:00+01:00.")
@@ -441,7 +441,7 @@ pub fn answer_price(c: &mut Connection, id: i64, accept: bool) -> Res<()> {
 }
 
 /// Closing keeps the history and takes the account out of totals from that day.
-pub fn set_closed(c: &mut Connection, id: i64, on: Option<NaiveDate>) -> Res<()> {
+pub fn set_closed(c: &mut Connection, id: i64, on: Option<Date>) -> Res<()> {
     let tx = store::write(c)?;
     let a = account(&tx, id)?;
     // Closing twice keeps the first day.
@@ -565,12 +565,12 @@ pub(crate) fn take_due(c: &mut Connection, now: i64, before: i64) -> Res<Vec<Str
 }
 
 /// A new price in euros for every account that follows this quote.
-pub(crate) fn set_price(c: &mut Connection, quote: &str, price: i64, date: NaiveDate) -> Res<()> {
+pub(crate) fn set_price(c: &mut Connection, quote: &str, price: i64, date: Date) -> Res<()> {
     if price <= 0 || price > MAX_PRICE {
         return Ok(());
     }
     let tx = store::write(c)?;
-    let day = date.to_string();
+    let day = time::day_text(date);
     for a in rows(&tx, "WHERE quote=? AND closed IS NULL", [quote])? {
         // An older price than the one in use says nothing new.
         if a.price_date.as_deref().is_some_and(|d| day.as_str() < d) {
@@ -640,7 +640,7 @@ pub struct Account {
     investment: Option<InvestmentView>,
 }
 
-fn view(c: &Connection, today: NaiveDate, a: Row) -> Res<Account> {
+fn view(c: &Connection, today: Date, a: Row) -> Res<Account> {
     let (value, money, investment) = match a.quote {
         None => {
             let reading = latest(c, a.id)?
@@ -665,8 +665,7 @@ fn view(c: &Connection, today: NaiveDate, a: Row) -> Res<Account> {
                 _ => a.start_cents + a.added_cents,
             };
             let old = |d: &str| {
-                d.parse::<NaiveDate>()
-                    .is_ok_and(|d| (today - d).num_days() > STALE_DAYS)
+                time::parse_date(d).is_some_and(|d| i64::from((today - d).get_days()) > STALE_DAYS)
             };
             let price_state = if a.new_price.is_some() {
                 "check"
@@ -707,7 +706,7 @@ fn view(c: &Connection, today: NaiveDate, a: Row) -> Res<Account> {
 }
 
 /// Every account, closed ones last.
-fn accounts(c: &Connection, today: NaiveDate) -> Res<Vec<Account>> {
+fn accounts(c: &Connection, today: Date) -> Res<Vec<Account>> {
     rows(c, "ORDER BY closed IS NOT NULL, id", [])?
         .into_iter()
         .map(|a| view(c, today, a))
@@ -715,7 +714,7 @@ fn accounts(c: &Connection, today: NaiveDate) -> Res<Vec<Account>> {
 }
 
 /// Writes today's balance of each open account. Past days are never touched.
-pub fn snapshot(c: &mut Connection, today: NaiveDate) -> Res<()> {
+pub fn snapshot(c: &mut Connection, today: Date) -> Res<()> {
     let tx = store::write(c)?;
     let day = today.to_string();
     for a in accounts(&tx, today)? {
@@ -755,7 +754,7 @@ pub struct Day {
 }
 #[derive(Serialize)]
 pub struct NetWorth {
-    today: NaiveDate,
+    today: Date,
     total_cents: i64,
     groups: Groups,
     accounts: Vec<Account>,
@@ -769,8 +768,8 @@ pub struct NetWorth {
     available_cents: i64,
 }
 
-fn history(c: &Connection, today: NaiveDate, days: u32) -> Res<Vec<Day>> {
-    let from = today - Days::new(u64::from(days) - 1);
+fn history(c: &Connection, today: Date, days: u32) -> Res<Vec<Day>> {
+    let from = today.saturating_sub((i64::from(days) - 1).days());
     let mut q = c.prepare(
         "SELECT day,grp,sum(cents) FROM snapshots WHERE day BETWEEN ? AND ? GROUP BY day,grp ORDER BY day",
     )?;
@@ -799,7 +798,7 @@ fn history(c: &Connection, today: NaiveDate, days: u32) -> Res<Vec<Day>> {
     Ok(history)
 }
 
-pub fn networth(c: &Connection, today: NaiveDate, days: u32) -> Res<NetWorth> {
+pub fn networth(c: &Connection, today: Date, days: u32) -> Res<NetWorth> {
     if !(1..=3660).contains(&days) {
         return Err(Error::bad("Puedes pedir de 1 a 3660 días."));
     }
@@ -821,7 +820,7 @@ pub fn networth(c: &Connection, today: NaiveDate, days: u32) -> Res<NetWorth> {
 }
 
 /// What FINO sees: the open accounts and the totals.
-pub fn summary(c: &Connection, today: NaiveDate) -> Res<Value> {
+pub fn summary(c: &Connection, today: Date) -> Res<Value> {
     let all = accounts(c, today)?;
     let groups = totals(&all);
     let list: Vec<Value> = all

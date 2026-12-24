@@ -1,0 +1,86 @@
+name: Checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # The server tests run while the image is built: see image.yml.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo build --locked
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - run: npm run lint
+        working-directory: web
+      - run: npm run format:check
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - run: mkdir built && cp target/debug/server built/ && cp -r web/dist built/web
+      - uses: actions/upload-artifact@v7
+        with: { name: built, path: built, retention-days: 1 }
+
+  # Every screen test in a real browser, with made-up data.
+  screens:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: flows 1, flows: start questions review }
+          - { name: flows 2, flows: hidden rest received }
+          - { name: flows 3, flows: bill balance blockers }
+          - { name: whole app, whole: flows }
+          - { name: net worth, whole: networth }
+          - { name: every view light, whole: shots-light }
+          - { name: every view dark, whole: shots-dark }
+    name: screens (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.13" }
+      - uses: actions/download-artifact@v8
+        with: { name: built, path: built }
+      - run: pip install -q -r web/dev/requirements.txt && playwright install --with-deps --only-shell chromium
+      - if: matrix.flows
+        run: |
+          cp -r built/web web/dist
+          node web/dev/server.mjs --port 4300 > server.log 2>&1 &
+          curl -s -o /dev/null --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:4300/
+          python -I web/dev/flows.py http://127.0.0.1:4300 ${{ matrix.flows }}
+      - if: matrix.whole
+        env:
+          APP_DEV: "1"
+          APP_TODAY: "2026-12-22"
+          APP_ADDR: 127.0.0.1:4300
+          APP_IPHONE_KEY: demo-iphone-key-not-a-secret-000000
+          APP_FINO_KEY: demo-fino-key-not-a-secret-00000000
+          APP_DOT_KEY: demo-dot-key-not-a-secret-000000000
+        run: |
+          mkdir data && chmod +x built/server
+          APP_DATA=$PWD/data APP_WEB=$PWD/built/web built/server > server.log 2>&1 &
+          curl -sf -o /dev/null --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:4300/health
+          python -I web/dev/e2e.py http://127.0.0.1:4300 shots ${{ matrix.whole }}
+      - if: failure()
+        run: tail -50 server.log
+      - if: failure() && matrix.whole
+        uses: actions/upload-artifact@v7
+        with: { name: "shots ${{ matrix.name }}", path: shots, retention-days: 7, if-no-files-found: ignore }

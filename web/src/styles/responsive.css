@@ -1,0 +1,420 @@
+@media (hover: hover) and (pointer: fine) {
+  .row:hover,
+  .item:hover,
+  .account:hover,
+  .keys button:hover {
+    background: color-mix(in srgb, var(--fg) 5%, transparent);
+  }
+  .to-review:hover {
+    background: var(--card);
+  }
+  .icon-btn:not(.shut):hover {
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
+  }
+  .toast .icon-btn:hover {
+    background: transparent;
+  }
+  .btn.pri:hover {
+    background: color-mix(in srgb, var(--pri) 88%, var(--on-pri));
+  }
+  a.bubble:hover .bubble-art {
+    transform: translateY(-3px);
+  }
+  .wallet-box:not(.out):has(.front-btn:hover, .mouth:hover) .slip {
+    translate: 0 calc(-10px - var(--i) * var(--peek));
+  }
+  .out .slip:hover {
+    translate: 0 -6px;
+  }
+  button.strip:hover {
+    translate: 0 -6px;
+  }
+  button.slot:hover .fill {
+    background: var(--accent);
+  }
+}
+
+@media (min-width: 600px) and (max-width: 899px) {
+  .board {
+    max-width: 640px;
+    margin-inline: auto;
+  }
+  dialog {
+    left: calc(50% - 280px);
+    right: auto;
+    width: 560px;
+  }
+  .nav {
+    left: calc(50% - 220px);
+    right: auto;
+    width: 440px;
+  }
+}
+
+/* Two columns: the wallet stays, everything else opens over the sheet beside it */
+@media (min-width: 900px) {
+  :root {
+    --hw: clamp(350px, 30vw + 60px, 440px);
+    --gap: clamp(24px, 5vw, 88px);
+    --sw: min(600px, 100vw - 136px - var(--hw) - var(--gap));
+    --x0: calc(104px + (100vw - 104px - var(--hw) - var(--gap) - var(--sw)) / 2);
+    --sx: calc(var(--x0) + var(--hw) + var(--gap));
+    --sh2: min(720px, 100dvh - 48px);
+    --st: calc((100dvh - var(--sh2)) / 2);
+    --pad: 32px;
+    --hero: 400px;
+  }
+  :root[data-solo] {
+    --sw: min(640px, 100vw - 168px);
+    --sx: calc(104px + (100vw - 104px - var(--sw)) / 2);
+    --x0: var(--sx);
+    --hw: var(--sw);
+  }
+  :root[data-side] {
+    --hw: clamp(350px, 30vw + 48px, 480px);
+    --gap: clamp(24px, 2.8vw, 40px);
+    --sw: min(760px, 40vw + 104px, 100vw - 136px - var(--hw) - var(--gap));
+    --sh2: min(1100px, 100dvh - 64px);
+  }
+  html,
+  html.layered {
+    background: var(--page);
+  }
+  .world {
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .bar {
+    position: fixed;
+    left: var(--x0);
+    top: var(--st);
+    width: var(--hw);
+    height: 44px;
+    margin: 0;
+    padding: 0 24px;
+  }
+  .bar::before,
+  .mini {
+    display: none;
+  }
+  .solo .bar {
+    width: var(--sw);
+    padding: 0 32px;
+    top: calc(var(--st) + 20px);
+  }
+  .bar .icon-btn.only-phone {
+    display: none;
+  }
+  .months {
+    font-size: 20px;
+  }
+  .hero {
+    position: fixed;
+    left: var(--x0);
+    top: max(calc(var(--st) + 24px), calc(50dvh - 244px));
+    width: var(--hw);
+    height: auto;
+    padding: 0;
+    bottom: 0;
+  }
+  .hero.taller {
+    top: max(calc(var(--st) + 24px), calc(50dvh - 276px));
+  }
+  .wallet-box {
+    height: 460px;
+  }
+  .layer {
+    transition: translate 0.3s var(--out);
+  }
+  .l0 {
+    translate: calc(var(--mx, 0) * -6px) calc(var(--my, 0) * -6px);
+  }
+  .l1 {
+    translate: calc(var(--mx, 0) * 5px) calc(var(--my, 0) * 5px);
+  }
+  .l2 {
+    translate: calc(var(--mx, 0) * 14px) calc(var(--my, 0) * 14px);
+  }
+  .board {
+    position: fixed;
+    left: var(--sx);
+    top: var(--st);
+    width: var(--sw);
+    height: var(--sh2);
+    min-height: 0;
+    padding: 24px var(--pad) 40px;
+    border-radius: 28px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--fg) 22%, transparent) transparent;
+    box-shadow:
+      0 24px 48px -24px rgb(var(--sh) / 0.35),
+      0 0 0 1px var(--line);
+    transform: scale(calc(1 - var(--v) * 0.07));
+    transition: transform 0.46s var(--drawer);
+  }
+  /* With room, a block of its own under the wallet. It gives way when the wallet opens. */
+  .sided .hero,
+  .sided .hero.taller {
+    top: calc(var(--st) + 16px);
+  }
+  .side {
+    position: fixed;
+    z-index: 1;
+    left: var(--x0);
+    width: var(--hw);
+    top: calc(var(--st) + 392px);
+    bottom: var(--st);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 24px 28px;
+    border-radius: 28px;
+    background: var(--bg);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--fg) 22%, transparent) transparent;
+    box-shadow:
+      0 24px 48px -24px rgb(var(--sh) / 0.35),
+      0 0 0 1px var(--line);
+    transform: translateY(var(--down));
+    transition: transform 0.5s var(--drawer);
+  }
+  .side.lower {
+    top: calc(var(--st) + 456px);
+  }
+  .side {
+    grid-template-rows: 1fr;
+  }
+  .side > .month {
+    align-content: start;
+  }
+  .side .block-head,
+  .side .purpose {
+    margin-block: -8px;
+  }
+  .side > .month:has(> .evolution) {
+    align-content: stretch;
+    max-height: 520px;
+  }
+  .side .evolution {
+    align-content: stretch;
+    grid-template-rows: auto auto minmax(110px, 1fr);
+  }
+  .side .plot {
+    height: auto;
+  }
+  .side .plot svg {
+    position: absolute;
+    inset: 0;
+  }
+  html:not(.seen) .side {
+    animation: lift 0.6s var(--drawer) both;
+  }
+  .solo .board {
+    margin: 0;
+    padding-top: 76px;
+  }
+  .solo .bar {
+    z-index: 4;
+  }
+  .solo .bar ~ .board {
+    scroll-padding-top: 76px;
+  }
+  .layered .world,
+  .layered:not(.pulling) .world {
+    clip-path: none;
+    transform: none;
+    transition: none;
+  }
+  .layered .nav {
+    transform: translateY(-50%);
+  }
+  .pulling .board {
+    transition: none;
+  }
+  .scrim {
+    inset: var(--st) auto auto var(--sx);
+    width: var(--sw);
+    height: var(--sh2);
+    border-radius: 28px;
+    opacity: calc(var(--v) * 0.35);
+    transform: scale(calc(1 - var(--v) * 0.07));
+    z-index: 5;
+  }
+  .nav,
+  .layered .nav {
+    left: 16px;
+    right: auto;
+    top: 50%;
+    bottom: auto;
+    width: 88px;
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: clamp(4px, 1.4vh, 16px);
+    padding: 16px 4px;
+    border-radius: 28px;
+    transform: translateY(-50%);
+  }
+  .tab {
+    width: 80px;
+  }
+  .tab-revisar,
+  .tab-ajustes {
+    display: grid;
+  }
+  .add,
+  .add:active {
+    order: -1;
+    transform: none;
+    box-shadow: none;
+    margin-bottom: 6px;
+  }
+  .add:active {
+    transform: scale(0.94);
+  }
+  dialog,
+  dialog.tall:not(.with-card) {
+    inset: auto;
+    left: var(--sx);
+    top: calc(var(--st) + 72px);
+    width: var(--sw);
+    max-width: none;
+    height: calc(var(--sh2) - 72px);
+    max-height: none;
+    border-radius: 28px;
+  }
+  .sheet-face {
+    border-radius: 28px;
+    box-shadow:
+      0 0 0 1px var(--line),
+      0 24px 48px -24px rgb(var(--sh) / 0.5);
+  }
+  .sheet-face > header {
+    padding-top: 24px;
+  }
+  .sheet {
+    scrollbar-width: thin;
+  }
+  dialog ~ dialog::backdrop {
+    background: transparent;
+  }
+  .under {
+    transform: scale(0.96);
+    filter: brightness(0.82);
+  }
+  .dock {
+    left: var(--sx);
+    right: auto;
+    width: var(--sw);
+    bottom: calc(var(--st) + 16px);
+  }
+  .offline {
+    position: fixed;
+    left: 50%;
+    top: 0;
+    translate: -50% 0;
+    border-radius: 0 0 16px 16px;
+    width: max-content;
+    max-width: 90vw;
+  }
+  .wide-only {
+    display: inline-flex;
+  }
+  .column {
+    height: 150px;
+  }
+  .sheet-card {
+    margin-inline: auto;
+    width: calc(var(--hw) - 88px);
+    max-width: calc(100% - 48px);
+  }
+  .draft {
+    margin-inline: auto;
+    width: calc(var(--hw) - 88px);
+  }
+}
+@media (min-width: 900px) and (max-height: 639px) {
+  .tab {
+    height: 48px;
+    gap: 0;
+  }
+  .nav,
+  .layered .nav {
+    padding: 8px 4px;
+    gap: 0;
+  }
+  .add {
+    width: 48px;
+    height: 48px;
+  }
+}
+@media (max-width: 359px) {
+  :root {
+    --pad: 18px;
+  }
+  .coins .coin-disc {
+    width: 68px;
+    height: 68px;
+  }
+  .coins .coin-disc .art {
+    width: 46px;
+    height: 46px;
+  }
+  .bubble {
+    padding: 4px;
+  }
+  .bubble-name {
+    font-size: 10.5px;
+  }
+  .tab {
+    font-size: 11px;
+  }
+  .alloc label:nth-of-type(2),
+  .alloc label:nth-of-type(3) {
+    grid-column: 1/-1;
+  }
+  .alloc label:nth-of-type(3) {
+    grid-row: 3;
+  }
+  .unused a {
+    gap: 8px;
+  }
+  .unused .chip {
+    width: 32px;
+    height: 32px;
+  }
+  .twins {
+    grid-template-columns: 1fr;
+  }
+  .front {
+    left: 16px;
+    right: 16px;
+    padding-inline: 22px;
+  }
+  .months {
+    font-size: 17px;
+  }
+  .bar {
+    padding-right: 4px;
+  }
+  .corner .icon-btn {
+    width: 40px;
+  }
+  .draft {
+    margin-inline: 24px;
+  }
+}
+@media (max-width: 374px) {
+  .wallet {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-height: 620px) and (max-width: 899px) {
+  .hero {
+    position: relative;
+  }
+}

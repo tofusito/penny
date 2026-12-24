@@ -8,22 +8,48 @@ const root = document.documentElement;
 type Vars = CSSProperties & Record<`--${string}`, string | number>;
 
 /** `left`: what the page is about, in the bar. `mini`: the wallet's figure, once the wallet is out of sight. `side`: what goes under the wallet when there is room; the views keep it in the sheet otherwise. */
-export function Page({ ctx, left, mini, hero, taller, side, children }: { ctx: Ctx; left: ReactNode; mini?: number | null; hero?: ReactNode; taller?: boolean; side?: ReactNode; children: ReactNode }) {
-  const board = useRef<HTMLDivElement>(null), zone = useRef<HTMLElement>(null), bar = useRef<HTMLDivElement>(null), solo = !hero, sided = useRoomy() && !solo;
+export function Page({
+  ctx,
+  left,
+  mini,
+  hero,
+  taller,
+  side,
+  children,
+}: {
+  ctx: Ctx;
+  left: ReactNode;
+  mini?: number | null;
+  hero?: ReactNode;
+  taller?: boolean;
+  side?: ReactNode;
+  children: ReactNode;
+}) {
+  const board = useRef<HTMLDivElement>(null),
+    zone = useRef<HTMLElement>(null),
+    bar = useRef<HTMLDivElement>(null),
+    solo = !hero,
+    sided = useRoomy() && !solo;
   useLayoutEffect(() => {
-    if (solo) root.dataset.solo = ""; else delete root.dataset.solo;
-    if (sided) root.dataset.side = ""; else delete root.dataset.side;
+    if (solo) root.dataset.solo = "";
+    else delete root.dataset.solo;
+    if (sided) root.dataset.side = "";
+    else delete root.dataset.side;
   }, [solo, sided]);
   useEffect(() => {
     const see = () => {
       const p = wide() ? 0 : Math.min(1, Math.max(0, scrollY / 300));
       // Only on what moves, so scrolling never restyles the whole page.
       for (const el of [zone.current, bar.current]) el?.style.setProperty("--p", p.toFixed(3));
-      bar.current?.toggleAttribute("data-mini", p > .72);
+      bar.current?.toggleAttribute("data-mini", p > 0.72);
     };
     see();
-    addEventListener("scroll", see, { passive: true }); addEventListener("resize", see);
-    return () => { removeEventListener("scroll", see); removeEventListener("resize", see); };
+    addEventListener("scroll", see, { passive: true });
+    addEventListener("resize", see);
+    return () => {
+      removeEventListener("scroll", see);
+      removeEventListener("resize", see);
+    };
   }, [solo]);
   // On a big screen the wallet follows the pointer a little, each layer at its own pace.
   useEffect(() => {
@@ -32,22 +58,46 @@ export function Page({ ctx, left, mini, hero, taller, side, children }: { ctx: C
     let f = 0;
     const lean = (e: PointerEvent) => {
       if (!wide() || f) return;
-      f = requestAnimationFrame(() => { f = 0; el.style.setProperty("--mx", (e.clientX / innerWidth - .5).toFixed(3)); el.style.setProperty("--my", (e.clientY / innerHeight - .5).toFixed(3)); });
+      f = requestAnimationFrame(() => {
+        f = 0;
+        el.style.setProperty("--mx", (e.clientX / innerWidth - 0.5).toFixed(3));
+        el.style.setProperty("--my", (e.clientY / innerHeight - 0.5).toFixed(3));
+      });
     };
     // The wheel over the wallet moves the sheet: there is nothing else to scroll.
-    const wheel = (e: WheelEvent) => { if (wide() && !e.ctrlKey) board.current?.scrollBy({ top: e.deltaY }); };
-    addEventListener("pointermove", lean, { passive: true }); el.addEventListener("wheel", wheel, { passive: true });
-    return () => { cancelAnimationFrame(f); removeEventListener("pointermove", lean); el.removeEventListener("wheel", wheel); };
+    const wheel = (e: WheelEvent) => {
+      if (wide() && !e.ctrlKey) board.current?.scrollBy({ top: e.deltaY });
+    };
+    addEventListener("pointermove", lean, { passive: true });
+    el.addEventListener("wheel", wheel, { passive: true });
+    return () => {
+      cancelAnimationFrame(f);
+      removeEventListener("pointermove", lean);
+      el.removeEventListener("wheel", wheel);
+    };
   }, [solo]);
   return (
     <div className={"page" + (solo ? " solo" : sided ? " sided" : "")}>
       <div className="bar" ref={bar}>
-        <div className="bar-left">{left}{mini != null && <span className="mini" aria-hidden="true">{eur(mini)}</span>}</div>
+        <div className="bar-left">
+          {left}
+          {mini != null && (
+            <span className="mini" aria-hidden="true">
+              {eur(mini)}
+            </span>
+          )}
+        </div>
         <div className="corner">{ctx.corner}</div>
       </div>
-      {hero && <section ref={zone} className={"hero" + (taller ? " taller" : "")} aria-label="Resumen">{hero}</section>}
+      {hero && (
+        <section ref={zone} className={"hero" + (taller ? " taller" : "")} aria-label="Resumen">
+          {hero}
+        </section>
+      )}
       {sided && <div className={"side" + (taller ? " lower" : "")}>{side}</div>}
-      <div className="board" ref={board}>{children}</div>
+      <div className="board" ref={board}>
+        {children}
+      </div>
     </div>
   );
 }
@@ -77,24 +127,57 @@ type WalletProps = {
   /** What is inside, for "Abrir la cartera". */
   inside?: string;
 };
-export function Wallet({ label, cents, sub, balance, progress = null, over, slips = [], strips, inside = "la cartera" }: WalletProps) {
-  const [open, setOpen] = useState(false), [fresh, setFresh] = useState(true);
-  const n = slips.length, opens = slips.some(s => s.open), out = open && opens;
-  const step = n > 1 ? Math.min(58, 324 / (n - 1)) : 58, tuck = n > 1 ? Math.min(11, 33 / (n - 1)) : 0;
+export function Wallet({
+  label,
+  cents,
+  sub,
+  balance,
+  progress = null,
+  over,
+  slips = [],
+  strips,
+  inside = "la cartera",
+}: WalletProps) {
+  const [open, setOpen] = useState(false),
+    [fresh, setFresh] = useState(true);
+  const n = slips.length,
+    opens = slips.some(s => s.open),
+    out = open && opens;
+  const step = n > 1 ? Math.min(58, 324 / (n - 1)) : 58,
+    tuck = n > 1 ? Math.min(11, 33 / (n - 1)) : 0;
   const down = out ? step * (n - 1) - 14 : 0;
-  useEffect(() => { return () => root.classList.add("seen"); }, []);
+  useEffect(() => {
+    return () => root.classList.add("seen");
+  }, []);
   // What it holds comes up from inside once, whenever it is known.
   const holds = strips ? cents !== null : n > 0;
-  useEffect(() => { if (!holds) return; const t = setTimeout(() => setFresh(false), 1000); return () => clearTimeout(t); }, [holds]);
-  useLayoutEffect(() => { root.style.setProperty("--down", `${down}px`); return () => { root.style.setProperty("--down", "0px"); }; }, [down]);
+  useEffect(() => {
+    if (!holds) return;
+    const t = setTimeout(() => setFresh(false), 1000);
+    return () => clearTimeout(t);
+  }, [holds]);
+  useLayoutEffect(() => {
+    root.style.setProperty("--down", `${down}px`);
+    return () => {
+      root.style.setProperty("--down", "0px");
+    };
+  }, [down]);
   useEffect(() => {
     if (!out) return;
-    const see = () => { if (!wide() && scrollY > 24) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) setOpen(false); };
+    const see = () => {
+      if (!wide() && scrollY > 24) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.querySelector("dialog[open]")) setOpen(false);
+    };
     // Once the page has gone back to the top.
     const t = setTimeout(() => addEventListener("scroll", see, { passive: true }), 450);
     addEventListener("keydown", esc);
-    return () => { clearTimeout(t); removeEventListener("scroll", see); removeEventListener("keydown", esc); };
+    return () => {
+      clearTimeout(t);
+      removeEventListener("scroll", see);
+      removeEventListener("keydown", esc);
+    };
   }, [out]);
   const toggle = () => {
     if (!opens) return;
@@ -102,24 +185,68 @@ export function Wallet({ label, cents, sub, balance, progress = null, over, slip
     setOpen(!out);
   };
   return (
-    <div className={"wallet-box" + (out ? " out" : "") + (strips ? " with-strips" : "") + (over ? " over" : "") + (fresh ? " filling" : "")}>
-      <div className="layer l0"><div className="wallet-back" /></div>
-      {strips ? <div className="layer l1 strips">{strips}</div>
-        : <ul className="layer l1 slips" inert={!out}>{slips.map((s, i) => {
-          const style: Vars = { "--i": i, "--ty": `${out ? step * (n - 1 - i) - 72 : -36 - tuck * i}px`, "--peek": `${n > 1 ? Math.min(18, 56 / (n - 1) - tuck) : 0}px`, "--sc": out ? 1 - .015 * i : 1 - (n > 1 ? Math.min(.037, .11 / (n - 1)) : 0) * i, zIndex: 9 - i };
-          return <li key={s.key} className={"slip " + s.look} style={style}>
-            {s.open ? <button data-strip={step} onClick={s.open}>{s.face}</button> : <div className="slip-face">{s.face}</div>}
-          </li>;
-        })}</ul>}
+    <div
+      className={
+        "wallet-box" +
+        (out ? " out" : "") +
+        (strips ? " with-strips" : "") +
+        (over ? " over" : "") +
+        (fresh ? " filling" : "")
+      }
+    >
+      <div className="layer l0">
+        <div className="wallet-back" />
+      </div>
+      {strips ? (
+        <div className="layer l1 strips">{strips}</div>
+      ) : (
+        <ul className="layer l1 slips" inert={!out}>
+          {slips.map((s, i) => {
+            const style: Vars = {
+              "--i": i,
+              "--ty": `${out ? step * (n - 1 - i) - 72 : -36 - tuck * i}px`,
+              "--peek": `${n > 1 ? Math.min(18, 56 / (n - 1) - tuck) : 0}px`,
+              "--sc": out ? 1 - 0.015 * i : 1 - (n > 1 ? Math.min(0.037, 0.11 / (n - 1)) : 0) * i,
+              zIndex: 9 - i,
+            };
+            return (
+              <li key={s.key} className={"slip " + s.look} style={style}>
+                {s.open ? (
+                  <button data-strip={step} onClick={s.open}>
+                    {s.face}
+                  </button>
+                ) : (
+                  <div className="slip-face">{s.face}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       <div className="layer l2">
         {opens && !out && <button className="mouth" tabIndex={-1} aria-hidden="true" onClick={toggle} />}
         <div className="front">
           <p className="front-label">{label}</p>
           {cents === null ? <span className="amount" /> : <Amount cents={cents} />}
-          <span className="seam" aria-hidden="true">{progress !== null && <span style={{ clipPath: `inset(0 ${100 - Math.max(0, Math.min(1, progress)) * 100}% 0 0 round 2px)` }} />}</span>
+          <span className="seam" aria-hidden="true">
+            {progress !== null && (
+              <span style={{ clipPath: `inset(0 ${100 - Math.max(0, Math.min(1, progress)) * 100}% 0 0 round 2px)` }} />
+            )}
+          </span>
           {sub && <p className="front-sub">{sub}</p>}
-          {balance && <p className="front-balance"><span>Saldo en {balance.name}</span> <b>{eur(balance.cents)}</b></p>}
-          {opens && <button className="front-btn" aria-expanded={out} aria-label={`${out ? "Cerrar" : "Abrir"} ${inside}`} onClick={toggle} />}
+          {balance && (
+            <p className="front-balance">
+              <span>Saldo en {balance.name}</span> <b>{eur(balance.cents)}</b>
+            </p>
+          )}
+          {opens && (
+            <button
+              className="front-btn"
+              aria-expanded={out}
+              aria-label={`${out ? "Cerrar" : "Abrir"} ${inside}`}
+              onClick={toggle}
+            />
+          )}
         </div>
       </div>
     </div>

@@ -1,0 +1,83 @@
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@keyframes rise-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes lift {
+  from {
+    translate: 0 72px;
+  }
+}
+@keyframes tuck {
+  from {
+    translate: 0 40px;
+  }
+}
+@keyframes surface {
+  from {
+    translate: 0 var(--deep-in, 70px);
+  }
+}
+@keyframes hop {
+  40% {
+    transform: translateY(-3px) scale(1.08);
+  }
+}
+@keyframes deal {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.95);
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes flip {
+  to {
+    transform: rotateY(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-name: fade !important;
+    animation-duration: 0.15s !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
+  .l0,
+  .l1,
+  .l2 {
+    transform: none;
+    translate: none;
+  }
+  .btn:active,
+  .row:active,
+  .tab:active,
+  .pay:active,
+  .account:active,
+  .icon-btn:active,
+  .bubble:active,
+  .coin:active,
+  .keys button:active {
+    transform: none;
+  }
+}

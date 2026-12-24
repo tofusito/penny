@@ -113,9 +113,13 @@ impl Password {
             .flat_map(|v| v.split(';'));
         let mut v = Validation::new(Algorithm::HS256);
         v.set_required_spec_claims(&["exp"]);
+        // The key is never empty: it holds the password.
+        let Ok(key) = DecodingKey::from_secret(&self.key) else {
+            return false;
+        };
         cookies
             .filter_map(|c| c.trim().strip_prefix(COOKIE_NAME)?.strip_prefix('='))
-            .any(|t| decode::<Value>(t, &DecodingKey::from_secret(&self.key), &v).is_ok())
+            .any(|t| decode::<Value>(t, &key, &v).is_ok())
     }
     /// Attempts go one at a time and each failure costs a second, so guessing is slow.
     pub async fn enter(&self, given: &str, h: &HeaderMap) -> Res<String> {
@@ -132,18 +136,15 @@ impl Password {
                 "Esa no es la contraseña.".into(),
             ));
         }
-        let exp = chrono::Utc::now().timestamp() + DAYS * 86_400;
-        let pass = encode(
-            &Header::default(),
-            &json!({ "exp": exp }),
-            &EncodingKey::from_secret(&self.key),
-        )
-        .map_err(|_| {
-            Error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "No se ha podido entrar. Inténtalo otra vez.".into(),
-            )
-        })?;
+        let exp = jiff::Timestamp::now().as_second() + DAYS * 86_400;
+        let pass = EncodingKey::from_secret(&self.key)
+            .and_then(|key| encode(&Header::default(), &json!({ "exp": exp }), &key))
+            .map_err(|_| {
+                Error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "No se ha podido entrar. Inténtalo otra vez.".into(),
+                )
+            })?;
         Ok(cookie(&pass, DAYS * 86_400, h))
     }
 }

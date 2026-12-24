@@ -23,15 +23,30 @@ export function Picker({ order, usual, pressed, selected, shut, pick }: Props) {
   const rest = order.filter(c => !front.includes(c));
   const one = (c: Category) => (
     <button key={c} className={`coin c-${c}`} {...pressed(selected === c)} aria-disabled={shut} onClick={() => pick(c)}>
-      <span className="coin-disc"><Art of={c} /></span>
-      <span>{NAME[c]}{usual === c && <span className="usual">Última vez</span>}</span>
+      <span className="coin-disc">
+        <Art of={c} />
+      </span>
+      <span>
+        {NAME[c]}
+        {usual === c && <span className="usual">Última vez</span>}
+      </span>
     </button>
   );
   return (
     <>
-      <div className="coins" role="group" aria-label="Categorías más usadas">{front.map(one)}</div>
-      {rest.length > 0 && <button className="btn more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Ver menos" : `Ver las otras ${rest.length}`}</button>}
-      {all && <div className="coins small" role="group" aria-label="Las demás categorías">{rest.map(one)}</div>}
+      <div className="coins" role="group" aria-label="Categorías más usadas">
+        {front.map(one)}
+      </div>
+      {rest.length > 0 && (
+        <button className="btn more" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Ver menos" : `Ver las otras ${rest.length}`}
+        </button>
+      )}
+      {all && (
+        <div className="coins small" role="group" aria-label="Las demás categorías">
+          {rest.map(one)}
+        </div>
+      )}
     </>
   );
 }

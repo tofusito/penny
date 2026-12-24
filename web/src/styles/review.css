@@ -1,0 +1,235 @@
+/* Review: a deck of papers */
+.deck {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+}
+.stacked {
+  position: relative;
+  margin-bottom: 18px;
+}
+.stacked::before,
+.stacked::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 16px;
+  right: 16px;
+  bottom: -9px;
+  height: 60px;
+  border-radius: 24px;
+  background: var(--card);
+  box-shadow: 0 6px 16px -8px rgb(var(--sh) / 0.4);
+  opacity: 0;
+  transform: translateY(-14px);
+  transition:
+    opacity 0.3s,
+    transform 0.3s var(--out);
+}
+.stacked::after {
+  z-index: -2;
+  left: 32px;
+  right: 32px;
+  bottom: -18px;
+}
+.stacked.two::before,
+.stacked.three::before,
+.stacked.three::after {
+  opacity: 1;
+  transform: none;
+}
+.case {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 16px;
+  background: var(--card);
+  border-radius: 28px;
+  box-shadow: 0 14px 30px -14px rgb(var(--sh) / 0.45);
+  animation: deal 0.36s var(--drawer) both;
+}
+.case .coin[aria-pressed="true"] .coin-disc {
+  box-shadow:
+    0 0 0 2px var(--card),
+    0 0 0 4px var(--fg);
+}
+.case h3 {
+  font-size: 16px;
+  margin-bottom: -6px;
+}
+.last {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 10px 10px 18px;
+  border-radius: 20px;
+  background: var(--c, var(--none));
+}
+.last:empty {
+  display: none;
+}
+.last p {
+  flex: 1 1 170px;
+  display: grid;
+  min-width: 0;
+  font-size: 14px;
+}
+.last p b {
+  font-size: 16px;
+}
+.last div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.last .btn {
+  min-height: 44px;
+  padding: 6px 16px;
+  background: var(--card);
+}
+.last .btn[aria-pressed="true"] {
+  background: var(--pri);
+  color: var(--on-pri);
+}
+.wallet {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.pay {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 8px;
+  border-radius: 16px;
+  background: var(--soft);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  transition: transform 0.14s var(--out);
+}
+.pay > span:last-child {
+  min-width: 0;
+}
+.pay[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--fg);
+}
+.case > .meta:empty {
+  position: absolute;
+}
+.usual {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+}
+.case-top {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 4px 14px;
+  align-items: center;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--c);
+}
+.case-top .art {
+  width: 56px;
+  height: 56px;
+  grid-row: 1/3;
+}
+.case-top div {
+  display: grid;
+  min-width: 0;
+}
+.case-top .meta {
+  color: var(--fg);
+}
+.case-top b,
+.last b,
+.twin b {
+  overflow-wrap: anywhere;
+}
+.case-top b {
+  font-size: 18px;
+}
+.case strong {
+  grid-column: 2;
+  font-size: clamp(22px, 8vw, 32px);
+  font-weight: 700;
+}
+.choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.choices.col {
+  grid-template-columns: 1fr;
+}
+.choices > :only-child {
+  grid-column: 1/-1;
+}
+.twins {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.twin {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--soft);
+  font-size: 14px;
+  min-width: 0;
+}
+.twin b {
+  font-size: 15px;
+}
+.twin strong {
+  font-size: clamp(16px, 5vw, 22px);
+  grid-column: auto;
+  font-variant-numeric: tabular-nums;
+}
+.proposal {
+  justify-content: flex-start;
+  gap: 14px;
+  border-radius: 20px;
+  padding: 12px 18px;
+  text-align: left;
+}
+.proposal .art {
+  width: 48px;
+  height: 48px;
+  flex: none;
+}
+.proposal > span {
+  display: grid;
+}
+.proposal b {
+  font-size: 20px;
+}
+.proposal span span {
+  font-weight: 500;
+  font-size: 13px;
+}
+.received {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--soft);
+}
+.received blockquote,
+.receipts q {
+  display: block;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.not-mine {
+  justify-self: center;
+}

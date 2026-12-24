@@ -5,6 +5,7 @@ pub mod mcp;
 pub mod notice;
 pub mod prices;
 pub mod store;
+mod time;
 pub mod wealth;
 
 use auth::{cookie, Keys, WebAuth};
@@ -17,8 +18,7 @@ use axum::{
     routing::{delete, get, post, put},
     Json, Router,
 };
-use chrono::{NaiveDate, Utc};
-use chrono_tz::Europe::Madrid;
+use jiff::{civil::Date, Timestamp};
 use rusqlite::Connection;
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
@@ -37,15 +37,15 @@ pub struct App {
     pub db: Mutex<Connection>,
     pub web: WebAuth,
     pub keys: Keys,
-    pub fixed_today: Option<NaiveDate>,
+    pub fixed_today: Option<Date>,
 }
 impl App {
     pub fn now(&self) -> Now {
         Self::clock(self.fixed_today)
     }
     /// The Madrid clock, with a fixed day in development and tests.
-    pub fn clock(fixed_today: Option<NaiveDate>) -> Now {
-        let now = Utc::now().with_timezone(&Madrid).naive_local();
+    pub fn clock(fixed_today: Option<Date>) -> Now {
+        let now = time::in_madrid(Timestamp::now());
         Now {
             today: fixed_today.unwrap_or(now.date()),
             time: now.time(),

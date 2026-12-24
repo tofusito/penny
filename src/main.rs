@@ -46,7 +46,7 @@ async fn hourly(app: Arc<App>, reader: Option<prices::Web>) {
             eprintln!("No se ha podido guardar el historial de hoy.");
         }
         if let Some(reader) = &reader {
-            prices::refresh(&app, reader, chrono::Utc::now().timestamp()).await;
+            prices::refresh(&app, reader, jiff::Timestamp::now().as_second()).await;
         }
     }
 }

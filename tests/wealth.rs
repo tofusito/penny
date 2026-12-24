@@ -92,9 +92,10 @@ fn fund_page(price: &str, currency: &str, date: &str) -> String {
     )
 }
 fn chart(symbol: &str, price: &str, currency: &str, day: &str) -> String {
-    let time = chrono::DateTime::parse_from_rfc3339(&format!("{day}T12:00:00+01:00"))
+    let time = format!("{day}T12:00:00+01:00")
+        .parse::<jiff::Timestamp>()
         .unwrap()
-        .timestamp();
+        .as_second();
     format!(
         r#"{{"chart":{{"result":[{{"meta":{{"currency":"{currency}","symbol":"{symbol}","regularMarketPrice":{price},"regularMarketTime":{time}}}}}],"error":null}}}}"#
     )

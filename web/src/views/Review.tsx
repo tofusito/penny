@@ -2,12 +2,31 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
 import { Art, Coin } from "../art";
 import type { Category, Issue, Payment, Resolution, Settings, Year } from "../contract";
-import { asText, CATEGORIES, cents, dayTitle, eur, hidden, look, masked, merchantName, money, NAME, plain, received, SOURCE, time, today, whyNot } from "../format";
+import {
+  asText,
+  CATEGORIES,
+  cents,
+  dayTitle,
+  eur,
+  hidden,
+  look,
+  masked,
+  merchantName,
+  money,
+  NAME,
+  plain,
+  received,
+  SOURCE,
+  time,
+  today,
+  whyNot,
+} from "../format";
 import { Page } from "../frame";
-import { toss } from "../layers";
+import { toss } from "../flights";
 import { Empty, Failure, Form, Loading, useLoad, useOnce, type Ctx } from "../ui";
 import { MiniCard } from "./cards";
-import { CURRENCIES, type Opened } from "./payments";
+import { CURRENCIES } from "./editor";
+import { type Opened } from "./payments";
 import { Picker } from "./Picker";
 import { PurchasePicker } from "./received";
 
@@ -17,17 +36,29 @@ type Answered = { p: Payment; same: boolean };
 
 const ORDER: Issue[] = ["duplicate", "amount", "fx", "card", "share", "purchase", "category"];
 const ASK: Record<Issue, string> = {
-  duplicate: "¿Es el mismo pago?", amount: "¿Cuánto fue?", fx: "¿Cuánto fue en euros?",
-  card: "¿Con qué pagaste?", share: "¿Qué parte de la devolución es tuya?", purchase: "¿De qué compra es este dinero?", category: "¿En qué categoría va?",
+  duplicate: "¿Es el mismo pago?",
+  amount: "¿Cuánto fue?",
+  fx: "¿Cuánto fue en euros?",
+  card: "¿Con qué pagaste?",
+  share: "¿Qué parte de la devolución es tuya?",
+  purchase: "¿De qué compra es este dinero?",
+  category: "¿En qué categoría va?",
 };
 const MISSING: Record<Issue, string> = {
-  duplicate: "Puede estar repetido", amount: "Falta el importe", fx: "Faltan los euros",
-  card: "Falta la tarjeta", share: "Falta tu parte", purchase: "Falta la compra", category: "Falta la categoría",
+  duplicate: "Puede estar repetido",
+  amount: "Falta el importe",
+  fx: "Faltan los euros",
+  card: "Falta la tarjeta",
+  share: "Falta tu parte",
+  purchase: "Falta la compra",
+  category: "Falta la categoría",
 };
 const first = (p: Payment) => ORDER.find(i => p.issues.includes(i));
 /** Card and pocket are asked together: two taps on one screen instead of two screens. */
-const together = (p: Payment, s?: Settings) => first(p) === "card" && p.issues.includes("category") && !!s?.cards.length;
-const total = (p: Payment) => (p.eur_cents !== null ? eur(p.eur_cents) : p.amount_cents !== null ? money(p.amount_cents, p.currency) : "Sin importe");
+const together = (p: Payment, s?: Settings) =>
+  first(p) === "card" && p.issues.includes("category") && !!s?.cards.length;
+const total = (p: Payment) =>
+  p.eur_cents !== null ? eur(p.eur_cents) : p.amount_cents !== null ? money(p.amount_cents, p.currency) : "Sin importe";
 
 export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => void }) {
   const { data, error, reload } = useLoad(ctx, "review", () => api<Payment[]>("GET", "/review"));
@@ -39,94 +70,276 @@ export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => voi
   // Most used this year first. Read once per visit, so that nothing moves under the finger after an answer.
   const use = useLoad(ctx, "use", () => api<Year>("GET", `/year/${today().slice(0, 4)}`));
   const order = useRef<Category[]>(null);
+  // eslint-disable-next-line react-hooks/refs -- order is computed once per visit so nothing moves under the finger
   if (!order.current && (use.data || use.error)) {
     const count = (c: Category) => use.data?.categories.find(x => x.category === c)?.count ?? 0;
     order.current = [...CATEGORIES].sort((a, b) => count(b) - count(a));
   }
   const p = data?.find(x => x.id === at) ?? data?.[0];
   // Only fresh data moves it: one just taken back is not in the old list yet.
-  useEffect(() => { if (p) setAt(p.id); }, [data]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- keep the payment on screen when new ones arrive
+    if (p) setAt(p.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only fresh data moves it
+  }, [data]);
   const issue = p && first(p);
   // After answering, focus moves to the next question.
   const heading = useRef<HTMLHeadingElement>(null);
   const card = useRef<HTMLElement>(null);
   const seen = useRef("");
   const key = p ? `${p.id}-${issue}` : "";
+  // eslint-disable-next-line react-hooks/refs -- order is written once, during render, above
   const ready = data && (settings.data || settings.error) && order.current;
   useEffect(() => {
     if (!ready) return;
-    if (seen.current && key !== seen.current) (heading.current ?? document.querySelector<HTMLElement>("main h1"))?.focus({ preventScroll: true });
+    if (seen.current && key !== seen.current)
+      (heading.current ?? document.querySelector<HTMLElement>("main h1"))?.focus({ preventScroll: true });
     seen.current = key || "done";
+    // eslint-disable-next-line react-hooks/refs, react-hooks/exhaustive-deps -- run only when the question changes or the view becomes ready
   }, [key, !ready]);
-  const show = (id: number) => { setAt(id); scrollTo(0, 0); };
+  const show = (id: number) => {
+    setAt(id);
+    scrollTo(0, 0);
+  };
   const rest = data?.filter(x => x !== p) ?? [];
   const short = rest.length > 6 && !all;
 
   return (
-    <Page ctx={ctx} left={<><h1 tabIndex={-1}>Por revisar</h1>{data && data.length > 0 && <span className="meta">{data.length === 1 ? "Queda uno" : `Quedan ${data.length}`}</span>}</>}>
+    <Page
+      ctx={ctx}
+      left={
+        <>
+          <h1 tabIndex={-1}>Por revisar</h1>
+          {data && data.length > 0 && (
+            <span className="meta">{data.length === 1 ? "Queda uno" : `Quedan ${data.length}`}</span>
+          )}
+        </>
+      }
+    >
       {error && <Failure text={error} retry={reload} />}
       <div className="deck">
-        {answered && data && !data.some(x => x.id === answered.p.id) && <Last key={answered.p.id} ctx={ctx} of={answered} settings={settings.data} setOpen={setOpen} back={() => { setAnswered(null); show(answered.p.id); }} />}
-        {!ready ? !error && <Loading />
-          : !p || !issue ? <Empty art={<Coin />} title="Todo al día"><p>No hay nada que revisar.</p><a className="btn" href="#/mes">Volver al mes</a></Empty>
-          : <div className={"stacked" + (rest.length > 1 ? " three" : rest.length ? " two" : "")}><article key={key} ref={card} className={`case c-${look(p)}`} aria-labelledby="ask">
+        {answered && data && !data.some(x => x.id === answered.p.id) && (
+          <Last
+            key={answered.p.id}
+            ctx={ctx}
+            of={answered}
+            settings={settings.data}
+            setOpen={setOpen}
+            back={() => {
+              setAnswered(null);
+              show(answered.p.id);
+            }}
+          />
+        )}
+        {/* eslint-disable-next-line react-hooks/refs -- ready includes order, written once during render */}
+        {!ready ? (
+          !error && <Loading />
+        ) : !p || !issue ? (
+          <Empty art={<Coin />} title="Todo al día">
+            <p>No hay nada que revisar.</p>
+            <a className="btn" href="#/mes">
+              Volver al mes
+            </a>
+          </Empty>
+        ) : (
+          <div className={"stacked" + (rest.length > 1 ? " three" : rest.length ? " two" : "")}>
+            <article key={key} ref={card} className={`case c-${look(p)}`} aria-labelledby="ask">
               <div className="case-top">
                 <Art of={look(p)} />
-                <div><b>{merchantName(p)}</b><span>{dayTitle(p.occurred_at)} {time(p.occurred_at)}</span></div>
-                <strong>{look(p) === "in" && p.eur_cents !== null ? "+" : ""}{total(p)}</strong>
+                <div>
+                  <b>{merchantName(p)}</b>
+                  <span>
+                    {dayTitle(p.occurred_at)} {time(p.occurred_at)}
+                  </span>
+                </div>
+                <strong>
+                  {look(p) === "in" && p.eur_cents !== null ? "+" : ""}
+                  {total(p)}
+                </strong>
               </div>
-              <h2 id="ask" ref={heading} tabIndex={-1}>{together(p, settings.data) ? "¿Cómo lo apunto?" : ASK[issue]}</h2>
-              <Answer ctx={ctx} order={order.current!} p={p} issue={issue} settings={settings.data} settingsError={settings.error} onDone={same => { if (card.current) toss(card.current); setAnswered({ p, same }); }} />
-            </article></div>}
-        {ready && rest.length > 0 && <section className="waiting" aria-labelledby="waiting">
-          <h2 id="waiting">También esperan</h2>
-          <ul className="rows">{(short ? rest.slice(0, 5) : rest).map(x => (
-            <li key={x.id}><button className="row" onClick={() => show(x.id)}>
-              <span className={`chip c-${look(x)}`}><Art of={look(x)} /></span>
-              <span className="row-main"><b>{merchantName(x)}</b><span className="meta">{dayTitle(x.occurred_at)}</span><span className="why">{together(x, settings.data) ? "Faltan la tarjeta y la categoría" : MISSING[first(x)!]}</span></span>
-              <span className="row-money"><b>{total(x)}</b></span>
-            </button></li>))}</ul>
-          {short && <button className="btn more" onClick={() => setAll(true)}>Ver los {rest.length}</button>}
-        </section>}
+              <h2 id="ask" ref={heading} tabIndex={-1}>
+                {together(p, settings.data) ? "¿Cómo lo apunto?" : ASK[issue]}
+              </h2>
+              <Answer
+                ctx={ctx}
+                // eslint-disable-next-line react-hooks/refs -- order is written once during render
+                order={order.current!}
+                p={p}
+                issue={issue}
+                settings={settings.data}
+                settingsError={settings.error}
+                onDone={same => {
+                  if (card.current) toss(card.current);
+                  setAnswered({ p, same });
+                }}
+              />
+            </article>
+          </div>
+        )}
+        {ready && rest.length > 0 && (
+          <section className="waiting" aria-labelledby="waiting">
+            <h2 id="waiting">También esperan</h2>
+            <ul className="rows">
+              {(short ? rest.slice(0, 5) : rest).map(x => (
+                <li key={x.id}>
+                  <button className="row" onClick={() => show(x.id)}>
+                    <span className={`chip c-${look(x)}`}>
+                      <Art of={look(x)} />
+                    </span>
+                    <span className="row-main">
+                      <b>{merchantName(x)}</b>
+                      <span className="meta">{dayTitle(x.occurred_at)}</span>
+                      <span className="why">
+                        {together(x, settings.data) ? "Faltan la tarjeta y la categoría" : MISSING[first(x)!]}
+                      </span>
+                    </span>
+                    <span className="row-money">
+                      <b>{total(x)}</b>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {short && (
+              <button className="btn more" onClick={() => setAll(true)}>
+                Ver los {rest.length}
+              </button>
+            )}
+          </section>
+        )}
       </div>
     </Page>
   );
 }
 
 /** The payment just answered, read back from the server so it always tells what was really stored. */
-function Last({ ctx, of, settings, setOpen, back }: { ctx: Ctx; of: Answered; settings?: Settings; setOpen: (o: Opened) => void; back: () => void }) {
+function Last({
+  ctx,
+  of,
+  settings,
+  setOpen,
+  back,
+}: {
+  ctx: Ctx;
+  of: Answered;
+  settings?: Settings;
+  setOpen: (o: Opened) => void;
+  back: () => void;
+}) {
   const [busy, once] = useOnce();
   const { data: p } = useLoad(ctx, `last-${of.p.id}`, async () => {
     if (of.same) return null;
     // By its number: «Cambiar» may give it another shop or month.
-    try { return await api<Payment>("GET", `/payments/${of.p.id}`); } catch (e) { if (e instanceof ApiError && e.status === 404) return null; throw e; }
+    try {
+      return await api<Payment>("GET", `/payments/${of.p.id}`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
   });
-  const run = (f: () => Promise<unknown>) => once(async () => { try { await f(); } catch (e) { ctx.say({ text: ctx.fail(e), bad: true }); } });
-  if (of.same) return <div className="last" role="status"><p><b>{merchantName(of.p)}</b><span>Era el mismo: cuenta una sola vez</span></p></div>;
+  const run = (f: () => Promise<unknown>) =>
+    once(async () => {
+      try {
+        await f();
+      } catch (e) {
+        ctx.say({ text: ctx.fail(e), bad: true });
+      }
+    });
+  if (of.same)
+    return (
+      <div className="last" role="status">
+        <p>
+          <b>{merchantName(of.p)}</b>
+          <span>Era el mismo: cuenta una sola vez</span>
+        </p>
+      </div>
+    );
   const rule = p?.merchant ? settings?.rules.find(r => plain(r.merchant) === plain(p.merchant)) : undefined;
   const always = !!p?.category && rule?.category === p.category;
   const card = p?.card_last4 ? settings?.cards.find(c => c.last4 === p.card_last4)?.name : "";
   return (
     <div className={`last c-${p ? look(p) : "none"}`} role="status">
-      {p && <>
-        <p><b>{merchantName(p)}</b><span>{p.counts ? `${p.kind === "refund" ? "Devolución de " : ""}${eur(p.own_cents ?? 0)} en ${p.category ? NAME[p.category] : NAME.none}${card ? `, con ${card}` : ""}` : whyNot(p) || (p.purchase ? `Te pagan ${eur(p.eur_cents ?? 0)} de ${merchantName(p.purchase)}` : `Han entrado ${eur(p.eur_cents ?? 0)}`)}</span></p>
-        <div>
-          {p.counts && p.category && p.merchant && settings && <button className="btn" aria-pressed={always} aria-disabled={busy} aria-label={`Siempre ${p.merchant} en ${NAME[p.category]}`}
-            onClick={() => run(async () => { await (always ? api("DELETE", `/rules/${rule!.id}`) : api("PUT", "/rules", { merchant: p.merchant, category: p.category })); ctx.changed(); })}>Siempre así</button>}
-          {p.excluded === "person" ? <button className="btn" aria-disabled={busy} onClick={() => run(async () => { await api("POST", `/payments/${p.id}/mine`); back(); ctx.changed(); })}>Sí es mío</button>
-            : <button className="btn" onClick={() => setOpen({ mode: "edit", p })}>Cambiar</button>}
-        </div>
-      </>}
+      {p && (
+        <>
+          <p>
+            <b>{merchantName(p)}</b>
+            <span>
+              {p.counts
+                ? `${p.kind === "refund" ? "Devolución de " : ""}${eur(p.own_cents ?? 0)} en ${p.category ? NAME[p.category] : NAME.none}${card ? `, con ${card}` : ""}`
+                : whyNot(p) ||
+                  (p.purchase
+                    ? `Te pagan ${eur(p.eur_cents ?? 0)} de ${merchantName(p.purchase)}`
+                    : `Han entrado ${eur(p.eur_cents ?? 0)}`)}
+            </span>
+          </p>
+          <div>
+            {p.counts && p.category && p.merchant && settings && (
+              <button
+                className="btn"
+                aria-pressed={always}
+                aria-disabled={busy}
+                aria-label={`Siempre ${p.merchant} en ${NAME[p.category]}`}
+                onClick={() =>
+                  run(async () => {
+                    await (always
+                      ? api("DELETE", `/rules/${rule!.id}`)
+                      : api("PUT", "/rules", { merchant: p.merchant, category: p.category }));
+                    ctx.changed();
+                  })
+                }
+              >
+                Siempre así
+              </button>
+            )}
+            {p.excluded === "person" ? (
+              <button
+                className="btn"
+                aria-disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    await api("POST", `/payments/${p.id}/mine`);
+                    back();
+                    ctx.changed();
+                  })
+                }
+              >
+                Sí es mío
+              </button>
+            ) : (
+              <button className="btn" onClick={() => setOpen({ mode: "edit", p })}>
+                Cambiar
+              </button>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-function Answer({ ctx, order, p, issue, settings, settingsError, onDone }: { ctx: Ctx; order: Category[]; p: Payment; issue: Issue; settings?: Settings; settingsError: string; onDone: (same: boolean) => void }) {
+function Answer({
+  ctx,
+  order,
+  p,
+  issue,
+  settings,
+  settingsError,
+  onDone,
+}: {
+  ctx: Ctx;
+  order: Category[];
+  p: Payment;
+  issue: Issue;
+  settings?: Settings;
+  settingsError: string;
+  onDone: (same: boolean) => void;
+}) {
   const [busy, once] = useOnce();
   const [currency, setCurrency] = useState(p.currency || "EUR");
   const [error, setError] = useState("");
   // Answered: the card stays shut until fresh data arrives, so a second tap cannot answer it twice.
   const [done, setDone] = useState(false);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- fresh data reopens the card
   useEffect(() => setDone(false), [p]);
 
   // Card and pocket together. `card` undefined: still to choose.
@@ -136,33 +349,65 @@ function Answer({ ctx, order, p, issue, settings, settingsError, onDone }: { ctx
   // The card is already stored and only the pocket failed: a retry must not touch it.
   const [cardSaved, setCardSaved] = useState(false);
   const asksHistory = !!p.merchant && !received(p) && (issue === "card" || issue === "category");
-  const { data: before } = useLoad(ctx, `before-${asksHistory ? p.merchant : ""}`, async () => !asksHistory ? [] :
-    (await api<Listed>("GET", `/payments?${new URLSearchParams({ q: p.merchant })}`)).items.filter(x => x.id !== p.id && !x.excluded && !x.issues.length && plain(x.merchant) === plain(p.merchant)));
+  const { data: before } = useLoad(ctx, `before-${asksHistory ? p.merchant : ""}`, async () =>
+    !asksHistory
+      ? []
+      : (await api<Listed>("GET", `/payments?${new URLSearchParams({ q: p.merchant })}`)).items.filter(
+          x => x.id !== p.id && !x.excluded && !x.issues.length && plain(x.merchant) === plain(p.merchant),
+        ),
+  );
   const usualCard = before?.find(x => settings?.cards.some(c => c.last4 === x.card_last4))?.card_last4 ?? undefined;
   const usualPocket = before?.find(x => x.category)?.category ?? undefined;
   // A pocket chosen first waits for a real tap on the card, not for a late hint.
   // Without a hint, the first card in Settings, once it is known that there is none.
-  const card = picked ?? (pocket ? undefined : usualCard ?? (before && settings?.cards[0]?.last4));
+  const card = picked ?? (pocket ? undefined : (usualCard ?? (before && settings?.cards[0]?.last4)));
 
   const shut = busy || done;
   const already = () => ctx.changed({ text: "Ya estaba resuelto" });
   const gone = (e: unknown) => e instanceof ApiError && e.status === 409;
   const post = (body: Resolution) => api("POST", `/payments/${p.id}/resolve`, body);
-  const finish = (same = false) => { setDone(true); onDone(same); ctx.changed(); };
+  const finish = (same = false) => {
+    setDone(true);
+    onDone(same);
+    ctx.changed();
+  };
   async function send(body: Resolution) {
     if (done) return;
-    try { await post(body); } catch (e) { if (gone(e)) return already(); throw e; }
+    try {
+      await post(body);
+    } catch (e) {
+      if (gone(e)) return already();
+      throw e;
+    }
     finish("action" in body && body.action === "same");
   }
-  const guarded = (f: () => Promise<void>) => { if (!done) once(async () => { setError(""); try { await f(); } catch (e) { setError(ctx.fail(e)); } }); };
+  const guarded = (f: () => Promise<void>) => {
+    if (!done)
+      once(async () => {
+        setError("");
+        try {
+          await f();
+        } catch (e) {
+          setError(ctx.fail(e));
+        }
+      });
+  };
   const tap = (body: Resolution) => guarded(() => send(body));
-  const saveBoth = (last4: string, category: Category) => guarded(async () => {
-    try {
-      if (!cardSaved) { await post({ issue: "card", card_last4: last4 }); setPicked(last4); setCardSaved(true); }
-      await post({ issue: "category", category, remember: false });
-    } catch (e) { if (gone(e)) return already(); throw e; }
-    finish();
-  });
+  const saveBoth = (last4: string, category: Category) =>
+    guarded(async () => {
+      try {
+        if (!cardSaved) {
+          await post({ issue: "card", card_last4: last4 });
+          setPicked(last4);
+          setCardSaved(true);
+        }
+        await post({ issue: "category", category, remember: false });
+      } catch (e) {
+        if (gone(e)) return already();
+        throw e;
+      }
+      finish();
+    });
   const pickCard = (last4: string) => {
     if (shut || cardSaved) return;
     if (!both) return tap({ issue: "card", card_last4: last4 });
@@ -172,22 +417,65 @@ function Answer({ ctx, order, p, issue, settings, settingsError, onDone }: { ctx
   const pickPocket = (category: Category) => {
     if (shut) return;
     if (!both) return tap({ issue: "category", category, remember: false });
-    if (card === undefined) setPocket(category); else saveBoth(card, category);
+    if (card === undefined) setPocket(category);
+    else saveBoth(card, category);
   };
-  const choice = (label: ReactNode, body: Resolution, cls = "") => <button className={"btn " + cls} aria-disabled={shut} onClick={() => tap(body)}>{label}</button>;
-  const amountOf = (f: FormData, name: string) => { const v = cents(String(f.get(name) ?? "")); if (v === null || v === 0) throw new Error("Escribe un importe, por ejemplo 12,50"); return v; };
+  const choice = (label: ReactNode, body: Resolution, cls = "") => (
+    <button className={"btn " + cls} aria-disabled={shut} onClick={() => tap(body)}>
+      {label}
+    </button>
+  );
+  const amountOf = (f: FormData, name: string) => {
+    const v = cents(String(f.get(name) ?? ""));
+    if (v === null || v === 0) throw new Error("Escribe un importe, por ejemplo 12,50");
+    return v;
+  };
   const texts = p.receipts.filter(r => r.text);
 
   const proposed = p.proposal?.category;
   const usual = <span className="usual">Última vez</span>;
   const pressed = (on: boolean) => (both ? { "aria-pressed": on } : {});
-  const wallet = settings && <div className="wallet" role="group" aria-label="Con qué pagaste">
-    {settings.cards.map(c => <button key={c.last4} className="pay" {...pressed(card === c.last4)} aria-disabled={shut || cardSaved} onClick={() => pickCard(c.last4)}><MiniCard c={c} /><span>{c.name}<span className="sr"> {c.last4}</span>{usualCard === c.last4 && usual}</span></button>)}
-  </div>;
-  const pockets = <>
-    {proposed && <button className="btn pri proposal" aria-disabled={shut} onClick={() => pickPocket(proposed)}><Art of={proposed} /><span><b>{NAME[proposed]}</b><span>Lo propone tu asistente</span></span></button>}
-    <Picker order={order.filter(c => c !== proposed)} usual={usualPocket} pressed={pressed} selected={pocket} shut={shut} pick={pickPocket} />
-  </>;
+  const wallet = settings && (
+    <div className="wallet" role="group" aria-label="Con qué pagaste">
+      {settings.cards.map(c => (
+        <button
+          key={c.last4}
+          className="pay"
+          {...pressed(card === c.last4)}
+          aria-disabled={shut || cardSaved}
+          onClick={() => pickCard(c.last4)}
+        >
+          <MiniCard c={c} />
+          <span>
+            {c.name}
+            <span className="sr"> {c.last4}</span>
+            {usualCard === c.last4 && usual}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+  const pockets = (
+    <>
+      {proposed && (
+        <button className="btn pri proposal" aria-disabled={shut} onClick={() => pickPocket(proposed)}>
+          <Art of={proposed} />
+          <span>
+            <b>{NAME[proposed]}</b>
+            <span>Lo propone tu asistente</span>
+          </span>
+        </button>
+      )}
+      <Picker
+        order={order.filter(c => c !== proposed)}
+        usual={usualPocket}
+        pressed={pressed}
+        selected={pocket}
+        shut={shut}
+        pick={pickPocket}
+      />
+    </>
+  );
 
   let body: ReactNode;
   if (issue === "duplicate") {
@@ -195,80 +483,209 @@ function Answer({ ctx, order, p, issue, settings, settingsError, onDone }: { ctx
     // Only what differs is worth reading twice.
     const alike = o?.eur_cents === p.eur_cents && plain(o?.merchant ?? "") === plain(p.merchant);
     const side = (title: string, date: string, merchant: string, value: number | null, sources: string[]) => (
-      <div className="twin"><span className="meta">{title}</span>{!alike && <><b>{merchant || "Comercio sin leer"}</b><strong>{value === null ? "Sin importe" : eur(value)}</strong></>}<b>{dayTitle(date)} {time(date)}</b><span>{[...new Set(sources)].join(", ")}</span></div>
-    );
-    body = <>
-      {o && <p>{apart(o, p)}</p>}
-      <div className="twins">
-        {o && side("Ya estaba", o.occurred_at, o.merchant, o.eur_cents, o.sources.map(s => SOURCE[s]))}
-        {side("Acaba de llegar", p.occurred_at, p.merchant, p.eur_cents, p.receipts.map(r => SOURCE[r.source]))}
+      <div className="twin">
+        <span className="meta">{title}</span>
+        {!alike && (
+          <>
+            <b>{merchant || "Comercio sin leer"}</b>
+            <strong>{value === null ? "Sin importe" : eur(value)}</strong>
+          </>
+        )}
+        <b>
+          {dayTitle(date)} {time(date)}
+        </b>
+        <span>{[...new Set(sources)].join(", ")}</span>
       </div>
-      <div className="choices">{choice("Es el mismo", { issue, action: "same" }, "pri")}{choice("Son dos", { issue, action: "different" })}</div>
-    </>;
+    );
+    body = (
+      <>
+        {o && <p>{apart(o, p)}</p>}
+        <div className="twins">
+          {o &&
+            side(
+              "Ya estaba",
+              o.occurred_at,
+              o.merchant,
+              o.eur_cents,
+              o.sources.map(s => SOURCE[s]),
+            )}
+          {side(
+            "Acaba de llegar",
+            p.occurred_at,
+            p.merchant,
+            p.eur_cents,
+            p.receipts.map(r => SOURCE[r.source]),
+          )}
+        </div>
+        <div className="choices">
+          {choice("Es el mismo", { issue, action: "same" }, "pri")}
+          {choice("Son dos", { issue, action: "different" })}
+        </div>
+      </>
+    );
   } else if (issue === "category") {
     body = pockets;
   } else if (issue === "card" && settings && !settings.cards.length) {
     // Without cards there is nothing to compare with: adding them answers this by itself.
-    body = <>
-      <p>{p.card_last4 ? `Llegó con una tarjeta acabada en ${p.card_last4}. ` : ""}Añade tus tarjetas en Ajustes y aquí solo quedarán tus pagos.</p>
-      <div className="choices col">
-        <a className="btn pri" href="#/ajustes">Añadir mis tarjetas</a>
-        {!p.card_last4 && choice("No fue con tarjeta", { issue, card_last4: null })}
-      </div>
-    </>;
+    body = (
+      <>
+        <p>
+          {p.card_last4 ? `Llegó con una tarjeta acabada en ${p.card_last4}. ` : ""}Añade tus tarjetas en Ajustes y aquí
+          solo quedarán tus pagos.
+        </p>
+        <div className="choices col">
+          <a className="btn pri" href="#/ajustes">
+            Añadir mis tarjetas
+          </a>
+          {!p.card_last4 && choice("No fue con tarjeta", { issue, card_last4: null })}
+        </div>
+      </>
+    );
   } else if (issue === "card") {
-    body = !settings ? settingsError ? <p className="form-error">{settingsError}</p> : <Loading /> : !both ? wallet : <>
-      <h3 id="wallet">Tarjeta</h3>{wallet}
-      <h3 id="pockets">Categoría</h3>{pockets}
-      <p className="meta" role="status">{pocket && card === undefined ? `${NAME[pocket]}, vale. Toca con qué pagaste y queda apuntado.` : ""}</p>
-    </>;
-  } else if (issue === "share") {
-    body = <>
-      <div className="choices">{choice("Toda es mía", { issue, mine_cents: null }, "pri")}</div>
-      <Form ctx={ctx} submit="Guardar mi parte" onSubmit={async f => {
-        const mine = amountOf(f, "mine");
-        if (p.eur_cents !== null && mine > p.eur_cents) throw new Error("Tu parte no puede ser mayor que la devolución");
-        await send({ issue, mine_cents: mine });
-      }}><label>O solo una parte, en euros<input name="mine" inputMode="decimal" autoComplete="off" /></label></Form>
-    </>;
-  } else if (issue === "purchase") {
-    body = <>
-      <p>Elígela y pasará a contar solo tu parte.</p>
-      <PurchasePicker ctx={ctx} cents={p.eur_cents} chosen={null} shut={shut} onPick={of => of && tap({ issue, purchase_id: of.id })} />
-      <div className="choices">{choice("No es de ninguna, es un ingreso", { issue, purchase_id: null })}</div>
-    </>;
-  } else {
-    body = <>
-      {texts.map((r, i) => <figure key={i} className="received"><figcaption className="meta">{SOURCE[r.source]}</figcaption><blockquote>{masked(r.text)}</blockquote></figure>)}
-      {issue === "amount" ? (
-        <Form ctx={ctx} submit="Guardar importe" onSubmit={async f => {
-          const amount_cents = amountOf(f, "amount");
-          await send({ issue, amount_cents, currency, eur_cents: currency === "EUR" ? amount_cents : String(f.get("eur") ?? "").trim() ? amountOf(f, "eur") : null });
-        }}>
-          <div className="pair">
-            <label className="grow">Importe<input name="amount" inputMode="decimal" autoComplete="off" className="huge" /></label>
-            <label>Moneda<select value={currency} onChange={e => setCurrency(e.target.value)}>{(CURRENCIES.includes(currency) ? CURRENCIES : [currency, ...CURRENCIES]).map(c => <option key={c}>{c}</option>)}</select></label>
-          </div>
-          {currency !== "EUR" && <label>En euros (si lo sabes)<input name="eur" inputMode="decimal" autoComplete="off" /></label>}
-        </Form>
+    body = !settings ? (
+      settingsError ? (
+        <p className="form-error">{settingsError}</p>
       ) : (
-        <Form ctx={ctx} submit="Guardar euros" onSubmit={async f => { await send({ issue: "fx", eur_cents: amountOf(f, "eur") }); }}>
-          <label>Lo que te cobraron en euros{p.amount_cents !== null && ` por ${money(p.amount_cents, p.currency)}`}<input name="eur" inputMode="decimal" autoComplete="off" className="huge" defaultValue={hidden() ? "" : asText(p.eur_cents)} /></label>
+        <Loading />
+      )
+    ) : !both ? (
+      wallet
+    ) : (
+      <>
+        <h3 id="wallet">Tarjeta</h3>
+        {wallet}
+        <h3 id="pockets">Categoría</h3>
+        {pockets}
+        <p className="meta" role="status">
+          {pocket && card === undefined ? `${NAME[pocket]}, vale. Toca con qué pagaste y queda apuntado.` : ""}
+        </p>
+      </>
+    );
+  } else if (issue === "share") {
+    body = (
+      <>
+        <div className="choices">{choice("Toda es mía", { issue, mine_cents: null }, "pri")}</div>
+        <Form
+          ctx={ctx}
+          submit="Guardar mi parte"
+          onSubmit={async f => {
+            const mine = amountOf(f, "mine");
+            if (p.eur_cents !== null && mine > p.eur_cents)
+              throw new Error("Tu parte no puede ser mayor que la devolución");
+            await send({ issue, mine_cents: mine });
+          }}
+        >
+          <label>
+            O solo una parte, en euros
+            <input name="mine" inputMode="decimal" autoComplete="off" />
+          </label>
         </Form>
-      )}
-    </>;
+      </>
+    );
+  } else if (issue === "purchase") {
+    body = (
+      <>
+        <p>Elígela y pasará a contar solo tu parte.</p>
+        <PurchasePicker
+          ctx={ctx}
+          cents={p.eur_cents}
+          chosen={null}
+          shut={shut}
+          onPick={of => of && tap({ issue, purchase_id: of.id })}
+        />
+        <div className="choices">{choice("No es de ninguna, es un ingreso", { issue, purchase_id: null })}</div>
+      </>
+    );
+  } else {
+    body = (
+      <>
+        {texts.map((r, i) => (
+          <figure key={i} className="received">
+            <figcaption className="meta">{SOURCE[r.source]}</figcaption>
+            <blockquote>{masked(r.text)}</blockquote>
+          </figure>
+        ))}
+        {issue === "amount" ? (
+          <Form
+            ctx={ctx}
+            submit="Guardar importe"
+            onSubmit={async f => {
+              const amount_cents = amountOf(f, "amount");
+              await send({
+                issue,
+                amount_cents,
+                currency,
+                eur_cents:
+                  currency === "EUR" ? amount_cents : String(f.get("eur") ?? "").trim() ? amountOf(f, "eur") : null,
+              });
+            }}
+          >
+            <div className="pair">
+              <label className="grow">
+                Importe
+                <input name="amount" inputMode="decimal" autoComplete="off" className="huge" />
+              </label>
+              <label>
+                Moneda
+                <select value={currency} onChange={e => setCurrency(e.target.value)}>
+                  {(CURRENCIES.includes(currency) ? CURRENCIES : [currency, ...CURRENCIES]).map(c => (
+                    <option key={c}>{c}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {currency !== "EUR" && (
+              <label>
+                En euros (si lo sabes)
+                <input name="eur" inputMode="decimal" autoComplete="off" />
+              </label>
+            )}
+          </Form>
+        ) : (
+          <Form
+            ctx={ctx}
+            submit="Guardar euros"
+            onSubmit={async f => {
+              await send({ issue: "fx", eur_cents: amountOf(f, "eur") });
+            }}
+          >
+            <label>
+              Lo que te cobraron en euros{p.amount_cents !== null && ` por ${money(p.amount_cents, p.currency)}`}
+              <input
+                name="eur"
+                inputMode="decimal"
+                autoComplete="off"
+                className="huge"
+                defaultValue={hidden() ? "" : asText(p.eur_cents)}
+              />
+            </label>
+          </Form>
+        )}
+      </>
+    );
   }
   return (
     <>
       {body}
-      <p className="form-error" role="alert">{error}</p>
-      <button className="link not-mine" aria-disabled={shut} onClick={() => tap({ issue: cardSaved ? "category" : issue, action: "not_mine" })}>No es mío, no lo cuentes</button>
+      <p className="form-error" role="alert">
+        {error}
+      </p>
+      <button
+        className="link not-mine"
+        aria-disabled={shut}
+        onClick={() => tap({ issue: cardSaved ? "category" : issue, action: "not_mine" })}
+      >
+        No es mío, no lo cuentes
+      </button>
     </>
   );
 }
 
 /** Why two payments look the same, in one sentence. */
-function apart(a: { occurred_at: string; eur_cents: number | null }, b: { occurred_at: string; eur_cents: number | null }) {
+function apart(
+  a: { occurred_at: string; eur_cents: number | null },
+  b: { occurred_at: string; eur_cents: number | null },
+) {
   const same = a.eur_cents !== null && a.eur_cents === b.eur_cents ? "Mismo importe" : "Se parecen";
   if (a.occurred_at.slice(0, 10) !== b.occurred_at.slice(0, 10)) return `${same}, en días distintos.`;
   if (!time(a.occurred_at) || !time(b.occurred_at)) return `${same}, el mismo día.`;

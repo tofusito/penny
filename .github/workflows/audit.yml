@@ -1,0 +1,25 @@
+name: Audit
+# Known vulnerabilities in the dependencies: every Monday, and when they change.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  push:
+    branches: [main]
+    paths: [Cargo.lock, web/package-lock.json, .github/workflows/audit.yml]
+  pull_request:
+    paths: [Cargo.lock, web/package-lock.json, .github/workflows/audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-audit }
+      - run: cargo audit
+      - if: always()
+        run: npm audit --package-lock-only
+        working-directory: web

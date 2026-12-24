@@ -20,11 +20,11 @@ fn pass(aud: &str, email: Option<&str>, issuer: &str, ttl: i64, alg: Algorithm) 
     let mut h = Header::new(alg);
     h.kid = Some("k1".into());
     let key = if alg == Algorithm::HS256 {
-        EncodingKey::from_secret(b"x")
+        EncodingKey::from_secret(b"x").unwrap()
     } else {
         EncodingKey::from_rsa_pem(include_bytes!("test-only.pem")).unwrap()
     };
-    let mut claims = json!({"aud": [aud], "iss": format!("https://{issuer}"), "exp": chrono::Utc::now().timestamp() + ttl});
+    let mut claims = json!({"aud": [aud], "iss": format!("https://{issuer}"), "exp": jiff::Timestamp::now().as_second() + ttl});
     if let Some(email) = email {
         claims["email"] = json!(email);
     }
@@ -358,4 +358,96 @@ async fn password_sessions() {
         [x.0, y.0],
         [StatusCode::UNAUTHORIZED, StatusCode::TOO_MANY_REQUESTS]
     );
+}
+
+/// A cookie signed by the previous release (jsonwebtoken 9) for the password and secret below, good until 2100.
+const ISSUED_BEFORE: &str = "session=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJleHAiOjQxMDI0NDQ4MDB9.2rVTaieJ954GfM9I2816pnx_jM9tNRaoeu0pZF_HqEo";
+
+/// Claims signed as they come, whatever their types.
+fn signed(claims: &Value, alg: Algorithm) -> String {
+    let mut h = Header::new(alg);
+    h.kid = Some("k1".into());
+    let key = if alg == Algorithm::HS256 {
+        EncodingKey::from_secret(b"secretouna frase larga").unwrap()
+    } else {
+        EncodingKey::from_rsa_pem(include_bytes!("test-only.pem")).unwrap()
+    };
+    encode(&h, claims, &key).unwrap()
+}
+
+#[tokio::test]
+async fn claims_of_the_wrong_shape_never_open_more() {
+    let later = jiff::Timestamp::now().as_second() + 600;
+    let pass = json!({"aud": ["web"], "iss": format!("https://{TEAM}"), "exp": later});
+    let with = |base: &Value, claim: &str, value: Value| {
+        let mut c = base.clone();
+        if value.is_null() {
+            c.as_object_mut().unwrap().remove(claim);
+        } else {
+            c[claim] = value;
+        }
+        c
+    };
+    let behind_access = server(WebAuth::Access(access("web")), keys());
+    let behind_password = server(
+        WebAuth::Password(Password::new("una frase larga".into(), b"secreto".to_vec())),
+        keys(),
+    );
+    let opens = |t: &T, name: &'static str, value: String| {
+        let router = T {
+            app: t.app.clone(),
+            router: t.router.clone(),
+        };
+        async move {
+            let (status, _) = router
+                .send("GET", "/api/settings", &[(name, &value)], vec![])
+                .await;
+            status == StatusCode::OK
+        }
+    };
+    let access_opens = |c: Value| {
+        opens(
+            &behind_access,
+            "cf-access-jwt-assertion",
+            signed(&c, Algorithm::RS256),
+        )
+    };
+    let cookie_opens = |c: Value| {
+        opens(
+            &behind_password,
+            "cookie",
+            format!("session={}", signed(&c, Algorithm::HS256)),
+        )
+    };
+    let cookie = json!({"exp": later});
+
+    assert!(access_opens(pass.clone()).await);
+    assert!(cookie_opens(cookie.clone()).await);
+    assert!(opens(&behind_password, "cookie", ISSUED_BEFORE.into()).await);
+    for bad in [json!("4102444800"), json!("mañana"), json!({}), Value::Null] {
+        assert!(
+            !access_opens(with(&pass, "exp", bad.clone())).await,
+            "{bad}"
+        );
+        assert!(
+            !cookie_opens(with(&cookie, "exp", bad.clone())).await,
+            "{bad}"
+        );
+    }
+    for claim in ["aud", "iss"] {
+        assert!(
+            !access_opens(with(&pass, claim, Value::Null)).await,
+            "{claim}"
+        );
+    }
+    // `nbf` is not part of what we check: a malformed one changes nothing, and neither saves an expired pass.
+    for bad in [json!("pronto"), json!("4102444800")] {
+        assert!(access_opens(with(&pass, "nbf", bad.clone())).await, "{bad}");
+        assert!(
+            cookie_opens(with(&cookie, "nbf", bad.clone())).await,
+            "{bad}"
+        );
+        let expired = with(&with(&pass, "nbf", bad.clone()), "exp", json!(later - 1200));
+        assert!(!access_opens(expired).await, "{bad}");
+    }
 }

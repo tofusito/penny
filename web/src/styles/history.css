@@ -1,0 +1,152 @@
+/* History */
+.filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.filters > .seg {
+  grid-column: 1/-1;
+}
+.search {
+  grid-column: 1/-1;
+  position: relative;
+}
+.search .ico {
+  position: absolute;
+  left: 14px;
+  top: 13px;
+  color: var(--mut);
+}
+.search input {
+  padding-left: 46px;
+}
+.day h2 {
+  font:
+    600 14px Instrument,
+    system-ui,
+    sans-serif;
+  letter-spacing: 0;
+  color: var(--mut);
+  margin-bottom: 4px;
+}
+.more {
+  width: 100%;
+}
+
+/* Where it goes: one line per category, in the month and in the year */
+/* Never name a class "share": ad blockers take it for social buttons and hide it */
+.spend {
+  flex-wrap: nowrap;
+}
+.spend-main {
+  flex: 1;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.spend-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+.spend-money {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.spend-bar {
+  height: 4px;
+  margin: 3px 0;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  overflow: hidden;
+}
+.spend-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--fg);
+  transform-origin: left;
+  transition: transform 0.7s var(--out);
+}
+.spend-bar .over {
+  background: var(--bad);
+}
+.spend .meta.over {
+  color: var(--bad);
+  font-weight: 600;
+}
+
+/* Year */
+.columns {
+  display: flex;
+  gap: 3px;
+}
+.slot {
+  flex: 1;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mut);
+}
+.column {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  max-width: 38px;
+  height: 120px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  overflow: hidden;
+}
+span.slot {
+  opacity: 0.5;
+}
+.fill {
+  width: 100%;
+  border-radius: 7px;
+  background: var(--fg);
+  transform-origin: bottom;
+  animation: rise-y 0.4s var(--out) both;
+  transition: background-color 0.15s;
+}
+.column-name > span {
+  display: none;
+}
+.together {
+  display: grid;
+  gap: 4px;
+}
+.table-wrap {
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+th,
+td {
+  padding: 8px 0;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+}
+th:first-child {
+  text-align: left;
+  font-weight: 600;
+}
+td {
+  white-space: nowrap;
+  padding-left: 8px;
+}
+thead th {
+  color: var(--mut);
+}
+tbody tr:last-child > * {
+  border-bottom: 0;
+}
