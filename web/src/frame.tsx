@@ -76,11 +76,14 @@ type WalletProps = {
   inside?: string;
 };
 export function Wallet({ label, cents, sub, balance, progress = null, over, slips = [], strips, inside = "la cartera" }: WalletProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), [fresh, setFresh] = useState(true);
   const n = slips.length, opens = slips.some(s => s.open), out = open && opens;
   const step = n > 1 ? Math.min(58, 324 / (n - 1)) : 58, tuck = n > 1 ? Math.min(11, 33 / (n - 1)) : 0;
   const down = out ? step * (n - 1) - 14 : 0;
   useEffect(() => { return () => root.classList.add("seen"); }, []);
+  // What it holds comes up from inside once, whenever it is known.
+  const holds = strips ? cents !== null : n > 0;
+  useEffect(() => { if (!holds) return; const t = setTimeout(() => setFresh(false), 1000); return () => clearTimeout(t); }, [holds]);
   useLayoutEffect(() => { root.style.setProperty("--down", `${down}px`); return () => { root.style.setProperty("--down", "0px"); }; }, [down]);
   useEffect(() => {
     if (!out) return;
@@ -97,7 +100,7 @@ export function Wallet({ label, cents, sub, balance, progress = null, over, slip
     setOpen(!out);
   };
   return (
-    <div className={"wallet-box" + (out ? " out" : "") + (strips ? " with-strips" : "") + (over ? " over" : "")}>
+    <div className={"wallet-box" + (out ? " out" : "") + (strips ? " with-strips" : "") + (over ? " over" : "") + (fresh ? " filling" : "")}>
       <div className="layer l0"><div className="wallet-back" /></div>
       {strips ? <div className="layer l1 strips">{strips}</div>
         : <ul className="layer l1 slips" inert={!out}>{slips.map((s, i) => {

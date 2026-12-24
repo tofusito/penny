@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, Expired, Locked } from "./api";
 import { Coin, Icon } from "./art";
 import { BRAND } from "./brand";
 import type { Month } from "./contract";
 import { hidden, setHidden, today } from "./format";
+import { arrive, depart, type Left } from "./travel";
 import { Form, useLoad, type Ctx, type Toast } from "./ui";
 import { SPENDING, Spending, type SpendingView } from "./views/MonthView";
 import { PaymentSheet, type Opened } from "./views/payments";
@@ -17,6 +18,9 @@ type View = keyof typeof VIEWS;
 /** Addresses from earlier versions. */
 const MOVED: Record<string, View> = { inicio: "mes", gastos: "mes", patrimonio: "ahorro" };
 const spending = (v: View): v is SpendingView => SPENDING.some(([x]) => x === v);
+/** Places in the menu: the three month views share one. */
+const PLACES: View[] = ["mes", "ano", "inversiones", "ahorro", "revisar", "ajustes"];
+const place = (v: View) => PLACES.indexOf(spending(v) ? "mes" : v);
 /** Views whose second part is a layer over them, not another page. */
 const layered = (v: View) => v === "mes" || v === "bolsillos" || v === "ano";
 const route = () => {
@@ -56,15 +60,23 @@ export function App() {
     </>,
   }), [version, fail, say, veil, veiled, pending, at.view]);
 
-  const was = useRef(at), before = useRef(at);
+  const was = useRef(at), before = useRef(at), left = useRef<Left | null>(null), stood = useRef(at.view);
   useEffect(() => {
-    const move = () => { const to = route(); before.current = was.current; was.current = to; setAt(to); setOpen(null); };
+    // Where the browser has already drawn its own way back, nothing is drawn on top.
+    let drawn = false;
+    const pop = (e: PopStateEvent) => { drawn = !!(e as { hasUAVisualTransition?: boolean }).hasUAVisualTransition; };
+    const move = () => { const to = route(); left.current = !drawn && place(to.view) !== place(was.current.view) ? depart() : null; drawn = false; before.current = was.current; was.current = to; setAt(to); setOpen(null); };
     const net = () => { setOnline(navigator.onLine); if (navigator.onLine) setVersion(v => v + 1); };
     const seen = () => { if (document.visibilityState === "visible") setVersion(v => v + 1); };
-    addEventListener("hashchange", move); addEventListener("online", net); addEventListener("offline", net);
+    addEventListener("popstate", pop); addEventListener("hashchange", move); addEventListener("online", net); addEventListener("offline", net);
     document.addEventListener("visibilitychange", seen);
-    return () => { removeEventListener("hashchange", move); removeEventListener("online", net); removeEventListener("offline", net); document.removeEventListener("visibilitychange", seen); };
+    return () => { removeEventListener("popstate", pop); removeEventListener("hashchange", move); removeEventListener("online", net); removeEventListener("offline", net); document.removeEventListener("visibilitychange", seen); };
   }, []);
+  useLayoutEffect(() => {
+    const way = place(at.view) - place(stood.current); stood.current = at.view;
+    if (way) arrive(left.current, way > 0 ? 1 : -1);
+    left.current = null;
+  }, [at]);
   // A new view starts at the top with focus on its title, so keyboard and screen reader follow.
   const shown = useRef(at);
   useEffect(() => {
@@ -115,6 +127,7 @@ export function App() {
         {at.view === "ahorro" && <Savings ctx={ctx} />}
         {at.view === "revisar" && <Review ctx={ctx} setOpen={setOpen} />}
         {at.view === "ajustes" && <SettingsView ctx={ctx} month={month} setMonth={setMonth} onLeave={leave} />}
+        <div className="wakes" aria-hidden="true" />
       </main>
       <Nav ctx={ctx} month={month} view={at.view} pending={pending} setPending={setPending} onAdd={() => setOpen({ mode: "new" })} />
       <div className="scrim" aria-hidden="true" />
@@ -142,8 +155,22 @@ function Nav({ ctx, month, view, pending, setPending, onAdd }: { ctx: Ctx; month
       <span>{label}</span>
     </a>
   );
+  // The mark slides to the section in use, behind the round button.
+  const mark = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = mark.current!, nav = el.parentElement!;
+    const set = () => {
+      const tab = nav.querySelector<HTMLElement>("[aria-current]"), on = !!tab?.offsetWidth;
+      el.style.opacity = on ? "1" : "0";
+      if (on) Object.assign(el.style, { width: `${tab.offsetWidth}px`, height: `${tab.offsetHeight}px`, translate: `${tab.offsetLeft}px ${tab.offsetTop}px` });
+    };
+    set();
+    const ro = new ResizeObserver(set); ro.observe(nav);
+    return () => ro.disconnect();
+  }, [view]);
   return (
     <nav aria-label="Secciones" className="nav">
+      <span ref={mark} className="nav-mark" aria-hidden="true" />
       {link("mes", "month", "Mes", spending(view))}
       {link("ano", "year", "Año")}
       <button className="add" aria-label="Añadir pago" onClick={onAdd}><Icon of="plus" /></button>

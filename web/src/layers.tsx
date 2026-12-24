@@ -7,7 +7,7 @@ const root = document.documentElement;
 export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** Two columns: the wallet on the left and everything else opening on the right. */
 export const wide = () => matchMedia("(min-width: 900px)").matches;
-const DRAWER = "cubic-bezier(.32,.72,0,1)", INOUT = "cubic-bezier(.77,0,.175,1)";
+export const DRAWER = "cubic-bezier(.32,.72,0,1)", INOUT = "cubic-bezier(.77,0,.175,1)";
 
 // Safari does not focus a tapped button, so what opened a layer is remembered here.
 let touched: { el: HTMLElement; at: number } | null = null;
@@ -31,30 +31,35 @@ function depth(v: number) {
 }
 const arrange = () => { open.forEach((d, i) => d.classList.toggle("under", i < open.length - 1)); depth(open.length ? 1 : 0); };
 
-/** A place for copies that only fly by: outside the page for keyboard, readers and clicks. */
 let rules: CSSStyleSheet | null = null;
-function overlay() {
+/** A place for copies that only pass by: outside the page for keyboard, readers and clicks. */
+export function cage(parent: HTMLElement) {
   if (!rules) {
     rules = new CSSStyleSheet();
     rules.replaceSync([...document.styleSheets].flatMap(s => [...s.cssRules].map(r => r.cssText)).join("") + "*{animation:none!important;transition:none!important}");
   }
   const host = document.createElement("div");
-  host.setAttribute("aria-hidden", "true"); host.className = "overlay"; host.inert = true;
+  host.setAttribute("aria-hidden", "true"); host.inert = true;
   const inside = host.attachShadow({ mode: "closed" });
   inside.adoptedStyleSheets = [rules];
-  document.body.append(host);
+  parent.append(host);
+  return { host, inside };
+}
+function overlay() {
+  const { host, inside } = cage(document.body);
+  host.className = "overlay";
   // Above any open dialog where the browser can.
   if ("showPopover" in host) { host.popover = "manual"; host.showPopover(); }
   return { host, inside };
 }
-function copyOf(d: HTMLElement) {
+export function copyOf(d: HTMLElement) {
   const copy = d.cloneNode(true) as HTMLElement;
   const from = d.querySelectorAll<HTMLInputElement>("input,select,textarea");
   copy.querySelectorAll<HTMLInputElement>("input,select,textarea").forEach((x, i) => { x.value = from[i].value; });
   return copy;
 }
 
-const px = (n: number) => `${Math.round(n * 10) / 10}px`;
+export const px = (n: number) => `${Math.round(n * 10) / 10}px`;
 /** The layer as if it were still the row it came from. */
 function folded(d: DOMRect, r: DOMRect, round: string) {
   return { transform: `translateY(${px(r.top - d.top)})`, clipPath: `inset(0 ${px(Math.max(0, d.right - r.right))} ${px(Math.max(0, d.height - r.height))} ${px(Math.max(0, r.left - d.left))} round ${round})` };

@@ -26,7 +26,7 @@ export function YearView({ ctx, year, setYear, setMonth, open, back }: { ctx: Ct
         <span aria-live="polite">{year}</span>
         <button className="icon-btn" aria-label="Año siguiente" aria-disabled={year >= last} onClick={() => year < last && setYear(year + 1)}><Icon of="right" /></button>
       </div>
-    </>} hero={<Wallet label={label} cents={data ? Math.abs(data.spent_cents) : null} strips={<Strips data={data} year={year} see={see} />}
+    </>} hero={<Wallet label={label} cents={data ? Math.abs(data.spent_cents) : null} strips={<Strips data={data} see={see} />}
       sub={data && data.count > 0 ? <>{payments(data.count)}{usual(data.average_cents)}</> : null} />}>
       {error && <Failure text={error} retry={reload} />}
       {!data ? !error && <Loading /> : !data.count ? (
@@ -52,11 +52,12 @@ const slotsOf = (year: number) => Array.from({ length: 12 }, (_, i) => `${year}-
 type By = (m: Year["months"][number]) => number;
 
 /** Twelve paper strips stick out of the wallet, taller the more was spent. All the same while figures are hidden. */
-function Strips({ data, year, see }: { data?: Year; year: number; see: (month: string) => void }) {
-  const top = Math.max(1, ...(data?.months ?? []).map(m => m.spent_cents)), now = today().slice(0, 7);
-  return slotsOf(data?.year ?? year).map((slot, i) => {
-    const m = data?.months[i], letter = <span aria-hidden="true">{monthName(slot)[0].toUpperCase()}</span>;
-    const style = { "--h": `${!m ? 66 : hidden() ? 100 : Math.round(70 + 80 * Math.max(0, m.spent_cents) / top)}px`, "--i": i } as CSSProperties;
+function Strips({ data, see }: { data?: Year; see: (month: string) => void }) {
+  if (!data) return null;
+  const top = Math.max(1, ...data.months.map(m => m.spent_cents)), now = today().slice(0, 7);
+  return slotsOf(data.year).map((slot, i) => {
+    const m = data.months[i], letter = <span aria-hidden="true">{monthName(slot)[0].toUpperCase()}</span>;
+    const style = { "--h": `${!m ? 66 : hidden() ? 100 : Math.round(70 + 80 * Math.max(0, m.spent_cents) / top)}px`, "--d": `${Math.round(Math.sqrt(i / 11) * 130)}ms` } as CSSProperties;
     return m ? <button key={i} className={"strip" + (slot === now ? " now" : "")} style={style} onClick={() => see(slot)} aria-label={`${cap(monthName(slot))}: ${eur(m.spent_cents)}. Ver el mes`}>{letter}</button>
       : <span key={i} className="strip" style={style}>{letter}</span>;
   });

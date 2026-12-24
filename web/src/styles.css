@@ -76,8 +76,13 @@ details[open]>summary::before{transform:rotate(135deg)}summary::-webkit-details-
 .seg>[aria-current],.seg>[aria-pressed=true]{background:var(--on);color:var(--fg);box-shadow:0 1px 4px rgb(var(--sh)/.14)}
 
 /* The page: a bar, a wallet and the sheet that slides over it */
-.world{display:block;min-height:100dvh;background:var(--page);transform-origin:50% var(--y)}
-.page{position:relative;isolation:isolate}
+.world{isolation:isolate;display:block;min-height:100dvh;background:var(--page);transform-origin:50% var(--y)}
+.page{position:relative}
+/* Where the section just left goes by */
+.wakes{display:contents}.wake{position:fixed;inset:0;pointer-events:none}.wallet-box>.wake{position:absolute}
+.wake-stage{position:absolute;inset:0;overflow:hidden}.wake-stage .corner{visibility:hidden}
+.wake-shade{position:absolute;border-radius:28px 28px 0 0;background:#060c18;opacity:0}
+.travelling .world{overflow-x:clip}
 .bar{position:sticky;top:0;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px;height:calc(64px + var(--safe-t));padding:calc(10px + var(--safe-t)) 12px 10px 24px;margin-bottom:calc(-64px - var(--safe-t))}
 .bar::before{content:"";position:absolute;inset:0 0 -12px;z-index:-1;background:linear-gradient(var(--page) 75%,transparent);opacity:calc((var(--p,0) - .5)*2);pointer-events:none}
 .bar-left{position:relative;display:flex;align-items:baseline;align-content:center;gap:0 10px;flex-wrap:wrap;min-width:0;height:44px}
@@ -137,6 +142,13 @@ html:not(.seen) .hero~.board{animation:lift .6s var(--drawer) both}
 .reel{display:block;height:1em;line-height:1;overflow:hidden;-webkit-mask:linear-gradient(transparent,#000 12%,#000 88%,transparent);mask:linear-gradient(transparent,#000 12%,#000 88%,transparent)}.reel>span{display:block;transition:transform .7s var(--out),opacity .3s cubic-bezier(.4,0,1,1)}.sign{line-height:1;transition:opacity .3s cubic-bezier(.4,0,1,1)}
 .seam{position:relative;display:block;height:4px;border-radius:2px;background:rgb(255 255 255/.18)}
 .seam span{position:absolute;inset:0;border-radius:2px;background:#fff;transition:clip-path .7s var(--out)}.over .seam span{background:#ffb3c1}
+/* While things go in and out, nothing shows under the front. */
+.filling:not(.out)>.slips{clip-path:inset(-200px -20px calc(100% - 290px))}.filling>.strips{clip-path:inset(-200px -20px -102px)}
+.seen .reel>span{transition-duration:.5s,.22s}
+.filling .slip{animation:surface .4s var(--drawer) max(40ms,130ms - var(--i)*30ms) both}
+.filling .strip{--deep-in:150px;animation:surface .4s var(--drawer) var(--d,0ms) both}
+/* These two may come a moment after the rest, with their data. */
+.filling .front-sub,.filling .front-balance{animation:fade .2s ease-out 90ms both}
 html:not(.seen) .slip{animation:tuck .6s var(--drawer) both;animation-delay:calc(280ms - var(--i)*50ms)}
 [data-lifted]{opacity:0!important}
 /* The year sticks out of the wallet: a paper strip each month */
@@ -148,6 +160,8 @@ span.strip{opacity:.45;pointer-events:none}.strip.now{background:var(--coin)}
 /* Navigation */
 .nav{position:fixed;z-index:10;left:calc(16px + var(--safe-l));right:calc(16px + var(--safe-r));bottom:calc(16px + var(--safe-b)*.6);height:68px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;padding:0 6px;border-radius:24px;background:var(--card);box-shadow:0 0 0 1px var(--line),0 16px 32px -10px rgb(var(--sh)/.4);transform-origin:50% calc(84px - 100dvh)}
 .tab{position:relative;display:grid;justify-items:center;align-content:center;gap:3px;height:60px;border-radius:18px;color:var(--mut);font-size:12px;font-weight:500;line-height:1.2;text-decoration:none;transition:color .15s,transform .14s var(--out)}
+.nav-mark{position:absolute;left:0;top:0;border-radius:18px;background:color-mix(in srgb,var(--fg) 8%,transparent);transition:translate .44s var(--drawer),opacity .2s}
+.seen .tab[aria-current] .tab-icon{animation:hop .36s var(--out)}
 .tab-icon{position:relative;display:grid;place-items:center;height:24px}
 .tab[aria-current]{color:var(--fg);font-weight:600}
 .tab-revisar,.tab-ajustes{display:none}.tab .badge{top:-7px;right:-14px}
@@ -469,6 +483,8 @@ dl:not(.legend){display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 1
 @keyframes rise-y{from{transform:scaleY(0)}}
 @keyframes lift{from{translate:0 72px}}
 @keyframes tuck{from{translate:0 40px}}
+@keyframes surface{from{translate:0 var(--deep-in,70px)}}
+@keyframes hop{40%{transform:translateY(-3px) scale(1.08)}}
 @keyframes deal{from{opacity:0;transform:translateY(-10px) scale(.95)}}
 @keyframes pop{from{opacity:0;transform:scale(.96)}}
 @keyframes fade{from{opacity:0}}

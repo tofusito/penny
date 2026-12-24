@@ -43,19 +43,22 @@ export const Empty = ({ art, title, children }: { art: ReactNode; title: string;
   <div className="empty"><div className="empty-art">{art}</div><h2>{title}</h2>{children}</div>
 );
 
+/** The last big figure on screen: the next section's rolls on from it. */
+let shown = "";
 /** The big figure: each digit is a reel that turns to its value. Screen readers get the plain text. */
 export function Amount({ cents, className = "" }: { cents: number; className?: string }) {
   const text = eur(cents);
-  // The reels spin up only the first time, fading in so that no row of zeros is seen; later changes still roll from the old figure.
-  const [ready, setReady] = useState(() => document.documentElement.classList.contains("seen"));
+  // It starts at the figure it follows, or at zero, and fades in so that the old digits are never read as the new ones.
+  const [ready, setReady] = useState(false), [from] = useState(shown);
+  useEffect(() => { shown = text; }, [text]);
   useEffect(() => { const f = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(f); }, []);
-  const chars = [...text];
+  const chars = [...text], pace = from ? 12 : 30, start = (i: number) => +(from[from.length - chars.length + i] ?? 0) || 0;
   return (
     <span className={"amount " + className} style={{ "--len": chars.length } as React.CSSProperties}>
       <span className="sr">{hidden() ? "Cifra oculta" : text}</span>
       <span aria-hidden="true">{chars.map((c, i) => /\d/.test(c)
-        ? <span className="reel" key={chars.length - i}><span style={{ transform: `translateY(${-(ready ? +c : 0)}em)`, opacity: ready ? 1 : 0, transitionDelay: `${i * 30}ms` }}>0<br />1<br />2<br />3<br />4<br />5<br />6<br />7<br />8<br />9</span></span>
-        : <span className="sign" key={chars.length - i} style={{ opacity: ready ? 1 : 0, transitionDelay: `${i * 30}ms` }}>{c}</span>)}</span>
+        ? <span className="reel" key={chars.length - i}><span style={{ transform: `translateY(${-(ready ? +c : start(i))}em)`, opacity: ready ? 1 : 0, transitionDelay: `${i * pace}ms` }}>0<br />1<br />2<br />3<br />4<br />5<br />6<br />7<br />8<br />9</span></span>
+        : <span className="sign" key={chars.length - i} style={{ opacity: ready ? 1 : 0, transitionDelay: `${i * pace}ms` }}>{c}</span>)}</span>
     </span>
   );
 }
