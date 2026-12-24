@@ -5,10 +5,8 @@ import { BRAND } from "./brand";
 import type { Month } from "./contract";
 import { hidden, setHidden, today } from "./format";
 import { Form, useLoad, type Ctx, type Toast } from "./ui";
-import { History } from "./views/History";
-import { MonthView } from "./views/MonthView";
+import { SPENDING, Spending, type SpendingView } from "./views/MonthView";
 import { PaymentSheet, type Opened } from "./views/payments";
-import { Pockets } from "./views/Pockets";
 import { Review } from "./views/Review";
 import { SettingsView } from "./views/SettingsView";
 import { Investments, Savings } from "./views/Wealth";
@@ -18,9 +16,9 @@ const VIEWS = { mes: "Tu mes", bolsillos: "Categorías", historial: "Pagos", ano
 type View = keyof typeof VIEWS;
 /** Addresses from earlier versions. */
 const MOVED: Record<string, View> = { inicio: "mes", gastos: "mes", patrimonio: "ahorro" };
-/** Three ways to look at the month. */
-const SPENDING = [["mes", "Mes"], ["bolsillos", "Categorías"], ["historial", "Pagos"]] as const;
-const spending = (v: View) => SPENDING.some(([x]) => x === v);
+const spending = (v: View): v is SpendingView => SPENDING.some(([x]) => x === v);
+/** Views whose second part is a layer over them, not another page. */
+const layered = (v: View) => v === "mes" || v === "bolsillos" || v === "ano";
 const route = () => {
   const [, v, sub] = location.hash.split("/");
   let name: string | null = null;
@@ -51,11 +49,16 @@ export function App() {
   const ctx = useMemo<Ctx>(() => ({
     version, fail, say, reveal: () => veil(false),
     changed: t => { setVersion(v => v + 1); if (t) say(t); },
-  }), [version, fail, say, veil]);
+    corner: <>
+      <a className="icon-btn only-phone" href="#/revisar" aria-current={at.view === "revisar" ? "page" : undefined}><span className="sr">Revisar</span><Icon of="review" /><Badge n={pending} /></a>
+      <button className="icon-btn" aria-label="Ocultar cifras" aria-pressed={veiled} onClick={() => veil(!veiled)}><Icon of={veiled ? "eyeOff" : "eye"} /></button>
+      <a className="icon-btn only-phone" href="#/ajustes" aria-label="Ajustes" aria-current={at.view === "ajustes" ? "page" : undefined}><Icon of="settings" /></a>
+    </>,
+  }), [version, fail, say, veil, veiled, pending, at.view]);
 
-  const first = useRef(true);
+  const was = useRef(at), before = useRef(at);
   useEffect(() => {
-    const move = () => { setAt(route()); setOpen(null); };
+    const move = () => { const to = route(); before.current = was.current; was.current = to; setAt(to); setOpen(null); };
     const net = () => { setOnline(navigator.onLine); if (navigator.onLine) setVersion(v => v + 1); };
     const seen = () => { if (document.visibilityState === "visible") setVersion(v => v + 1); };
     addEventListener("hashchange", move); addEventListener("online", net); addEventListener("offline", net);
@@ -63,12 +66,23 @@ export function App() {
     return () => { removeEventListener("hashchange", move); removeEventListener("online", net); removeEventListener("offline", net); document.removeEventListener("visibilitychange", seen); };
   }, []);
   // A new view starts at the top with focus on its title, so keyboard and screen reader follow.
+  const shown = useRef(at);
   useEffect(() => {
+    const from = shown.current; shown.current = at;
     document.title = `${VIEWS[at.view]} | ${BRAND}`;
-    if (first.current) { first.current = false; return; }
-    scrollTo(0, 0);
+    // A layer that opens or closes looks after its own focus.
+    if (from === at || (from.view === at.view && layered(at.view))) return;
+    // The three month tabs share the wallet: it stays as far away as it was.
+    const tabs = spending(from.view) && spending(at.view);
+    scrollTo(0, tabs ? Math.min(scrollY, 328) : 0);
+    document.querySelector(".board")?.scrollTo(0, 0);
     document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true });
   }, [at]);
+  /** Closes a layer that has an address: back to where it was opened from, so the phone's back button never finds it again. */
+  const back = useCallback(() => {
+    const here = was.current, from = before.current;
+    if (from !== here && from.view === here.view && !from.sub) history.back(); else location.replace("#/" + here.view);
+  }, []);
   // Toasts leave by themselves, but not while the keyboard or pointer is on them.
   const [held, setHeld] = useState(false);
   useEffect(() => {
@@ -93,25 +107,17 @@ export function App() {
   return (
     <div className="shell">
       <a className="skip" href="#contenido" onClick={e => { e.preventDefault(); document.querySelector<HTMLElement>("main h1")?.focus(); }}>Saltar al contenido</a>
-      <Nav ctx={ctx} month={month} view={at.view} pending={pending} setPending={setPending} onAdd={() => setOpen({ mode: "new" })} />
-      <main id="contenido" className={"view view-" + at.view}>
-        <div className="top">
-          <span className="top-brand"><Coin />{BRAND}</span>
-          <a className="round only-phone" href="#/revisar" aria-current={at.view === "revisar" ? "page" : undefined}><span className="sr">Revisar</span><Icon of="review" /><Badge n={pending} /></a>
-          <button className="round" aria-label="Ocultar cifras" aria-pressed={veiled} onClick={() => veil(!veiled)}><Icon of={veiled ? "eyeOff" : "eye"} /></button>
-          <a className="round only-phone" href="#/ajustes" aria-label="Ajustes" aria-current={at.view === "ajustes" ? "page" : undefined}><Icon of="settings" /></a>
-        </div>
-        {!online && <p className="notice bad" role="alert">Sin conexión. Lo que ves puede estar atrasado y no se puede guardar.</p>}
-        {spending(at.view) && <nav className="seg subnav" aria-label="Vistas del mes">{SPENDING.map(([v, label]) => <a key={v} href={"#/" + v} aria-current={at.view === v ? "page" : undefined}>{label}</a>)}</nav>}
-        {at.view === "mes" && <MonthView ctx={ctx} month={month} setMonth={setMonth} setOpen={setOpen} />}
-        {at.view === "bolsillos" && <Pockets ctx={ctx} month={month} setMonth={setMonth} open={at.sub} setOpen={setOpen} />}
-        {at.view === "historial" && <History key={at.sub ?? ""} ctx={ctx} search={at.sub ?? ""} setOpen={setOpen} />}
-        {at.view === "ano" && <YearView ctx={ctx} year={year} setYear={setYear} setMonth={setMonth} open={at.sub} />}
+      <main id="contenido" className="world">
+        {!online && <p className="notice bad offline" role="alert">Sin conexión. Lo que ves puede estar atrasado y no se puede guardar.</p>}
+        {spending(at.view) && <Spending ctx={ctx} view={at.view} sub={at.sub} back={back} month={month} setMonth={setMonth} setOpen={setOpen} />}
+        {at.view === "ano" && <YearView ctx={ctx} year={year} setYear={setYear} setMonth={setMonth} open={at.sub} back={back} />}
         {at.view === "inversiones" && <Investments ctx={ctx} />}
         {at.view === "ahorro" && <Savings ctx={ctx} />}
         {at.view === "revisar" && <Review ctx={ctx} setOpen={setOpen} />}
         {at.view === "ajustes" && <SettingsView ctx={ctx} month={month} setMonth={setMonth} onLeave={leave} />}
       </main>
+      <Nav ctx={ctx} month={month} view={at.view} pending={pending} setPending={setPending} onAdd={() => setOpen({ mode: "new" })} />
+      <div className="scrim" aria-hidden="true" />
       {open && <PaymentSheet key={open.mode === "new" ? "new" : open.mode + open.p.id} ctx={ctx} open={open} setOpen={setOpen} />}
       <div className="dock" role="status">
         {toast && <div key={toast.n} className={"toast" + (toast.bad ? " bad" : "")} onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)} onFocus={() => setHeld(true)} onBlur={() => setHeld(false)}>
@@ -138,10 +144,9 @@ function Nav({ ctx, month, view, pending, setPending, onAdd }: { ctx: Ctx; month
   );
   return (
     <nav aria-label="Secciones" className="nav">
-      <span className="wordmark"><Coin />{BRAND}</span>
       {link("mes", "month", "Mes", spending(view))}
       {link("ano", "year", "Año")}
-      <button className="add" aria-label="Añadir pago" onClick={onAdd}><span><Icon of="plus" /></span><span className="add-label">Añadir pago</span></button>
+      <button className="add" aria-label="Añadir pago" onClick={onAdd}><Icon of="plus" /></button>
       {link("inversiones", "invest", "Inversiones")}
       {link("ahorro", "safe", "Ahorro")}
       {link("revisar", "review", "Revisar")}

@@ -37,7 +37,7 @@ export function kindOf({ name, investment }: Account): Kind {
   return "stocks";
 }
 
-const k = { stroke: "#221B3A", strokeWidth: 4, strokeLinejoin: "round", strokeLinecap: "round" } as const;
+const k = { stroke: "#182338", strokeWidth: 4, strokeLinejoin: "round", strokeLinecap: "round" } as const;
 const GOLD_BARS = <g {...k}><path d="M34 22h28l8 24H26z" fill="#FFE08A" /><path d="M16 50h28l8 26H8z" fill="#FFC94D" /><path d="M52 50h28l8 26H44z" fill="#FFC94D" /><path d="M42 31h12M24 60h12M60 60h12" fill="none" /></g>;
 const WORLD = <g {...k}><circle cx="48" cy="48" r="36" fill="#7FB2F5" /><path d="M20 26c10-2 20 2 20 10s-10 8-10 16-8 8-16 4M58 14c-4 10 4 14 12 14M82 60c-10-8-24-6-24 4s8 8 6 18" fill="#5CC79A" /></g>;
 const EMERGING = <g {...k}><circle cx="48" cy="46" r="20" fill="#FFC94D" /><path d="M48 8v8M18 20l6 6M78 20l-6 6M8 48h8M80 48h8" fill="none" /><path d="M8 60h80v16a8 8 0 01-8 8H16a8 8 0 01-8-8z" fill="#5CC79A" /><path d="M24 72h20M54 72h18" fill="none" /></g>;

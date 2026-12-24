@@ -2,7 +2,8 @@ import { useState } from "react";
 import { api } from "../api";
 import type { Account, AccountEdit, AccountNew, Group, UnitsEdit } from "../contract";
 import { decimal, eur, shortDate, signedCents, units } from "../format";
-import { Form, Revealed, Sheet, useOnce, type Ctx } from "../ui";
+import { Sheet } from "../layers";
+import { Form, Revealed, useOnce, type Ctx } from "../ui";
 import { AccountFacts, GROUP, MONEY } from "./Wealth";
 
 const text = (f: FormData, name: string) => String(f.get(name) ?? "").trim();
@@ -63,7 +64,7 @@ export function AccountSheet({ ctx, a, onClose }: { ctx: Ctx; a: Account; onClos
     setError("");
     try { await run(); after(); } catch (e) { setError(ctx.fail(e)); }
   });
-  const back = <button type="button" className="btn" onClick={() => { setMode("view"); setSplit(false); document.querySelector<HTMLElement>("#sheet-title")?.focus(); }}>Volver</button>;
+  const back = <button type="button" className="btn" onClick={() => { setMode("view"); setSplit(false); [...document.querySelectorAll<HTMLElement>("dialog[open] h2")].at(-1)?.focus(); }}>Volver</button>;
   const v = a.investment, m = a.money;
   return (
     <Sheet title={mode === "view" ? a.name : TITLE[mode]} onClose={onClose}>

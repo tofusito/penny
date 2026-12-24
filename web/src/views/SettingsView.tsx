@@ -3,7 +3,9 @@ import { api } from "../api";
 import { Icon } from "../art";
 import type { Card, Category, Month, NetWorth, Settings } from "../contract";
 import { CATEGORIES, monthName, NAME, today } from "../format";
-import { Failure, Form, Loading, Sheet, useLoad, useOnce, Revealed, type Ctx } from "../ui";
+import { Page } from "../frame";
+import { Sheet } from "../layers";
+import { Failure, Form, Loading, useLoad, useOnce, Revealed, type Ctx } from "../ui";
 import { MiniCard } from "./cards";
 import { MonthPicker } from "./MonthView";
 import { PlanForm } from "./plan";
@@ -28,8 +30,7 @@ export function SettingsView({ ctx, month, setMonth, onLeave }: { ctx: Ctx; mont
   });
 
   return (
-    <>
-      <div className="title"><h1 tabIndex={-1}>Ajustes</h1></div>
+    <Page ctx={ctx} left={<h1 tabIndex={-1}>Ajustes</h1>}>
       <div className="settings">
         <section aria-labelledby="s-plan" className="panel">
           <h2 id="s-plan">Nómina, reparto y topes</h2>
@@ -101,6 +102,6 @@ export function SettingsView({ ctx, month, setMonth, onLeave }: { ctx: Ctx; mont
         </Form>
       </Sheet>}
       <p className="sr" aria-live="polite">{month !== today().slice(0, 7) ? `Editando el plan de ${monthName(month)}` : ""}</p>
-    </>
+    </Page>
   );
 }

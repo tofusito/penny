@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { flushSync } from "react-dom";
-import { Coin, Icon } from "./art";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Coin } from "./art";
 import { eur, hidden } from "./format";
 
 export type Toast = { text: string; undo?: () => Promise<unknown>; bad?: boolean };
@@ -10,6 +9,8 @@ export type Ctx = {
   changed: (toast?: Toast) => void;
   /** Ends "hide figures". */
   reveal: () => void;
+  /** Hide figures, review and settings: every page draws them in its bar. */
+  corner?: ReactNode;
   say: (toast: Toast) => void;
   /** Handles session errors; returns the message for anything else. */
   fail: (e: unknown) => string;
@@ -65,35 +66,8 @@ export function Revealed({ show, children }: { show: () => void; children: React
   return <div className="veil"><p>Las cifras están ocultas. Muéstralas para cambiarlas.</p><button type="button" className="btn" onClick={show}>Mostrar cifras</button></div>;
 }
 
-/** A native modal dialog: a bottom sheet on phones, a centred card on wide screens. Focus returns on close. */
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const down = useRef(false);
-  useLayoutEffect(() => {
-    const d = ref.current!, from = document.activeElement as HTMLElement | null;
-    if (!d.open) d.showModal();
-    d.querySelector<HTMLElement>("h2")?.focus();
-    return () => {
-      d.close();
-      // If what opened it is gone (deleted row), land on the page title.
-      queueMicrotask(() => { if (!document.querySelector("dialog[open]")) (d.dataset.return !== "title" && from?.isConnected && from !== document.body ? from : document.querySelector<HTMLElement>("main h1"))?.focus(); });
-    };
-  }, []);
-  // Browsers may force-close after repeated Escape presses: keep React in step.
-  const forced = () => { if (ref.current && !ref.current.open) flushSync(onClose); };
-  return (
-    <dialog ref={ref} aria-labelledby="sheet-title" onCancel={e => { e.preventDefault(); onClose(); }} onClose={forced}
-      onPointerDown={e => { down.current = e.target === ref.current; }} onClick={e => { if (e.target === ref.current && down.current) onClose(); }}>
-      <div className="sheet">
-        <header><h2 id="sheet-title" tabIndex={-1}>{title}</h2><button type="button" className="icon-btn" aria-label="Cerrar" onClick={onClose}><Icon of="close" /></button></header>
-        {children}
-      </div>
-    </dialog>
-  );
-}
-
 /** A form that submits once at a time and shows what went wrong under it. */
-export function Form({ ctx, onSubmit, submit, children, extra }: { ctx: Ctx; onSubmit: (data: FormData) => Promise<unknown>; submit: string; children: ReactNode; extra?: ReactNode }) {
+export function Form({ ctx, onSubmit, submit, children, extra, id, stay }: { id?: string; /** The button stays in sight. */ stay?: boolean; ctx: Ctx; onSubmit: (data: FormData) => Promise<unknown>; submit: string; children: ReactNode; extra?: ReactNode }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -105,10 +79,10 @@ export function Form({ ctx, onSubmit, submit, children, extra }: { ctx: Ctx; onS
     running.current = false; setBusy(false);
   }
   return (
-    <form className="stack" onSubmit={send} noValidate>
+    <form id={id} className="stack" onSubmit={send} noValidate>
       {children}
       <p className="form-error" role="alert">{error}</p>
-      <div className="actions"><button className="btn pri" aria-disabled={busy}>{busy ? "Guardando" : submit}</button>{extra}</div>
+      <div className={stay ? "save" : "actions"}><button className="btn pri" aria-disabled={busy}>{busy ? "Guardando" : submit}</button>{extra}</div>
     </form>
   );
 }

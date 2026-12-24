@@ -4,7 +4,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img src="docs/images/hero-light.png" alt="Three phone screens of Penny: the month so far, spending by category as bubbles, and a possible duplicate waiting for a decision. All data is made up.">
+  <img src="docs/images/hero-light.png" alt="Three phone screens of Penny: the month so far in a wallet, the same wallet open with each card and what it has spent, and spending by category as bubbles. All data is made up.">
 </picture>
 
 Payments arrive from your iPhone and from your assistants; you see what you have spent this month, what goes in a year on each thing and what still needs your decision. The interface is in Spanish, totals are in euros and months follow Madrid time.

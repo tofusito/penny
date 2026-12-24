@@ -14,8 +14,8 @@ if len(sys.argv) > 4: nth, parts = map(int, sys.argv[4].split("/")); STATES = ST
 OVERFLOW = """() => { const w = document.documentElement.clientWidth, bad = [];
   if (document.documentElement.scrollWidth > w) bad.push('page ' + document.documentElement.scrollWidth + '>' + w);
   for (const e of document.querySelectorAll('body *')) { const r = e.getBoundingClientRect();
-    if (r.width > 1 && !e.closest('.sr') && (r.right > w + 1 || r.left < -1)) { bad.push(e.tagName + '.' + e.className + ' ' + Math.round(r.right)); break; } }
-  for (const e of document.querySelectorAll('.amount > span[aria-hidden], .pocket b, .bubble b, .bubble-name, .coin > span, .unused li span, .row-money, .split b, .account-value, .goal-free b, .purpose > b, dd, td, .share-money, .twin strong, .case strong, .face-money'))
+    if (r.width > 1 && !e.closest('.sr, .strip-cats li, .strip-cats button') && (r.right > w + 1 || r.left < -1)) { bad.push(e.tagName + '.' + e.className + ' ' + Math.round(r.right)); break; } }
+  for (const e of document.querySelectorAll('.amount > span[aria-hidden], .pocket b, .bubble b, .bubble-name, .coin > span, .unused li span, .row-money, .split b, .account-value, .goal-free b, .purpose > b, dd, td, .share-money, .twin strong, .case strong, .slip-money, .big-money, .mini'))
     if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') bad.push('clipped ' + e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 30));
   // Round things: the text stays inside and no word breaks in two.
   for (const b of document.querySelectorAll('.bubble')) { const c = b.getBoundingClientRect(), r = c.width / 2;
@@ -32,16 +32,16 @@ def shot(page, tag, name):
     for b in page.evaluate(OVERFLOW): problems.append(f"{tag} {name}: {b}")
     if not name: return
     size = page.viewport_size
-    if not name.startswith("hoja"):  # grow the window instead of stitching, so fixed bars stay at the bottom
-        page.set_viewport_size({"width": size["width"], "height": max(size["height"], page.evaluate("document.documentElement.scrollHeight"))})
+    if size["width"] < 900 and not name.startswith("hoja"):  # grow the window instead of stitching, so fixed bars stay at the bottom
+        page.set_viewport_size({"width": size["width"], "height": max(size["height"], page.evaluate("Math.ceil(Math.max(document.documentElement.scrollHeight, (e => e ? e.scrollHeight + e.getBoundingClientRect().top : 0)(document.querySelector('.board'))))"))})
         page.wait_for_timeout(150)
     page.screenshot(path=str(out / f"{name}-{tag}.png")); count += 1
     page.set_viewport_size(size)
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
-    for width in (390, 1440, 320):
-        for theme in ("light", "dark") if width != 320 else ("light",):
+    for width in (390, 1440, 320, 360, 430, 600, 768, 899, 900, 1024, 1920):
+        for theme in ("light", "dark") if width in (390, 1440) else ("light",):
             if ONLY and f"{width}-{theme}" not in ONLY: continue
             for scen, view in STATES:
                 ctx = browser.new_context(viewport={"width": width, "height": 844 if width < 600 else 900}, color_scheme=theme, locale="es-ES", timezone_id="Europe/Madrid")
@@ -60,7 +60,7 @@ with sync_playwright() as p:
                     page.locator("button.account", has_text="Fondo mundial").click(); page.get_by_role("button", name="Cambiar participaciones").click(); shot(page, tag, "hoja-participaciones"); page.keyboard.press("Escape")
                     page.get_by_role("button", name="Añadir inversión").click(); shot(page, tag, "hoja-inversion-nueva"); page.keyboard.press("Escape")
                 if scen == "normal" and view == "mes":
-                    page.locator(".purse button").first.click(position={"x": 60, "y": 20}); shot(page, tag, "hoja-tarjeta"); page.keyboard.press("Escape")
+                    page.get_by_role("button", name="Abrir la cartera").click(); shot(page, tag, "mes-abierta"); page.locator(".slip.steel button").click(position={"x": 60, "y": 20}); shot(page, tag, "hoja-tarjeta"); page.keyboard.press("Escape"); page.wait_for_timeout(400); page.keyboard.press("Escape")
                 if scen == "normal" and view == "ahorro":
                     page.locator("button.account", has_text="Banco del día").click(); shot(page, tag, "hoja-cuenta")
                     page.get_by_role("button", name="Poner saldo real").click(); shot(page, tag, "hoja-saldo"); page.keyboard.press("Escape")
@@ -76,7 +76,7 @@ with sync_playwright() as p:
                     page.get_by_text("Cifras de cada mes").click(); page.get_by_role("button", name=re.compile("^Ver los .* comercios")).click(); shot(page, tag, "ano-abierto")
                 if scen == "normal" and view == "mes":
                     page.get_by_role("button", name="Añadir pago").first.click(); shot(page, tag, "hoja-alta")
-                    page.keyboard.press("Escape"); page.locator(".row").first.click(); shot(page, tag, "hoja-detalle")
+                    page.keyboard.press("Escape"); page.locator(".row:not(.to-review, .share)").first.click(); shot(page, tag, "hoja-detalle")
                 if scen == "normal" and view == "revisar":
                     # walk the queue so every kind of question gets a picture
                     for i in range(7):
@@ -90,7 +90,7 @@ with sync_playwright() as p:
                     page.locator(".coin").first.or_(page.get_by_role("button", name="Toda es mía")).or_(page.get_by_role("button", name="Efectivo")).first.click(); shot(page, tag, "revisar-respondido")
                 if scen == "cobros" and view == "mes":
                     page.get_by_role("button", name="Añadir pago").first.click(); page.get_by_role("button", name="Ha entrado").click(); shot(page, tag, "hoja-cobro")
-                    page.get_by_role("radio", name="Me pagan su parte").check(); page.get_by_label("Importe").fill("30"); shot(page, tag, "hoja-cobro-parte")
+                    page.get_by_role("radio", name="Me pagan su parte").check(); page.locator("input[name=amount]").fill("30"); shot(page, tag, "hoja-cobro-parte")
                     page.locator(".finder .row").first.click(); shot(page, tag, "hoja-cobro-elegida"); page.locator(".sheet").evaluate("e => e.closest('dialog').scrollTo(0, 9999)"); shot(page, tag, "hoja-cobro-final"); page.keyboard.press("Escape")
                 if scen == "cobros" and view == "historial":
                     page.locator(".row", has_text="Alba").first.click(); shot(page, tag, "hoja-detalle-parte"); page.keyboard.press("Escape")

@@ -3,13 +3,15 @@ import { api, ApiError } from "../api";
 import { Art, Coin } from "../art";
 import type { Category, Issue, Payment, Resolution, Settings, Year } from "../contract";
 import { asText, CATEGORIES, cents, dayTitle, eur, hidden, look, masked, merchantName, money, NAME, plain, received, SOURCE, time, today, whyNot } from "../format";
+import { Page } from "../frame";
+import { toss } from "../layers";
 import { Empty, Failure, Form, Loading, useLoad, useOnce, type Ctx } from "../ui";
 import { MiniCard } from "./cards";
 import { CURRENCIES, type Opened } from "./payments";
 import { Picker } from "./Picker";
 import { PurchasePicker } from "./received";
 
-type Page = { items: Payment[]; next: string | null };
+type Listed = { items: Payment[]; next: string | null };
 /** What was just answered, to show it and take it back. */
 type Answered = { p: Payment; same: boolean };
 
@@ -47,6 +49,7 @@ export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => voi
   const issue = p && first(p);
   // After answering, focus moves to the next question.
   const heading = useRef<HTMLHeadingElement>(null);
+  const card = useRef<HTMLElement>(null);
   const seen = useRef("");
   const key = p ? `${p.id}-${issue}` : "";
   const ready = data && (settings.data || settings.error) && order.current;
@@ -60,22 +63,21 @@ export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => voi
   const short = rest.length > 6 && !all;
 
   return (
-    <>
-      <div className="title"><h1 tabIndex={-1}>Por revisar</h1>{data && data.length > 0 && <span className="meta">{data.length === 1 ? "Queda uno" : `Quedan ${data.length}`}</span>}</div>
+    <Page ctx={ctx} left={<><h1 tabIndex={-1}>Por revisar</h1>{data && data.length > 0 && <span className="meta">{data.length === 1 ? "Queda uno" : `Quedan ${data.length}`}</span>}</>}>
       {error && <Failure text={error} retry={reload} />}
       <div className="deck">
         {answered && data && !data.some(x => x.id === answered.p.id) && <Last key={answered.p.id} ctx={ctx} of={answered} settings={settings.data} setOpen={setOpen} back={() => { setAnswered(null); show(answered.p.id); }} />}
         {!ready ? !error && <Loading />
           : !p || !issue ? <Empty art={<Coin />} title="Todo al día"><p>No hay nada que revisar.</p><a className="btn" href="#/mes">Volver al mes</a></Empty>
-          : <article key={key} className={`case c-${look(p)}`} aria-labelledby="ask">
+          : <div className={"stacked" + (rest.length > 1 ? " three" : rest.length ? " two" : "")}><article key={key} ref={card} className={`case c-${look(p)}`} aria-labelledby="ask">
               <div className="case-top">
                 <Art of={look(p)} />
                 <div><b>{merchantName(p)}</b><span>{dayTitle(p.occurred_at)} {time(p.occurred_at)}</span></div>
                 <strong>{look(p) === "in" && p.eur_cents !== null ? "+" : ""}{total(p)}</strong>
               </div>
               <h2 id="ask" ref={heading} tabIndex={-1}>{together(p, settings.data) ? "¿Cómo lo apunto?" : ASK[issue]}</h2>
-              <Answer ctx={ctx} order={order.current!} p={p} issue={issue} settings={settings.data} settingsError={settings.error} onDone={same => setAnswered({ p, same })} />
-            </article>}
+              <Answer ctx={ctx} order={order.current!} p={p} issue={issue} settings={settings.data} settingsError={settings.error} onDone={same => { if (card.current) toss(card.current); setAnswered({ p, same }); }} />
+            </article></div>}
         {ready && rest.length > 0 && <section className="waiting" aria-labelledby="waiting">
           <h2 id="waiting">También esperan</h2>
           <ul className="rows">{(short ? rest.slice(0, 5) : rest).map(x => (
@@ -87,7 +89,7 @@ export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => voi
           {short && <button className="btn more" onClick={() => setAll(true)}>Ver los {rest.length}</button>}
         </section>}
       </div>
-    </>
+    </Page>
   );
 }
 
@@ -135,7 +137,7 @@ function Answer({ ctx, order, p, issue, settings, settingsError, onDone }: { ctx
   const [cardSaved, setCardSaved] = useState(false);
   const asksHistory = !!p.merchant && !received(p) && (issue === "card" || issue === "category");
   const { data: before } = useLoad(ctx, `before-${asksHistory ? p.merchant : ""}`, async () => !asksHistory ? [] :
-    (await api<Page>("GET", `/payments?${new URLSearchParams({ q: p.merchant })}`)).items.filter(x => x.id !== p.id && !x.excluded && !x.issues.length && plain(x.merchant) === plain(p.merchant)));
+    (await api<Listed>("GET", `/payments?${new URLSearchParams({ q: p.merchant })}`)).items.filter(x => x.id !== p.id && !x.excluded && !x.issues.length && plain(x.merchant) === plain(p.merchant)));
   const usualCard = before?.find(x => settings?.cards.some(c => c.last4 === x.card_last4))?.card_last4 ?? undefined;
   const usualPocket = before?.find(x => x.category)?.category ?? undefined;
   // A pocket chosen first waits for a real tap on the card, not for a late hint.

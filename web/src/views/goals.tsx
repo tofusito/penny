@@ -3,7 +3,8 @@ import { api } from "../api";
 import { Art } from "../art";
 import type { Goal, GoalEdit, NetWorth } from "../contract";
 import { asText, cents, eur, hidden } from "../format";
-import { Form, Revealed, Sheet, useOnce, type Ctx } from "../ui";
+import { Sheet } from "../layers";
+import { Form, Revealed, useOnce, type Ctx } from "../ui";
 
 /** With hidden figures nothing about size is said: neither the bar, nor "done", nor what is missing. */
 function Progress({ g }: { g: Goal }) {
@@ -17,8 +18,8 @@ function Progress({ g }: { g: Goal }) {
   );
 }
 
-export function Goals({ ctx, data }: { ctx: Ctx; data: NetWorth }) {
-  const [open, setOpen] = useState<number | "new" | null>(null);
+export type OpenGoal = number | "new" | null;
+export function Goals({ ctx, data, open, setOpen }: { ctx: Ctx; data: NetWorth; open: OpenGoal; setOpen: (o: OpenGoal) => void }) {
   const { goals } = data, opened = goals.find(g => g.id === open);
   return (
     <section className="goals" aria-labelledby="goals">
@@ -51,7 +52,7 @@ function GoalSheet({ ctx, free, g, onClose }: { ctx: Ctx; free: number; g?: Goal
     } catch (e) { setError(ctx.fail(e)); }
   });
   return (
-    <Sheet title={g ? g.name : "Añadir objetivo"} onClose={onClose}>
+    <Sheet lift={!!g} title={g ? g.name : "Añadir objetivo"} onClose={onClose}>
       <Revealed show={ctx.reveal}>
         <Form ctx={ctx} submit={g ? "Guardar objetivo" : "Añadir objetivo"} onSubmit={async f => {
           const read = (field: string) => String(f.get(field) ?? "").trim();

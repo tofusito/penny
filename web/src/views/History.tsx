@@ -36,8 +36,6 @@ export function History({ ctx, search, setOpen }: { ctx: Ctx; search: string; se
   const filtered = q || month || category || came;
   return (
     <>
-      <div className="title"><h1 tabIndex={-1}>Pagos</h1><button className="btn pri wide-only" onClick={() => setOpen({ mode: "new" })}>Añadir pago</button></div>
-      <div className="history">
           <div className="filters" role="search">
             <label className="search"><span className="sr">Buscar por comercio o nota</span><Icon of="search" /><input type="search" placeholder="Buscar comercio o nota" value={text} onChange={e => setText(e.target.value)} /></label>
             <select aria-label="Mes" value={month} onChange={e => setMonth(e.target.value)}><option value="">Meses</option>{months.map(m => <option key={m} value={m}>{monthTitle(m)}</option>)}</select>
@@ -45,7 +43,7 @@ export function History({ ctx, search, setOpen }: { ctx: Ctx; search: string; se
             <div className="seg" role="group" aria-label="Qué pagos ver">{[false, true].map(v => <button key={String(v)} aria-pressed={came === v} onClick={() => setCame(v)}>{v ? "Lo que ha entrado" : "Todo"}</button>)}</div>
           </div>
           {first.error && <Failure text={first.error} retry={first.reload} />}
-          {!first.data ? !first.error && <Loading /> : <div className={first.stale ? "stale" : ""} aria-busy={first.stale}>
+          {!first.data ? !first.error && <Loading /> : <div className={"month" + (first.stale ? " stale" : "")} aria-busy={first.stale}>
             {!items.length && !first.stale && <Empty art={<Art of="none" />} title={filtered ? "Nada coincide" : "Aún no hay pagos"}>
               {filtered ? <button className="btn" onClick={() => { setText(""); setQ(""); setMonth(""); setCategory(""); setCame(false); }}>Quitar filtros</button>
                 : <button className="btn pri" onClick={() => setOpen({ mode: "new" })}>Añadir un pago</button>}
@@ -54,7 +52,6 @@ export function History({ ctx, search, setOpen }: { ctx: Ctx; search: string; se
             {more?.error && <p className="form-error" role="alert">{more.error}</p>}
             {next && <button className="btn more" aria-disabled={more?.busy} onClick={loadMore}>{more?.busy ? "Cargando" : "Ver pagos anteriores"}</button>}
           </div>}
-      </div>
     </>
   );
 }

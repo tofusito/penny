@@ -1,5 +1,5 @@
 /* The month as bubbles: the bigger the circle, the more money. */
-import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Art } from "../art";
 import type { Category } from "../contract";
 import { eur, hidden, NAME } from "../format";
@@ -34,7 +34,7 @@ function pack(sizes: number[], width: number) {
 }
 
 /** `items`: most spent first; in the fixed order while amounts are hidden, so that nothing gives them away. */
-export function Bubbles({ items, open }: { items: Item[]; open: (e: MouseEvent, id: Item["id"]) => void }) {
+export function Bubbles({ items }: { items: Item[] }) {
   const box = useRef<HTMLUListElement>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -57,9 +57,9 @@ export function Bubbles({ items, open }: { items: Item[]; open: (e: MouseEvent, 
         const part = i.cap === null || hidden() ? null : usedOf(i.spent, i.cap);
         return (
           <li key={i.id} style={{ left: p.x - p.r, top: p.y - p.r, width: d, height: d, "--n": n } as React.CSSProperties}>
-            <a className={`bubble c-${i.key}` + (over ? " is-over" : "") + (d >= 140 ? " large" : "")} href={href(i)} onClick={e => open(e, i.id)}>
+            <a className={`bubble c-${i.key}` + (over ? " is-over" : "") + (d >= 140 ? " large" : "")} href={href(i)}>
               {part !== null && <svg className="bubble-ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" />{part > 0 && <circle cx="50" cy="50" r="47" pathLength="100" strokeDasharray={`${part * 100} 100`} />}</svg>}
-              <span className="bubble-art" style={{ viewTransitionName: "art-" + i.id }}><Art of={i.key} /></span>
+              <span className="bubble-art"><Art of={i.key} /></span>
               <span className="bubble-name">{NAME[i.key]}</span>
               <b style={{ fontSize: Math.max(10, Math.min(d >= 140 ? 24 : 16, d * 1.45 / eur(i.spent).length)) }}>{eur(i.spent)}</b>
               {over && <span className="flag" aria-hidden="true">!</span>}
