@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { api } from "../api";
 import { Art, Coin, Icon } from "../art";
-import type { Category, Month, Payment, Settings } from "../contract";
+import type { Category, Month, NetWorth, Payment, Settings } from "../contract";
 import { byMoney, cap, eur, hidden, monthName, NAME, shiftMonth, today } from "../format";
 import { Page, Wallet } from "../frame";
 import { Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
@@ -36,7 +36,13 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
   const [shown, setShown] = useState<string | null>(null);
   const cards = settings.data?.cards ?? [], card = cards.find(c => c.last4 === shown), pocket = view === "historial" ? null : asPocket(sub);
   const see = (p: Payment) => setOpen({ mode: "view", p });
-  const wallet = purse(m, month), slips = m ? cards.map(c => cardSlip(m, c, () => setShown(c.last4))) : [];
+  const worth = useLoad(ctx, "networth-wallet", () => api<NetWorth>("GET", "/networth?days=1"));
+  // The account behind the first debit card. Only for the month in course: a past one has no balance of its own.
+  const main = cards.find(c => c.type === "debit" && c.account_id !== null), account = worth.data?.accounts.find(a => a.id === main?.account_id && a.money && !a.closed);
+  const now = month === today().slice(0, 7) && !hidden();
+  const balance = now && main && account ? { name: main.name, cents: account.value_cents } : null;
+  const waiting = now && ((!settings.data && !settings.error) || (!!main && !worth.data && !worth.error));
+  const wallet = purse(m, month, balance, waiting), slips = m ? cards.map(c => cardSlip(m, c, () => setShown(c.last4))) : [];
   return (
     <Page ctx={ctx} mini={m ? wallet.cents : null} hero={<Wallet {...wallet} slips={slips} />}
       left={view === "historial" ? <h1 tabIndex={-1}>Pagos</h1> : <><h1 className="sr" tabIndex={-1}>{TITLE[view]}</h1><MonthPicker month={month} setMonth={setMonth} /></>}>
@@ -45,7 +51,7 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
         {error && <Failure text={error} retry={reload} />}
         {m && settings.error && <Failure text={settings.error} retry={settings.reload} />}
         {!m ? !error && <Loading /> : <div className={"month" + (stale ? " stale" : "")}>
-          {view === "mes" ? <Overview m={m} setOpen={setOpen} see={see} /> : <Pockets m={m} />}
+          {view === "mes" ? <Overview m={m} than={balance || m.left_cents !== null ? compared(m) : null} setOpen={setOpen} see={see} /> : <Pockets m={m} />}
         </div>}
       </>}
       {m && pocket && <PocketSheet key={pocket} id={pocket} m={m} onClose={back} setOpen={setOpen} />}
@@ -55,17 +61,19 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
 }
 
 /** What is left of the salary if there is one; what has been spent otherwise, and always while figures are hidden. */
-function purse(m: Month | undefined, month: string): Parameters<typeof Wallet>[0] {
+type Balance = { name: string; cents: number } | null;
+function purse(m: Month | undefined, month: string, balance: Balance, waiting: boolean): Parameters<typeof Wallet>[0] {
   const now = month === today().slice(0, 7);
   if (!m) return { label: now ? "Llevas gastado" : `Gastaste en ${monthName(month)}`, cents: null };
   const here = m.month === m.today.slice(0, 7);
   if (hidden() || m.left_cents === null) {
     const back = m.spent_cents < 0 && !hidden();
-    return { label: back ? "Te han devuelto" : here ? "Llevas gastado" : `Gastaste en ${monthName(m.month)}`, cents: Math.abs(m.spent_cents), sub: compared(m) };
+    return { label: back ? "Te han devuelto" : here ? "Llevas gastado" : `Gastaste en ${monthName(m.month)}`, cents: Math.abs(m.spent_cents), balance, sub: balance || waiting ? null : compared(m) };
   }
   const has = Math.max(0, m.allowance_cents ?? 0) + m.income_cents, left = m.left_cents;
   return {
     label: left < 0 ? "Te has pasado" : here ? "Te quedan" : "Te quedaron", cents: Math.abs(left), over: left < 0,
+    balance: m.allowance_cents! < 0 ? null : balance,
     progress: has > 0 ? m.spent_cents / has : 1,
     sub: m.allowance_cents! < 0 ? `El reparto supera tu nómina en ${eur(-m.allowance_cents!)}` : m.spent_cents < 0 ? `Te han devuelto ${eur(-m.spent_cents)}` : `${eur(m.spent_cents)} gastados`,
   };
@@ -93,8 +101,8 @@ export function Share({ of, cents, top, over, children, onClick, href }: { of: C
 
 export const countOf = (n: number) => (n === 0 ? "Sin pagos" : n === 1 ? "Un pago" : `${n} pagos`);
 
-function Overview({ m, setOpen, see }: { m: Month; setOpen: (o: Opened) => void; see: (p: Payment) => void }) {
-  const used = byMoney(m.pockets.filter(p => p.count > 0)), latest = m.payments.slice(0, 6), than = m.left_cents === null ? null : compared(m);
+function Overview({ m, than, setOpen, see }: { m: Month; than: string | null; setOpen: (o: Opened) => void; see: (p: Payment) => void }) {
+  const used = byMoney(m.pockets.filter(p => p.count > 0)), latest = m.payments.slice(0, 6);
   return (
     <>
       {m.review_count > 0 && <ul className="rows"><li><a className="row to-review" href="#/revisar">

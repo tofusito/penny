@@ -64,6 +64,8 @@ type WalletProps = {
   /** Null until it is known. */
   cents: number | null;
   sub?: ReactNode;
+  /** What the account holds now, on a line of its own. */
+  balance?: { name: string; cents: number } | null;
   /** From 0 to 1, along the seam. Null: nothing is drawn. */
   progress?: number | null;
   over?: boolean;
@@ -73,7 +75,7 @@ type WalletProps = {
   /** What is inside, for "Abrir la cartera". */
   inside?: string;
 };
-export function Wallet({ label, cents, sub, progress = null, over, slips = [], strips, inside = "la cartera" }: WalletProps) {
+export function Wallet({ label, cents, sub, balance, progress = null, over, slips = [], strips, inside = "la cartera" }: WalletProps) {
   const [open, setOpen] = useState(false);
   const n = slips.length, opens = slips.some(s => s.open), out = open && opens;
   const step = n > 1 ? Math.min(58, 324 / (n - 1)) : 58, tuck = n > 1 ? Math.min(11, 33 / (n - 1)) : 0;
@@ -111,6 +113,7 @@ export function Wallet({ label, cents, sub, progress = null, over, slips = [], s
           {cents === null ? <span className="amount" /> : <Amount cents={cents} />}
           <span className="seam" aria-hidden="true">{progress !== null && <span style={{ clipPath: `inset(0 ${100 - Math.max(0, Math.min(1, progress)) * 100}% 0 0 round 2px)` }} />}</span>
           {sub && <p className="front-sub">{sub}</p>}
+          {balance && <p className="front-balance"><span>Saldo en {balance.name}</span> <b>{eur(balance.cents)}</b></p>}
           {opens && <button className="front-btn" aria-expanded={out} aria-label={`${out ? "Cerrar" : "Abrir"} ${inside}`} onClick={toggle} />}
         </div>
       </div>

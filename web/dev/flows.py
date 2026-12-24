@@ -34,6 +34,39 @@ with sync_playwright() as p:
     def settle(page): page.wait_for_load_state("networkidle"); page.wait_for_timeout(350)
     def toast(page): return page.locator(".dock").inner_text()
 
+    def balance():
+        # The wallet says what the account behind the first debit card holds now, under what is spent or left
+        holds = lambda page: page.evaluate("() => fetch('/api/networth?days=1').then(r => r.json()).then(n => n.accounts[0].value_cents)")
+        shown = lambda page: page.locator(".front-balance b").inner_text()
+        cents = lambda text: int(re.sub(r"[^0-9-]", "", text.replace("\u2212", "-")))
+        fits = lambda page: page.evaluate("() => { const f = document.querySelector('.front').getBoundingClientRect(), b = document.querySelector('.front-balance').getBoundingClientRect(); return f.bottom - b.bottom >= 12 }")
+        def unpaid(route):
+            answer = route.fetch(); m = answer.json(); m.update(allowance_cents=None, left_cents=None); m["plan"].update(salary_cents=None, allocations=[]); route.fulfill(response=answer, json=m)
+        for salary in (True, False):
+            ctx, page = open_page("/?s=normal#/mes"); d = page.locator("dialog")
+            if not salary: page.route("**/api/month/*", unpaid); page.reload(); settle(page)
+            said = f"({'with' if salary else 'without'} salary)"
+            check(f"the wallet says what the account holds {said}", cents(shown(page)) == holds(page) and "Saldo en Diario" in page.inner_text(".front"), page.inner_text(".front"))
+            check(f"it fits in the wallet {said}", fits(page))
+            check(f"last month is told once, under the wallet {said}", page.locator("main").inner_text().count("a estas alturas") == 1 and "a estas alturas" not in page.inner_text(".front"))
+            was = holds(page)
+            page.get_by_role("button", name="Añadir pago").first.click(); settle(page)
+            d.locator("input[name=amount]").fill("10,00"); d.get_by_role("button", name="Súper").click(); d.get_by_role("button", name="Añadir pago").click(); settle(page)
+            for _ in range(20):
+                if cents(shown(page)) != was: break
+                page.wait_for_timeout(100)
+            check(f"a payment takes it down at once {said}", cents(shown(page)) == holds(page) == was - 1000, (was, shown(page)))
+            page.get_by_role("button", name="Mes anterior").click(); settle(page)
+            check(f"a past month has no balance {said}", page.locator(".front-balance").count() == 0)
+            page.get_by_role("button", name="Mes siguiente").click(); settle(page)
+            page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
+            check(f"nor when figures are hidden {said}", page.locator(".front-balance").count() == 0)
+            ctx.close()
+        ctx, page = open_page("/?s=negativo#/mes")
+        check("an overdrawn account says so", "\u2212" in shown(page) and fits(page), shown(page)); ctx.close()
+        ctx, page = open_page("/?s=sintarjetas#/mes")
+        check("no card, no balance", page.locator(".front-balance").count() == 0); ctx.close()
+
     def start():
         # Keyboard: skip link, tab order, sheet focus and return
         for width in (390, 1440):
@@ -681,7 +714,7 @@ with sync_playwright() as p:
         check("reduced motion: reels do not roll", page.evaluate("() => getComputedStyle(document.querySelector('.reel>span')).transitionDuration === '0s'"))
         ctx.close()
 
-    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill}
+    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance}
     for name in sys.argv[2:] or parts: parts[name]()
     browser.close()
 

@@ -126,6 +126,9 @@ html:not(.seen) .hero~.board{animation:lift .6s var(--drawer) both}
 .front-label{font-weight:500;color:var(--wallet-mut)}.over .front-label,.over .front-sub{color:#ffd9e0}
 .front-sub{margin-top:14px;font-size:15px;line-height:20px;max-height:40px;color:var(--wallet-mut);overflow:hidden;text-wrap:pretty}
 .front-sub .market{color:inherit}
+.front-balance{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:16px;line-height:24px;color:var(--wallet-mut)}
+.front-balance span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.front-balance b{color:var(--on-wallet);font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.front-sub+.front-balance{margin-top:4px}.front:has(.front-sub+.front-balance){padding-top:28px}.front:has(.front-sub+.front-balance) .amount{margin-bottom:12px}.over .front-balance{color:#ffd9e0}
 .front-btn{position:absolute;inset:0;border-radius:24px}.front-btn:focus-visible{outline-color:#fff;outline-offset:-7px;border-radius:24px}
 .amount{display:block;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.02em}
 .front .amount{font-size:min(56px,calc((100cqi - 104px)*1.72/var(--len)));height:56px;line-height:56px;margin:8px 0 16px}
