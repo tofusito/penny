@@ -6,7 +6,7 @@
   --paper:#fffdf8;--ink:#182338;--ink-mut:#5d6472;--wallet:#22304a;--wallet-back:#131c2d;--on-wallet:#fff;--wallet-mut:#c9d3e3;
   --focus:#2f62c9;--pri:#22304a;--on-pri:#fff;--accent:#5b8def;--coin:#ffc94d;--on:#fff;--sh:16 28 50;
   --bad:#a81d3c;--bad-bg:#ffe0e5;--good:#12704f;--warn:#8a5a00;--warn-bg:#ffe9a6;--warn-fg:#3d2e00;
-  --casa:#C3DBFF;--super:#CDEBC0;--fuera:#FFD5AE;--transporte:#BDEBD6;--moto:#FFCFC2;--suscripciones:#CFD6FF;--ocio:#E2CFFF;--compras:#FFC9DA;--ropa:#CBE8FF;--tecnologia:#D9D4F2;--salud:#C3EDF2;--deporte:#D5F0B0;--cuidado:#FBD0EC;--regalos:#EBD0F7;--formacion:#D6DDF5;--mascota:#F1DCC4;--seguros:#D3E0EA;--viajes:#FFE69A;--otros:#DCE3C4;--none:#E2DFEA;--in:#C4F0DA;
+  --casa:#C3DBFF;--super:#CDEBC0;--fuera:#FFD5AE;--transporte:#BDEBD6;--moto:#FFCFC2;--suscripciones:#CFD6FF;--ocio:#E2CFFF;--compras:#FFC9DA;--ropa:#CBE8FF;--tecnologia:#D9D4F2;--salud:#C3EDF2;--deporte:#D5F0B0;--cuidado:#FBD0EC;--regalos:#EBD0F7;--formacion:#D6DDF5;--mascota:#F1DCC4;--seguros:#D3E0EA;--viajes:#FFE69A;--credito:#CBD0E0;--otros:#DCE3C4;--none:#E2DFEA;--in:#C4F0DA;
   --out:cubic-bezier(.23,1,.32,1);--inout:cubic-bezier(.77,0,.175,1);--drawer:cubic-bezier(.32,.72,0,1);
   --safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px);--safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px);
   --v:0;--y:0px;--down:0px;--hero:392px;--pad:24px;
@@ -16,9 +16,9 @@
   --page:#07090d;--deep:#040609;--bg:#10141b;--card:#1a2029;--fg:#edf1f7;--mut:#a3adbc;--line:#2b333f;--edge:#6f7b8d;--soft:#262e3a;
   --wallet:#2c3c59;--wallet-back:#1a2436;--focus:#8fb4ff;--on:#3a4657;--pri:#dbe4f3;--on-pri:#0e1b30;--sh:0 0 0;
   --bad:#ff9dac;--bad-bg:#4a1724;--good:#7edcb4;--warn:#efbf62;--warn-bg:#4a3b08;--warn-fg:#ffe9a6;
-  --casa:#23406B;--super:#2C4F22;--fuera:#66391A;--transporte:#154D3A;--moto:#6B2A1C;--suscripciones:#2C3470;--ocio:#43306E;--compras:#642541;--ropa:#16456B;--tecnologia:#34305C;--salud:#14505A;--deporte:#3D5216;--cuidado:#5E2350;--regalos:#502562;--formacion:#2B3658;--mascota:#5A3D20;--seguros:#29424F;--viajes:#5A4708;--otros:#3E4A24;--none:#37304D;--in:#14503A;
+  --casa:#23406B;--super:#2C4F22;--fuera:#66391A;--transporte:#154D3A;--moto:#6B2A1C;--suscripciones:#2C3470;--ocio:#43306E;--compras:#642541;--ropa:#16456B;--tecnologia:#34305C;--salud:#14505A;--deporte:#3D5216;--cuidado:#5E2350;--regalos:#502562;--formacion:#2B3658;--mascota:#5A3D20;--seguros:#29424F;--viajes:#5A4708;--credito:#3A4159;--otros:#3E4A24;--none:#37304D;--in:#14503A;
 }}
-.c-casa{--c:var(--casa)}.c-super{--c:var(--super)}.c-fuera{--c:var(--fuera)}.c-transporte{--c:var(--transporte)}.c-moto{--c:var(--moto)}.c-suscripciones{--c:var(--suscripciones)}.c-ocio{--c:var(--ocio)}.c-compras{--c:var(--compras)}.c-ropa{--c:var(--ropa)}.c-tecnologia{--c:var(--tecnologia)}.c-salud{--c:var(--salud)}.c-deporte{--c:var(--deporte)}.c-cuidado{--c:var(--cuidado)}.c-regalos{--c:var(--regalos)}.c-formacion{--c:var(--formacion)}.c-mascota{--c:var(--mascota)}.c-seguros{--c:var(--seguros)}.c-viajes{--c:var(--viajes)}.c-otros{--c:var(--otros)}.c-none{--c:var(--none)}.c-in{--c:var(--in)}
+.c-casa{--c:var(--casa)}.c-super{--c:var(--super)}.c-fuera{--c:var(--fuera)}.c-transporte{--c:var(--transporte)}.c-moto{--c:var(--moto)}.c-suscripciones{--c:var(--suscripciones)}.c-ocio{--c:var(--ocio)}.c-compras{--c:var(--compras)}.c-ropa{--c:var(--ropa)}.c-tecnologia{--c:var(--tecnologia)}.c-salud{--c:var(--salud)}.c-deporte{--c:var(--deporte)}.c-cuidado{--c:var(--cuidado)}.c-regalos{--c:var(--regalos)}.c-formacion{--c:var(--formacion)}.c-mascota{--c:var(--mascota)}.c-seguros{--c:var(--seguros)}.c-viajes{--c:var(--viajes)}.c-credito{--c:var(--credito)}.c-otros{--c:var(--otros)}.c-none{--c:var(--none)}.c-in{--c:var(--in)}
 
 *{box-sizing:border-box;margin:0}
 html{-webkit-text-size-adjust:100%;background:var(--page)}

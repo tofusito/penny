@@ -11,7 +11,7 @@ const byDefault = process.argv.includes("--scenario") ? process.argv[process.arg
 const dist = new URL("../dist/", import.meta.url).pathname;
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json", ".txt": "text/plain" };
-const CATS = ["casa", "super", "fuera", "transporte", "moto", "suscripciones", "ocio", "compras", "ropa", "tecnologia", "salud", "deporte", "cuidado", "regalos", "formacion", "mascota", "seguros", "viajes", "otros"];
+const CATS = ["casa", "super", "fuera", "transporte", "moto", "suscripciones", "ocio", "compras", "ropa", "tecnologia", "salud", "deporte", "cuidado", "regalos", "formacion", "mascota", "seguros", "viajes", "credito", "otros"];
 const states = new Map();
 const state = name => states.get(name) ?? states.set(name, { ...scenario(name), deleted: new Map(), signed: name !== "clave" }).get(name);
 
@@ -22,7 +22,10 @@ function derive(p, s) {
   p.purchase = of ? { id: of.id, occurred_at: of.occurred_at, merchant: of.merchant, eur_cents: of.eur_cents } : null;
   p.back_cents = p.kind === "purchase" ? live.filter(x => x.kind === "payback" && x.for_payment === p.id && !x.excluded).reduce((t, x) => t + (x.eur_cents ?? 0), 0) : 0;
   p.own_cents = p.eur_cents === null ? null : Math.max(0, Math.min(p.mine_cents ?? p.eur_cents, p.eur_cents - p.back_cents));
-  p.counts = (p.kind === "purchase" || p.kind === "refund") && p.eur_cents !== null && !p.excluded && !p.issues.some(i => i !== "category");
+  const spending = p.kind === "purchase" || p.kind === "refund";
+  p.on_bill = spending && p.category !== "credito" && s.cards.some(c => c.last4 === p.card_last4 && c.by_bill);
+  if (p.on_bill) p.issues = p.issues.filter(i => i !== "category" && i !== "share");
+  p.counts = spending && !p.on_bill && p.eur_cents !== null && !p.excluded && !p.issues.some(i => i !== "category");
   return p;
 }
 const value = p => (p.kind === "refund" ? -1 : 1) * p.own_cents;
@@ -221,7 +224,7 @@ function route(s, method, url, body) {
     return [204];
   }
   if (path === "/settings") return [200, { cards: s.cards, rules: s.rules, password: true }];
-  if (path === "/settings/cards") { s.cards = body.map(c => ({ account_id: s.cards.find(x => x.last4 === c.last4)?.account_id ?? null, ...c })); return [204]; }
+  if (path === "/settings/cards") { s.cards = body.map(c => ({ account_id: s.cards.find(x => x.last4 === c.last4)?.account_id ?? null, by_bill: false, ...c })); return [204]; }
   if (path === "/rules" && method === "PUT") { rule(s, body.merchant, body.category); return [204]; }
   if ((m = path.match(/^\/rules\/(\d+)$/))) { s.rules = s.rules.filter(r => r.id !== +m[1]); return [204]; }
   return [404, { error: "No existe." }];

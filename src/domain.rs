@@ -19,7 +19,8 @@ words!(Category {
     Casa = "casa", Super = "super", Fuera = "fuera", Transporte = "transporte", Moto = "moto", Suscripciones = "suscripciones",
     Ocio = "ocio", Compras = "compras", Ropa = "ropa", Tecnologia = "tecnologia", Salud = "salud", Deporte = "deporte",
     Cuidado = "cuidado", Regalos = "regalos", Formacion = "formacion", Mascota = "mascota", Seguros = "seguros", Viajes = "viajes",
-    Otros = "otros"
+    // The monthly bill of a credit card.
+    Credito = "credito", Otros = "otros"
 });
 words!(Kind {
     Purchase = "purchase", Refund = "refund", Settlement = "settlement", Transfer = "transfer",
@@ -72,6 +73,8 @@ pub struct Facts {
     pub share_open: bool,
     pub duplicate_open: bool,
     pub has_category: bool,
+    /// Paid with a card whose monthly bill is what counts.
+    pub on_bill: bool,
     pub excluded: Option<Excluded>,
     pub deleted: bool,
 }
@@ -110,10 +113,10 @@ pub fn judge(f: &Facts) -> Verdict {
             if !f.has_card && !f.manual && !f.card_answered {
                 issues.push(Issue::Card);
             }
-            if f.share_open && f.kind == Kind::Refund {
+            if f.share_open && f.kind == Kind::Refund && !f.on_bill {
                 issues.push(Issue::Share);
             }
-            if !f.has_category {
+            if !f.has_category && !f.on_bill {
                 issues.push(Issue::Category);
             }
         }
@@ -125,7 +128,7 @@ pub fn judge(f: &Facts) -> Verdict {
     }
     let signed = f.kind.sign() * own;
     let live = f.excluded.is_none() && !f.deleted;
-    let open = live && f.kind.sign() != 0 && f.eur_cents.is_some();
+    let open = live && f.kind.sign() != 0 && f.eur_cents.is_some() && !f.on_bill;
     // The money came in even when nobody knows yet which purchase it was for.
     let arrived = live && f.kind.received() && issues.iter().all(|i| *i == Issue::Purchase);
     let blocked = issues.iter().any(|i| *i != Issue::Category);

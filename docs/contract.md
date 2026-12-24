@@ -1,4 +1,6 @@
-# Contract v9
+# Contract v10
+
+v10 (2026-12-24): twentieth category, `credito`, the monthly bill of a credit card. A credit card may count by that bill instead of by each purchase: `Card.by_bill`, `Payment.on_bill` and `Entry.on_bill`. New table `card_bills`; the database stays at version 5 (see "Credit cards by their bill").
 
 v9 (2026-12-23): money received. Two kinds, `payback` (somebody pays the person their part of a purchase) and `income` (a sale, a present), and the issue `purchase`. See "Money received". The database goes to version 5 (see "Upgrade").
 
@@ -24,7 +26,7 @@ Figures come from the server. The web only adds or subtracts whole cents it alre
 
 Store what was received and what the person decided. Whether a payment counts is derived from one function, used by totals, pockets, history and MCP alike.
 
-A payment **counts** when all hold: kind is `purchase` or `refund`; euro amount known; not excluded; no open issue among `duplicate`, `amount`, `fx`, `card`, `share`.
+A payment **counts** when all hold: kind is `purchase` or `refund`; euro amount known; not excluded; not `on_bill`; no open issue among `duplicate`, `amount`, `fx`, `card`, `share`.
 Open issue `category` still counts, under "Sin clasificar".
 Counted value = `mine_cents ?? eur_cents`; refunds subtract. Month = Madrid calendar month of `occurred_at`.
 
@@ -32,12 +34,21 @@ Counted value = `mine_cents ?? eur_cents`; refunds subtract. Month = Madrid cale
 |---|---|---|
 | purchase | + | |
 | refund | − | subtracts in the month it arrives |
-| settlement | no | paying the credit card bill: purchases already counted |
+| settlement | no | paying the credit card bill: purchases already counted (see "Credit cards by their bill") |
 | transfer | no | between own accounts |
 | payback | no | lowers the purchase it is for, in the month of that purchase |
 | income | no | new money: shown apart, never lowers what was spent |
 
 `excluded`: `null`, `untracked_card` (written by hand with a card that is not configured) or `person` (the person said it is not theirs). Both stay visible and never count.
+
+### Credit cards by their bill
+
+A credit card counts in one of two ways, chosen in Settings:
+
+- Each purchase, on its date (`by_bill: false`, the default). The bill is a `settlement` and does not count.
+- By its monthly bill (`by_bill: true`). Its purchases and refunds are `on_bill`: seen under the card, but they never count, do not touch any balance and ask neither category nor share. The bill is a `purchase` with category `credito`, entered by the person and paid from another card or account. A payment with that category always counts, whatever card it says.
+
+With at least one card by its bill, an automatic notice that would be a `settlement` becomes that purchase. `by_bill` absent in `PUT /api/settings/cards` keeps what was chosen; a debit card never has it. `card_bills` is only an added table: an older server ignores it and counts each purchase again.
 
 ### Money received
 
@@ -172,7 +183,7 @@ An account is `money` (bank balance) or `investment` (units of something with a 
 **Money.** A *reading* is a real balance at a moment: `{cents, at, by}`, `by` is `person` or `fino`. Readings are kept, never overwritten.
 Balance shown = latest reading − payments after it on the cards linked to that account + money received after it that names the account. `estimated` is true when at least one payment was applied.
 - A payment applies when it `counts`, is not deleted and its card is linked. Use the whole charge (`eur_cents`), not `mine_cents`: the bank charged all of it. Refunds add.
-- Debit and credit purchases both apply on the purchase date. `settlement` and `transfer` never do; the next reading corrects the balance.
+- Debit and credit purchases both apply on the purchase date, except with a credit card by its bill. `settlement` and `transfer` never do; the next reading corrects the balance.
 - After means a later Madrid time. A payment with only a date applies only from the day after the reading.
 - A reading older than the latest is refused with 409. Reading in the future: 400. Balances may be negative.
 - The latest reading can be undone while an earlier one exists.

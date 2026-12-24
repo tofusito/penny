@@ -10,7 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     path::Path,
 };
 
@@ -210,6 +210,8 @@ pub(crate) struct Row {
     pub(crate) account_id: Option<i64>,
     back_cents: i64,
     purchase_open: bool,
+    /// Paid with a card whose monthly bill is what counts.
+    on_bill: bool,
 }
 impl Row {
     fn blank(kind: Kind, when: &When) -> Self {
@@ -241,6 +243,7 @@ impl Row {
             account_id: None,
             back_cents: 0,
             purchase_open: kind == Kind::Payback,
+            on_bill: false,
         }
     }
     pub(crate) fn date(&self) -> NaiveDate {
@@ -280,6 +283,7 @@ impl Row {
             share_open: self.share == 1,
             duplicate_open: self.duplicate_open,
             has_category: self.category.is_some(),
+            on_bill: self.on_bill,
             excluded: self.excluded(),
             deleted: self.deleted || self.merged_into.is_some(),
         })
@@ -332,6 +336,7 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
         account_id: r.get(24)?,
         back_cents: 0,
         purchase_open: false,
+        on_bill: false,
     })
 }
 
@@ -340,7 +345,12 @@ pub(crate) fn select(c: &Connection, filter: &str, p: impl rusqlite::Params) -> 
         "SELECT {OLD_COLUMNS},for_payment,account_id FROM payments {filter}"
     ))?;
     let mut rows: Vec<Row> = q.query_map(p, row)?.collect::<Result<_, _>>()?;
+    let bills = billed(c)?;
     for p in &mut rows {
+        // The bill itself counts, whatever card it says.
+        p.on_bill = p.kind.sign() != 0
+            && p.category != Some(Category::Credito)
+            && p.card_last4.as_ref().is_some_and(|k| bills.contains(k));
         if let Some(of) = p.duplicate_of {
             // Asking about a payment that is not shown would show it.
             p.duplicate_open = c.query_row(
@@ -360,6 +370,12 @@ pub(crate) fn select(c: &Connection, filter: &str, p: impl rusqlite::Params) -> 
         }
     }
     Ok(rows)
+}
+/// The credit cards that count by their monthly bill.
+fn billed(c: &Connection) -> Res<HashSet<String>> {
+    let mut q = c.prepare_cached("SELECT last4 FROM card_bills JOIN cards USING(last4)")?;
+    let all = q.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    Ok(all)
 }
 /// The purchase a payback lowers, while it is still there.
 fn purchase_of(c: &Connection, p: &Row) -> Res<Option<i64>> {
@@ -505,6 +521,9 @@ pub struct Card {
     /// Money account its payments come out of. Absent keeps the link; `null` removes it.
     #[serde(default, deserialize_with = "present")]
     pub account_id: Option<Option<i64>>,
+    /// Its monthly bill counts instead of each purchase. Absent keeps what was chosen.
+    #[serde(default)]
+    pub by_bill: Option<bool>,
 }
 /// Tells a field sent as `null` from one that was not sent.
 fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<i64>>, D::Error> {
@@ -519,7 +538,7 @@ pub struct Rule {
 
 fn cards(c: &Connection) -> Res<Vec<Card>> {
     let mut q = c.prepare(
-        "SELECT last4,name,type,account_id FROM cards LEFT JOIN card_accounts USING(last4) ORDER BY cards.rowid",
+        "SELECT last4,name,type,account_id,last4 IN (SELECT last4 FROM card_bills) FROM cards LEFT JOIN card_accounts USING(last4) ORDER BY cards.rowid",
     )?;
     let all = q
         .query_map([], |r| {
@@ -528,6 +547,7 @@ fn cards(c: &Connection) -> Res<Vec<Card>> {
                 name: r.get(1)?,
                 kind: r.get(2)?,
                 account_id: Some(r.get(3)?),
+                by_bill: Some(r.get(4)?),
             })
         })?
         .collect::<Result<_, _>>()?;
@@ -741,7 +761,7 @@ fn understand(c: &Connection, today: NaiveDate, by: Agent, i: &PaymentIn) -> Res
     }
 
     let rule = rule_for(c, &merchant)?;
-    let kind = i.kind.unwrap_or_else(|| {
+    let mut kind = i.kind.unwrap_or_else(|| {
         if negative {
             Kind::Refund
         } else if rule.is_some() {
@@ -751,6 +771,12 @@ fn understand(c: &Connection, today: NaiveDate, by: Agent, i: &PaymentIn) -> Res
             kind_from_phrase(&merchant).unwrap_or(Kind::Purchase)
         }
     });
+
+    // With a card that counts by its bill, the bill is the spending.
+    let bill = kind == Kind::Settlement && !billed(c)?.is_empty();
+    if bill {
+        kind = Kind::Purchase;
+    }
 
     let mut p = Row::blank(kind, &when);
     p.merchant = merchant;
@@ -773,8 +799,8 @@ fn understand(c: &Connection, today: NaiveDate, by: Agent, i: &PaymentIn) -> Res
         p.tracking = tracking(c, card)?;
     }
     if kind.sign() != 0 {
-        p.category = rule;
-        if rule.is_none() && matches!(by, Agent::Dot | Agent::Fino) {
+        p.category = rule.or(bill.then_some(Category::Credito));
+        if p.category.is_none() && matches!(by, Agent::Dot | Agent::Fino) {
             p.proposal = i.category.map(|k| (k, by));
         }
     }
@@ -1554,6 +1580,8 @@ pub struct Payment {
     pub proposal: Option<Proposal>,
     pub note: String,
     pub counts: bool,
+    /// Left out because its card counts by the monthly bill.
+    pub on_bill: bool,
     pub excluded: Option<Excluded>,
     pub issues: Vec<Issue>,
     pub duplicate_of: Option<Original>,
@@ -1635,6 +1663,7 @@ fn views(c: &Connection, rows: &[Row]) -> Res<Vec<Payment>> {
             proposal: p.proposal.map(|(category, by)| Proposal { category, by }),
             note: p.note.clone(),
             counts: v.counts,
+            on_bill: p.on_bill,
             excluded: p.excluded(),
             issues: v.issues,
             duplicate_of,
@@ -2093,6 +2122,8 @@ pub struct Entry {
     purchase_id: Option<i64>,
     card_last4: Option<String>,
     counts: bool,
+    /// Left out because its card counts by the monthly bill.
+    on_bill: bool,
     issues: Vec<Issue>,
     excluded: Option<Excluded>,
     deleted: bool,
@@ -2141,6 +2172,7 @@ pub fn between(c: &Connection, from: &str, to: &str) -> Res<Vec<Entry>> {
                 purchase_id,
                 card_last4: p.card_last4,
                 counts: v.counts,
+                on_bill: p.on_bill,
                 issues: v.issues,
                 excluded,
                 deleted: p.deleted,
@@ -2171,7 +2203,7 @@ pub fn settings(c: &Connection) -> Res<(Vec<Card>, Vec<Rule>)> {
 }
 
 pub fn save_cards(c: &mut Connection, list: &[Card]) -> Res<()> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     let ok = list.len() <= 30
         && list.iter().all(|k| {
             four_digits(&k.last4)
@@ -2213,6 +2245,11 @@ pub fn save_cards(c: &mut Connection, list: &[Card]) -> Res<()> {
                 tx.execute("DELETE FROM card_accounts WHERE last4=?", [&k.last4])?;
             }
             None => {}
+        }
+        if k.kind == "debit" || k.by_bill == Some(false) {
+            tx.execute("DELETE FROM card_bills WHERE last4=?", [&k.last4])?;
+        } else if k.by_bill == Some(true) {
+            tx.execute("INSERT OR IGNORE INTO card_bills VALUES(?)", [&k.last4])?;
         }
         // Adding a card also includes what it had already paid.
         tx.execute(

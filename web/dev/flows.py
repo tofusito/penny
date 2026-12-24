@@ -190,7 +190,7 @@ with sync_playwright() as p:
         rings = {p["category"]: min(100, 100 * p["spent_cents"] / p["cap_cents"]) for p in spent if p["cap_cents"]}
         check("the ring is the part of the cap used", len(rings) > 2 and {b["id"]: round(b["part"], 3) for b in seen if b["ring"]} == {k: round(v, 3) for k, v in rings.items()}, (seen, rings))
         page.locator(".unused summary").focus(); page.keyboard.press("Enter")
-        check("the rest are listed below", page.locator(".unused a:visible").count() == 19 - len([p for p in spent if p["category"]]))
+        check("the rest are listed below", page.locator(".unused a:visible").count() == 20 - len([p for p in spent if p["category"]]))
         page.locator(".unused a", has_text="Mascota").focus(); page.keyboard.press("Enter"); settle(page)
         check("an empty one opens too", focused(page).startswith("H2:Mascota") and "Sin pagos en" in page.locator("dialog").inner_text(), focused(page))
         page.goto(base + "/?s=normal#/bolsillos"); settle(page); page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
@@ -208,7 +208,7 @@ with sync_playwright() as p:
         ctx, page = open_page("/?s=devuelto#/bolsillos")
         check("a refund fills no ring", page.locator(".bubble.c-compras .bubble-ring circle").count() == 1 and page.locator(".flag").count() == 0, page.inner_html(".bubbles"))
         ctx.close()
-        # All nineteen can be chosen, the most used first
+        # All twenty can be chosen, the most used first
         ctx, page = open_page("/?s=juntos#/revisar")
         use = page.evaluate("() => fetch('/api/year/' + new Date().getFullYear()).then(r => r.json())")["categories"]
         count = {c["category"]: c["count"] for c in use if c["category"]}
@@ -216,7 +216,7 @@ with sync_playwright() as p:
         front = ids(".coins:not(.small)")
         page.get_by_role("button", name=re.compile("^Ver las otras")).focus(); page.keyboard.press("Enter"); page.wait_for_timeout(200)
         back = ids(".coins.small")
-        check("nineteen to choose from", len(set(front + back)) == 19 == len(front + back), front + back)
+        check("twenty to choose from", len(set(front + back)) == 20 == len(front + back), front + back)
         check("the most used come first", min(count.get(c, 0) for c in front[:6]) >= max(count.get(c, 0) for c in back), (front, back, count))
         small = page.evaluate("[...document.querySelectorAll('.coin')].filter(e => e.offsetWidth < 44 || e.offsetHeight < 44).length")
         check("all easy to hit", small == 0, small)
@@ -359,9 +359,30 @@ with sync_playwright() as p:
                 check(f"hidden, nothing on what the wallet holds on {view} ({name})", not re.search(r"\d+,\d\d|-|\u2212", " ".join(slips)), slips)
                 if view in ("mes", "bolsillos", "ano"):
                     ids = page.evaluate("[...document.querySelectorAll('.share, .bubble')].map(e => e.hash.split('/').pop())")
-                    fixed = "casa super fuera transporte moto suscripciones ocio compras ropa tecnologia salud deporte cuidado regalos formacion mascota seguros viajes otros sin".split()
+                    fixed = "casa super fuera transporte moto suscripciones ocio compras ropa tecnologia salud deporte cuidado regalos formacion mascota seguros viajes credito otros sin".split()
                     check(f"hidden, fixed order on {view} ({name})", ids == sorted(ids, key=fixed.index), ids)
             ctx.close()
+
+    def bill():
+        # A credit card may count by its monthly bill: its purchases are seen under it and add nothing
+        spent = lambda page: page.evaluate("() => { const d = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid' }).format(new Date()).slice(0, 7); return fetch('/api/month/' + d).then(r => r.json()).then(m => m.spent_cents) }")
+        ctx, page = open_page("/?s=normal#/ajustes"); d = page.locator("dialog"); was = spent(page)
+        page.get_by_role("button", name=re.compile("^3333 ?Viajes|Viajes ?Acabada")).first.click(); settle(page)
+        d.get_by_label("Tipo").select_option("bill"); d.get_by_role("button", name="Guardar tarjeta").click(); settle(page)
+        check("settings say it counts by the bill", "crédito, cuenta el pago del mes" in page.inner_text("main"))
+        now = spent(page); check("its purchases stop adding", now < was, (was, now))
+        page.goto(base + "/#/mes"); settle(page)
+        page.get_by_role("button", name="Añadir pago").first.click(); settle(page)
+        d.get_by_role("button", name="Pago de crédito").click(); d.locator("input[name=amount]").fill("312,50"); d.get_by_role("button", name="Añadir pago").click(); settle(page)
+        check("the bill adds, once", spent(page) == now + 31250, spent(page))
+        page.goto(base + "/#/historial"); settle(page)
+        check("the bill needs no shop name", page.locator(".row", has_text="Pago de crédito").count() >= 1)
+        row = page.locator(".row", has_text="Trenes del Valle").first
+        check("a purchase says why it does not add", "va en el pago de crédito" in row.inner_text(), row.inner_text())
+        ctx.close()
+        ctx, page = open_page("/?s=recibo#/mes"); slip = page.locator(".slip", has_text="3333").first.inner_text()
+        check("the card still adds up what it paid", "72,05" in slip, slip)
+        ctx.close()
 
     def received():
         # A part paid back, from the + button: the purchase counts less, in its month and its category
@@ -660,7 +681,7 @@ with sync_playwright() as p:
         check("reduced motion: reels do not roll", page.evaluate("() => getComputedStyle(document.querySelector('.reel>span')).transitionDuration === '0s'"))
         ctx.close()
 
-    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received}
+    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill}
     for name in sys.argv[2:] or parts: parts[name]()
     browser.close()
 

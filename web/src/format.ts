@@ -1,8 +1,8 @@
 import type { Category, Kind, Payment, Source } from "./contract";
 
-export const CATEGORIES: Category[] = ["casa", "super", "fuera", "transporte", "moto", "suscripciones", "ocio", "compras", "ropa", "tecnologia", "salud", "deporte", "cuidado", "regalos", "formacion", "mascota", "seguros", "viajes", "otros"];
+export const CATEGORIES: Category[] = ["casa", "super", "fuera", "transporte", "moto", "suscripciones", "ocio", "compras", "ropa", "tecnologia", "salud", "deporte", "cuidado", "regalos", "formacion", "mascota", "seguros", "viajes", "credito", "otros"];
 export const NAME: Record<Category | "none", string> = {
-  casa: "Casa", super: "Súper", fuera: "Comer fuera", transporte: "Transporte", moto: "Moto", suscripciones: "Suscripciones", ocio: "Ocio", compras: "Compras", ropa: "Ropa", tecnologia: "Tecnología", salud: "Salud", deporte: "Deporte", cuidado: "Cuidado personal", regalos: "Regalos", formacion: "Formación", mascota: "Mascota", seguros: "Seguros e impuestos", viajes: "Viajes", otros: "Otros", none: "Sin clasificar",
+  casa: "Casa", super: "Súper", fuera: "Comer fuera", transporte: "Transporte", moto: "Moto", suscripciones: "Suscripciones", ocio: "Ocio", compras: "Compras", ropa: "Ropa", tecnologia: "Tecnología", salud: "Salud", deporte: "Deporte", cuidado: "Cuidado personal", regalos: "Regalos", formacion: "Formación", mascota: "Mascota", seguros: "Seguros e impuestos", viajes: "Viajes", credito: "Pago de crédito", otros: "Otros", none: "Sin clasificar",
 };
 /** Biggest first, or in the fixed order while figures are hidden: an order by money gives it away. */
 export const byMoney = <T extends { category: Category | null; spent_cents: number }>(list: T[]) => {
@@ -74,7 +74,7 @@ export const asText = (c: number | null) => (c === null ? "" : (c / 100).toFixed
 
 /** The same shop written two ways, near enough to the server's rule. */
 export const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ");
-export const merchantName = (p: { merchant: string; kind?: Kind }) => p.merchant || (p.kind === "income" ? "Ingreso" : p.kind === "payback" ? "Te pagan su parte" : "Comercio sin leer");
+export const merchantName = (p: { merchant: string; kind?: Kind; category?: Category | null }) => p.merchant || (p.category === "credito" ? NAME.credito : p.kind === "income" ? "Ingreso" : p.kind === "payback" ? "Te pagan su parte" : "Comercio sin leer");
 /** Money that came in and is not a refund: no card, no category, never part of the spending. */
 export const received = (p: { kind: Kind }) => p.kind === "payback" || p.kind === "income";
 /** Which drawing and colour a payment wears. */
@@ -87,5 +87,5 @@ export function whyNot(p: Payment): string {
   if (p.kind === "settlement") return "No suma: liquidación de la tarjeta";
   if (p.kind === "transfer") return "No suma: traspaso entre cuentas";
   if (received(p)) return p.issues.length ? "Por revisar" : "";
-  return "Aún no suma: por revisar";
+  return p.on_bill && !p.issues.length ? "No suma: va en el pago de crédito" : "Aún no suma: por revisar";
 }

@@ -1,5 +1,5 @@
-// Shared contract, v9. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
-export type Category = "casa" | "super" | "fuera" | "transporte" | "moto" | "suscripciones" | "ocio" | "compras" | "ropa" | "tecnologia" | "salud" | "deporte" | "cuidado" | "regalos" | "formacion" | "mascota" | "seguros" | "viajes" | "otros";
+// Shared contract, v10. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
+export type Category = "casa" | "super" | "fuera" | "transporte" | "moto" | "suscripciones" | "ocio" | "compras" | "ropa" | "tecnologia" | "salud" | "deporte" | "cuidado" | "regalos" | "formacion" | "mascota" | "seguros" | "viajes" | "credito" | "otros";
 /** `payback`: somebody pays their part of a purchase, which then counts less. `income`: a sale, a present; apart from the spending. */
 export type Kind = "purchase" | "refund" | "settlement" | "transfer" | "payback" | "income";
 export type Source = "manual" | "wallet" | "notification" | "email" | "subs" | "other";
@@ -32,6 +32,8 @@ export interface Payment {
   proposal: { category: Category; by: "dot" | "fino" } | null;
   note: string;
   counts: boolean;
+  /** Left out because its card counts by the monthly bill. */
+  on_bill: boolean;
   excluded: Excluded | null;
   issues: Issue[];
   /** The payment this one may repeat, when `duplicate` is open. */
@@ -117,7 +119,9 @@ export type Resolution =
   /** Null: it belongs to no purchase, so it is income. */
   | { issue: "purchase"; purchase_id: number | null }
   | { issue: Issue; action: "not_mine" };
-export interface Card { last4: string; name: string; type: "debit" | "credit"; account_id: number | null }
+export interface Card { last4: string; name: string; type: "debit" | "credit"; account_id: number | null;
+  /** Credit only: its monthly bill counts, instead of each purchase. */
+  by_bill: boolean }
 export interface Settings {
   cards: Card[];
   rules: { id: number; merchant: string; category: Category }[];

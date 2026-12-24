@@ -71,7 +71,7 @@ Open `http://<your-server>:8080`. The build runs the tests: if they fail, there 
 
 ### Your cards
 
-Penny comes with no cards. Add yours in **Ajustes** (settings): the last four digits, a name, and debit or credit. They are stored only in your database.
+Penny comes with no cards. Add yours in **Ajustes** (settings): the last four digits, a name, and debit or credit. For a credit card, choose whether each purchase counts or only the monthly bill. They are stored only in your database.
 
 - A notice of a payment with one of your cards is recorded.
 - With any other card, it is ignored and nothing about it is kept.

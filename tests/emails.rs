@@ -328,7 +328,7 @@ async fn agents_list_a_range_without_texts_or_notes() {
     assert_eq!(
         list[2],
         json!({"id": a, "occurred_at": "2026-12-01", "merchant": "Tienda Ficticia", "kind": "purchase", "amount_cents": 500,
-        "currency": "EUR", "eur_cents": 500, "back_cents": 0, "purchase_id": null, "card_last4": "1111", "counts": false, "issues": [], "excluded": null, "deleted": true,
+        "currency": "EUR", "eur_cents": 500, "back_cents": 0, "purchase_id": null, "card_last4": "1111", "counts": false, "on_bill": false, "issues": [], "excluded": null, "deleted": true,
         "sources": ["email"], "email_ids": ["m1"]})
     );
     assert_eq!(list[0]["merchant"], "Tienda Final");

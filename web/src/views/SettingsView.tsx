@@ -46,7 +46,7 @@ export function SettingsView({ ctx, month, setMonth, onLeave }: { ctx: Ctx; mont
               <h2 id="s-cards">Tarjetas</h2>
               <p>{s.cards.length ? "Solo entran los avisos de pagos hechos con estas tarjetas. Al apuntar tú un pago, sale puesta la primera." : "Sin tarjetas todavía. Lo que llegue espera en «Por revisar» hasta que añadas las tuyas."}</p>
               <ul className="list">{s.cards.map(c => <li key={c.last4}>
-                <button className="item" onClick={() => setCard(c)}><MiniCard c={c} /><span><b>{c.name}</b><span className="meta">Acabada en {c.last4}, {c.type === "credit" ? "crédito" : "débito"}{linked(c) ? `. Sale de ${linked(c)}` : ""}</span></span></button>
+                <button className="item" onClick={() => setCard(c)}><MiniCard c={c} /><span><b>{c.name}</b><span className="meta">Acabada en {c.last4}, {c.by_bill ? "crédito, cuenta el pago del mes" : c.type === "credit" ? "crédito" : "débito"}{linked(c) ? `. Sale de ${linked(c)}` : ""}</span></span></button>
                 <button className="icon-btn" aria-label={`Quitar la tarjeta ${c.name}`} aria-disabled={busy} onClick={() => act(() => api("PUT", "/settings/cards", s.cards.filter(x => x !== c)), `Tarjeta ${c.name} quitada`, () => api("PUT", "/settings/cards", s.cards))}><Icon of="close" /></button>
               </li>)}</ul>
               <button className="btn" onClick={() => setCard("new")}>Añadir tarjeta</button>
@@ -75,13 +75,13 @@ export function SettingsView({ ctx, month, setMonth, onLeave }: { ctx: Ctx; mont
           if (others.some(c => c.last4 === last4)) throw new Error(`Ya tienes una tarjeta acabada en ${last4}`);
           // Without the accounts list the field is left out, and the server keeps the link.
           const account = f.get("account");
-          const saved = { name, last4, type: String(f.get("type")) as Card["type"], ...(account === null ? {} : { account_id: account ? +account : null }) } as Card;
+          const saved = { name, last4, type: f.get("type") === "debit" ? "debit" : "credit", by_bill: f.get("type") === "bill", ...(account === null ? {} : { account_id: account ? +account : null }) } as Card;
           await api("PUT", "/settings/cards", editing === null ? [...others, saved] : s.cards.map(c => (c.last4 === editing ? saved : c)));
           setCard(null); ctx.changed({ text: "Tarjeta guardada" });
         }}>
           <label>Nombre<input name="name" maxLength={40} autoComplete="off" defaultValue={card === "new" ? "" : card.name} /><span className="meta">Con el nombre que tiene en Cartera, Penny la reconoce al pagar con el iPhone.</span></label>
           <label>Últimas 4 cifras<input name="last4" inputMode="numeric" maxLength={4} autoComplete="off" defaultValue={card === "new" ? "" : card.last4} /></label>
-          <label>Tipo<select name="type" defaultValue={card === "new" ? "debit" : card.type}><option value="debit">Débito</option><option value="credit">Crédito</option></select></label>
+          <label>Tipo<select name="type" defaultValue={card === "new" ? "debit" : card.by_bill ? "bill" : card.type}><option value="debit">Débito</option><option value="credit">Crédito, cuenta cada compra</option><option value="bill">Crédito, cuenta el pago del mes</option></select><span className="meta">Si cuenta el pago del mes, sus compras se ven pero no suman: apunta el total en «Pago de crédito».</span></label>
           {worth.data ? <label>Cuenta de la que sale<select name="account" defaultValue={card === "new" ? "" : card.account_id ?? ""}>
             <option value="">Sin asociar</option>
             {accounts.filter(a => !a.closed || (card !== "new" && a.id === card.account_id)).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}

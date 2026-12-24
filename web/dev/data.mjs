@@ -14,7 +14,7 @@ export function payment(p) {
   return {
     id: ++id, occurred_at: day(0, "10:00"), merchant: "", kind: "purchase", amount_cents: cents, currency: "EUR",
     eur_cents: p.currency && p.currency !== "EUR" ? null : cents, mine_cents: null, card_last4: "1111", category: null, proposal: null,
-    note: "", counts: true, excluded: null, issues: [], duplicate_of: null, for_payment: null, purchase: null, back_cents: 0, own_cents: null, account_id: null,
+    note: "", counts: true, on_bill: false, excluded: null, issues: [], duplicate_of: null, for_payment: null, purchase: null, back_cents: 0, own_cents: null, account_id: null,
     receipts: [{ source: "wallet", by: "iphone", received_at: p.occurred_at ?? day(0, "10:00"), text: "" }], ...p,
   };
 }
@@ -52,7 +52,7 @@ function normal() {
   return {
     payments,
     plans: { [shift(now, -11)]: { salary_cents: 215000, allocations: [{ name: "Cuenta conjunta", cents: 90000, kind: "joint" }, { name: "Colchón", cents: 30000, kind: "savings" }, { name: "Gimnasio y seguros", cents: 9500, kind: "other" }], caps: { super: 25000, ocio: 9000, transporte: 6000, compras: 2000 } } },
-    cards: [{ last4: "1111", name: "Diario", type: "debit", account_id: 1 }, { last4: "2222", name: "Virtual", type: "debit", account_id: null }, { last4: "3333", name: "Viajes", type: "credit", account_id: 1 }],
+    cards: [{ last4: "1111", name: "Diario", type: "debit", account_id: 1, by_bill: false }, { last4: "2222", name: "Virtual", type: "debit", account_id: null, by_bill: false }, { last4: "3333", name: "Viajes", type: "credit", account_id: 1, by_bill: false }],
     rules: [{ id: 1, merchant: "Café Lorenzo", category: "super" }, { id: 2, merchant: "Tranvía municipal", category: "transporte" }],
   };
 }
@@ -96,6 +96,8 @@ export function scenario(name) {
       P(2, "12:15", name === "largo" ? "Persona_con_un_nombre_sin_espacios_larguísimo_que_no_cabe" : "Alba", 3000, null, { ...by, kind: "payback", for_payment: 950, account_id: 1 }),
       P(0, "08:30", "Bizum de Bruno", 1200, null, { ...by, kind: "payback", receipts: [{ source: "other", by: "dot", received_at: day(0, "08:31"), text: "Bizum recibido de 12,00 €" }] }));
   }
+  // A credit card that counts by its bill, and last month's one paid.
+  if (name === "recibo") { s.cards[2].by_bill = true; s.payments.push(P(1, "10:00", "", 31250, "credito", { receipts: [{ source: "manual", by: "person", received_at: day(1, "10:00"), text: "" }] })); }
   if (name === "devuelto") s.payments = [P(0, "09:14", "Librería Faro", 1500, "compras", { kind: "refund" })];
   if (name === "largo") {
     const long = "Cooperativa de consumo responsable y productos de proximidad de la Ribera Alta, sociedad limitada unipersonal";
