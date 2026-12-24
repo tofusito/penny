@@ -207,24 +207,25 @@ export function Sheet({ title, head, card, above, lift = false, tall = false, on
 
 /** The slip just written flies into the wallet. It asks for nothing: without a wallet in sight it simply is not played. */
 export async function fly(slip: HTMLElement) {
-  const mouth = document.querySelector<HTMLElement>(".slips .slip.first");
-  if (calm() || !mouth) return;
+  if (calm() || !document.querySelector(".slips")) return;
   const from = slip.getBoundingClientRect(), { host, inside } = overlay(), copy = copyOf(slip);
   slip.style.visibility = "hidden";
   Object.assign(copy.style, { position: "fixed", inset: "auto", left: "0", top: "0", width: px(from.width), margin: "0" });
-  inside.append(copy); root.dataset.flying = "";
+  inside.append(copy);
   if (!wide()) scrollTo({ top: 0, behavior: "smooth" });
   const zone = document.querySelector<HTMLElement>(".hero")!, hero = zone.getBoundingClientRect();
   const x = wide() ? hero.left + 44 : from.left, y = (wide() ? hero.top : 0) + 22;
-  try {
-    await copy.animate([{ transform: `translate(${px(from.left)},${px(from.top)})` }, { transform: `translate(${px(x)},${px(y)})` }], { duration: 520, easing: INOUT, fill: "forwards" }).finished;
-  } finally {
-    host.remove(); delete root.dataset.flying;
-    const first = document.querySelector<HTMLElement>(".slips .slip.first");
-    if (first) {
-      const rest = getComputedStyle(first).transform;
-      first.animate([{ transform: "translateY(-118px)", easing: "cubic-bezier(.45,0,.7,.6)" }, { transform: "translateY(-20px)", offset: .43, easing: "cubic-bezier(.23,1,.32,1)" }, { transform: rest }], { duration: 560 });
-      document.querySelector(".front")?.animate([{ transform: "none" }, { transform: "translateY(7px)", offset: .3 }, { transform: "none" }], { duration: 380, delay: 220, easing: "cubic-bezier(.23,1,.32,1)" });
+  const flight = copy.animate([{ transform: `translate(${px(from.left)},${px(from.top)})` }, { transform: `translate(${px(x)},${px(y)})` }], { duration: 520, easing: INOUT, fill: "forwards" });
+  try { await flight.finished; } finally {
+    flight.cancel(); host.remove();
+    const slips = document.querySelector<HTMLElement>(".slips");
+    if (slips) {
+      // It drops in front of the cards and stays out of sight behind the wallet, also when that one is open.
+      const paper = document.createElement("li"), end = () => paper.remove(), down = parseFloat(root.style.getPropertyValue("--down")) || 0;
+      paper.className = "slip"; paper.style.zIndex = "10"; paper.setAttribute("aria-hidden", "true");
+      copy.style.cssText = "width:100%;margin:0"; paper.append(copy); slips.append(paper);
+      paper.animate([{ transform: "translateY(-118px)", easing: "cubic-bezier(.45,0,.7,.6)" }, { transform: `translateY(${px(down + 30)})` }], { duration: 300, fill: "forwards" }).finished.then(end, end);
+      document.querySelector(".front")?.animate([{ translate: "0 0" }, { translate: "0 7px", offset: .3 }, { translate: "0 0" }], { duration: 380, delay: 220, easing: "cubic-bezier(.23,1,.32,1)" });
     }
   }
 }

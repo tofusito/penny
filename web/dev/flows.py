@@ -68,6 +68,7 @@ with sync_playwright() as p:
         ctx, page = open_page("/?s=normal#/mes"); d = page.locator("dialog")
         faces = page.locator(".slip.steel > button, .slip.white > button, .slip.graphite > button")
         check("one card each, with its finish", [f.locator("xpath=..").get_attribute("class").split()[1] for f in faces.all()] == ["steel", "white", "graphite"])
+        check("the wallet holds only the cards", page.locator(".slip").count() == faces.count() == 3, page.locator(".slip").all_inner_texts())
         check("cards fill the wallet", page.evaluate("() => { const w = document.querySelector('.front').clientWidth; return w > 280 && [...document.querySelectorAll('.slip')].every(f => f.offsetWidth > w * .85); }"))
         # A raised or focused card must never hide the ones in front of it
         seen = "() => [...document.querySelectorAll('.slip')].every(f => { const r = f.getBoundingClientRect(); return document.elementFromPoint(r.x + 70, r.y + 16)?.closest('.slip') === f; })"
@@ -109,6 +110,7 @@ with sync_playwright() as p:
         # two submits in the same tick: a second Enter after the answer would reach the opener again, which is a new action
         page.evaluate("() => { const f = document.querySelector('dialog form'); f.requestSubmit(); f.requestSubmit(); }"); settle(page)
         check("sheet closes after saving", page.locator("dialog").count() == 0)
+        page.wait_for_timeout(900); check("the paper does not stay in the wallet", page.locator(".slip").count() == 3, page.locator(".slip").all_inner_texts())
         check("double submit sends one POST", page.requests.count("POST /payments") == 1, page.requests)
         check("add says it happened", "Pago añadido" in toast(page), toast(page))
         check("new payment is listed", page.locator(".row", has_text="Kiosco Prueba").count() == 1)

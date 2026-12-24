@@ -135,7 +135,6 @@ html:not(.seen) .hero~.board{animation:lift .6s var(--drawer) both}
 .seam{position:relative;display:block;height:4px;border-radius:2px;background:rgb(255 255 255/.18)}
 .seam span{position:absolute;inset:0;border-radius:2px;background:#fff;transition:clip-path .7s var(--out)}.over .seam span{background:#ffb3c1}
 html:not(.seen) .slip{animation:tuck .6s var(--drawer) both;animation-delay:calc(280ms - var(--i)*50ms)}
-html[data-flying] .slip.first{opacity:0}
 [data-lifted]{opacity:0!important}
 /* The year sticks out of the wallet: a paper strip each month */
 .strips{left:44px;right:44px;top:88px;height:150px;display:flex;align-items:flex-end;gap:3px}

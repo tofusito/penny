@@ -100,7 +100,7 @@ export function Wallet({ label, cents, sub, progress = null, over, slips = [], s
       {strips ? <div className="layer l1 strips">{strips}</div>
         : <ul className="layer l1 slips" inert={!out}>{slips.map((s, i) => {
           const style: Vars = { "--i": i, "--ty": `${out ? step * (n - 1 - i) - 72 : -36 - tuck * i}px`, "--sc": out ? 1 - .015 * i : 1 - (n > 1 ? Math.min(.037, .11 / (n - 1)) : 0) * i, zIndex: 9 - i };
-          return <li key={s.key} className={"slip " + s.look + (i === 0 ? " first" : "")} style={style}>
+          return <li key={s.key} className={"slip " + s.look} style={style}>
             {s.open ? <button data-strip={step} onClick={s.open}>{s.face}</button> : <div className="slip-face">{s.face}</div>}
           </li>;
         })}</ul>}

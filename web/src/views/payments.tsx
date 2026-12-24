@@ -10,9 +10,6 @@ import { AccountField, AccountName, PurchasePicker, type Paid } from "./received
 const came = (p: Payment) => p.kind === "refund" || received(p);
 const label = (p: Payment) => (received(p) ? KIND[p.kind] : NAME[p.category ?? "none"]);
 
-/** The amount as it reads in a list: what comes in carries its sign. */
-export const worth = (p: Payment) => (came(p) ? "+" : "") + (p.eur_cents !== null ? eur(p.eur_cents) : p.amount_cents !== null ? money(p.amount_cents, p.currency) : "Sin importe");
-
 export function Row({ p, onOpen, date }: { p: Payment; onOpen: (p: Payment) => void; date?: boolean }) {
   const why = whyNot(p), plus = came(p), arrived = received(p);
   const amount = p.eur_cents !== null ? eur(p.eur_cents) : p.amount_cents !== null ? money(p.amount_cents, p.currency) : "Sin importe";

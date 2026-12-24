@@ -2,13 +2,13 @@ import { useState, type ReactNode } from "react";
 import { api } from "../api";
 import { Art, Coin, Icon } from "../art";
 import type { Category, Month, Payment, Settings } from "../contract";
-import { byMoney, cap, dayTitle, eur, hidden, merchantName, monthName, NAME, received, shiftMonth, time, today } from "../format";
-import { Page, Wallet, type Slip } from "../frame";
+import { byMoney, cap, eur, hidden, monthName, NAME, shiftMonth, today } from "../format";
+import { Page, Wallet } from "../frame";
 import { Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { isOver } from "./Bubbles";
 import { cardSlip, CardSheet } from "./cards";
 import { History } from "./History";
-import { Row, worth, type Opened } from "./payments";
+import { Row, type Opened } from "./payments";
 import { PocketSheet, Pockets, asPocket } from "./Pockets";
 
 /** "Diciembre", or "Dic 2025" when it is not this year. */
@@ -36,7 +36,7 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
   const [shown, setShown] = useState<string | null>(null);
   const cards = settings.data?.cards ?? [], card = cards.find(c => c.last4 === shown), pocket = view === "historial" ? null : asPocket(sub);
   const see = (p: Payment) => setOpen({ mode: "view", p });
-  const wallet = purse(m, month), slips: Slip[] = m ? [ticket(m, see), ...cards.map(c => cardSlip(m, c, () => setShown(c.last4)))] : [];
+  const wallet = purse(m, month), slips = m ? cards.map(c => cardSlip(m, c, () => setShown(c.last4))) : [];
   return (
     <Page ctx={ctx} mini={m ? wallet.cents : null} hero={<Wallet {...wallet} slips={slips} />}
       left={view === "historial" ? <h1 tabIndex={-1}>Pagos</h1> : <><h1 className="sr" tabIndex={-1}>{TITLE[view]}</h1><MonthPicker month={month} setMonth={setMonth} /></>}>
@@ -74,20 +74,6 @@ function compared(m: Month) {
   if (m.previous_cents === null || hidden()) return null;
   const more = m.spent_cents - m.previous_cents, before = monthName(shiftMonth(m.month, -1));
   return `${more === 0 ? "Lo mismo que" : `${eur(Math.abs(more))} ${more > 0 ? "más" : "menos"} que`} en ${before}${m.month === m.today.slice(0, 7) ? " a estas alturas" : ""}`;
-}
-
-/** Without an hour, a payment written down later the same day is the later one. */
-const later = (a: Payment, b: Payment) => a.occurred_at.slice(0, 10) === b.occurred_at.slice(0, 10) && !(time(a.occurred_at) && time(b.occurred_at)) && b.id > a.id ? b : a;
-
-/** The latest payment peeks out of the wallet. */
-function ticket(m: Month, see: (p: Payment) => void): Slip {
-  const p = m.payments.length ? m.payments.reduce(later) : null;
-  if (!p) return { key: "ticket", look: "paper", face: <span className="slip-top"><span>Sin pagos en {monthName(m.month)}</span></span> };
-  return {
-    key: "ticket", look: "paper", open: () => see(p),
-    face: <><span className="slip-top"><span>{merchantName(p)}</span><span className="slip-money">{worth(p)}</span></span>
-      <span className="slip-sub"><span><span className="sr">, </span>{received(p) ? "Último cobro" : "Último pago"}</span><span><span className="sr">, </span>{dayTitle(p.occurred_at)}</span></span></>,
-  };
 }
 
 /** One line of "where it goes": the bar is only drawing, against the biggest one. */
