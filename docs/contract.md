@@ -136,6 +136,7 @@ Dot and FINO may read the same mailbox, so the key belongs to the message, never
 | `GET /api/review` | → `Payment[]` with open issues, newest first |
 | `POST /api/payments/{id}/resolve` | `Resolution` → 204; 409 if already resolved |
 | `PUT /api/plan/{YYYY-MM}` | `Plan` → 204. Applies from that month until the next saved plan; earlier months do not change |
+| `GET /api/payroll`, `PUT /api/payroll` | `{received_cents, parts: [{name, cents}]}`, empty until saved; → 204. The calculator in Settings. Only the web app reads it: never `/mcp`, and it changes no other answer |
 | `GET /api/settings` | → `Settings` |
 | `PUT /api/settings/cards` | `Card[]` → 204 |
 | `PUT /api/rules`, `DELETE /api/rules/{id}` | `{merchant, category}` → 204 |
@@ -251,7 +252,7 @@ Dot neither sees these two tools in `tools/list` nor can call them.
 
 Spending comes first; accounts and investments are apart and never show on opening.
 
-- `Mes` (opens first): spent so far, against the month before; things to review; where it goes; latest payments. What is left appears only with a salary, which is optional. `Categorías` and `Pagos` are two more ways to look at it. `Categorías` draws one bubble per category with something in it: the size follows the amount and the ring the part of its cap used. Categories with no spend are listed below. With amounts hidden, all bubbles are the same size, without rings and in the fixed order.
+- `Mes` (opens first): spent so far, against the month before; things to review; where it goes; latest payments. What is left appears only where a plan with a salary is saved. `Categorías` and `Pagos` are two more ways to look at it. `Categorías` draws one bubble per category with something in it: the size follows the amount and the ring the part of its cap used. Categories with no spend are listed below. With amounts hidden, all bubbles are the same size, without rings and in the fixed order.
 - `Año`: spent in the year, by month, category and shop. A category opens the same page for itself.
 - `Inversiones`: value, market result, evolution and each holding.
 - `Ahorro`: what is available, the goals, and the accounts by purpose: yours, bills (put aside, then where they are charged) and emergency, as a plain account without months of cover. The total and its evolution are behind "Ver todo junto".

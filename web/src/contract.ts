@@ -78,6 +78,11 @@ export interface Plan {
   allocations: { name: string; cents: number; kind: "joint" | "savings" | "other" }[];
   caps: Partial<Record<Category, number>>;
 }
+/** The payroll calculator. Nothing else reads it. */
+export interface Payroll {
+  received_cents: number | null;
+  parts: { name: string; cents: number | null }[];
+}
 export interface Month {
   month: string;
   today: string;

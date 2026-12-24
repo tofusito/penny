@@ -62,6 +62,12 @@ fn routes() -> Vec<(&'static str, &'static str, Value)> {
             "/api/plan/2026-12",
             json!({"salary_cents": null, "allocations": [], "caps": {}}),
         ),
+        ("GET", "/api/payroll", Value::Null),
+        (
+            "PUT",
+            "/api/payroll",
+            json!({"received_cents": 1, "parts": []}),
+        ),
         ("GET", "/api/settings", Value::Null),
         ("PUT", "/api/settings/cards", json!([])),
         (

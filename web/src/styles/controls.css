@@ -166,6 +166,7 @@ fieldset {
   min-width: 0;
 }
 legend {
+  padding: 0;
   font-weight: 600;
   margin-bottom: 10px;
 }
@@ -191,6 +192,47 @@ legend {
 .alloc > button {
   grid-column: 3;
   grid-row: 1;
+}
+.parts {
+  display: grid;
+  gap: 8px;
+}
+.parts li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 118px) 44px;
+  gap: 8px;
+  align-items: center;
+}
+.payroll .huge,
+.parts input:nth-of-type(2) {
+  font-variant-numeric: tabular-nums;
+}
+.parts input:nth-of-type(2) {
+  text-align: right;
+}
+[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+.mine {
+  display: grid;
+  gap: 2px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-weight: 600;
+}
+.mine b {
+  font-size: clamp(34px, 11vw, 46px);
+  line-height: 1.15;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.mine .meta {
+  font-weight: 400;
+}
+.mine.below b,
+.mine.below .meta {
+  color: var(--bad);
 }
 .minus {
   width: 18px;

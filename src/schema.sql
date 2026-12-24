@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS rules(
 ) STRICT;
 -- A plan applies from its month until the next saved one.
 CREATE TABLE IF NOT EXISTS plans(month TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT;
+-- The payroll calculator. Additive: an older server ignores it.
+CREATE TABLE IF NOT EXISTS payroll(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL) STRICT;
 -- Signs the passes for password sign-in. Each installation creates its own.
 CREATE TABLE IF NOT EXISTS session_key(id INTEGER PRIMARY KEY CHECK(id=1), secret BLOB NOT NULL) STRICT;
 INSERT OR IGNORE INTO session_key VALUES(1, randomblob(32));

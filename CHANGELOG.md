@@ -2,6 +2,13 @@
 
 Versions follow [Semantic Versioning](https://semver.org). A new major version means that upgrading needs something from you.
 
+## 1.1.0 - 2026-12-25
+
+- Payroll calculator in Settings: what came in, what you set aside for each thing and what is left for your own spending, worked out as you type. It saves itself, starts empty and only adds up: it writes down no payment, moves no balance and no assistant can read it.
+- The month no longer asks for a salary. The form for a salary budget now shows only where one was already saved, and keeps working there; caps can be set without a salary.
+
+Database format: 5, with one new table that 1.0.0 ignores.
+
 ## 1.0.0 - 2026-12-24
 
 The first numbered version.

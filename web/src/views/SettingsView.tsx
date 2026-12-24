@@ -8,7 +8,8 @@ import { Sheet } from "../layers";
 import { Failure, Form, Loading, useLoad, useOnce, Revealed, type Ctx } from "../ui";
 import { MiniCard } from "./cards";
 import { MonthPicker } from "./MonthView";
-import { PlanForm } from "./plan";
+import { PayrollCalculator } from "./payroll";
+import { budgeted, PlanForm } from "./plan";
 
 type Rule = Settings["rules"][number];
 
@@ -49,19 +50,26 @@ export function SettingsView({
   return (
     <Page ctx={ctx} left={<h1 tabIndex={-1}>Ajustes</h1>}>
       <div className="settings">
-        <section aria-labelledby="s-plan" className="panel">
-          <h2 id="s-plan">Nómina, reparto y topes</h2>
-          <p className="meta">Lo que guardes vale desde el mes elegido. Los anteriores no cambian.</p>
-          <MonthPicker month={month} setMonth={setMonth} />
-          {plan.error && <Failure text={plan.error} retry={plan.reload} />}
-          {plan.data && !plan.stale ? (
-            <Revealed show={ctx.reveal}>
-              <PlanForm key={month} ctx={ctx} month={month} plan={plan.data.plan} />
-            </Revealed>
-          ) : (
-            !plan.error && <Loading />
-          )}
-        </section>
+        <div className="settings-side">
+          <section aria-labelledby="s-pay" className="panel">
+            <h2 id="s-pay">Calculadora de nómina</h2>
+            <p className="meta">Lo que cobras menos lo que apartas. Solo calcula: no apunta pagos ni mueve saldos.</p>
+            <PayrollCalculator ctx={ctx} />
+          </section>
+          <section aria-labelledby="s-plan" className="panel">
+            <h2 id="s-plan">{plan.data && budgeted(plan.data.plan) ? "Presupuesto y topes" : "Topes por categoría"}</h2>
+            <p className="meta">Lo que guardes vale desde el mes elegido. Los anteriores no cambian.</p>
+            <MonthPicker month={month} setMonth={setMonth} />
+            {plan.error && <Failure text={plan.error} retry={plan.reload} />}
+            {plan.data && !plan.stale ? (
+              <Revealed show={ctx.reveal}>
+                <PlanForm key={month} ctx={ctx} month={month} plan={plan.data.plan} />
+              </Revealed>
+            ) : (
+              !plan.error && <Loading />
+            )}
+          </section>
+        </div>
         <div className="settings-side">
           {settings.error && <Failure text={settings.error} retry={settings.reload} />}
           {!s ? (

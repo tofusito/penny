@@ -223,6 +223,7 @@ function route(s, method, url, body) {
     if (method === "DELETE") s.goals.splice(i, 1); else s.goals[i] = { id: +m[1], ...body };
     return [204];
   }
+  if (path === "/payroll") { if (method === "GET") return [200, s.payroll ?? { received_cents: null, parts: [] }]; s.payroll = body; return [204]; }
   if (path === "/settings") return [200, { cards: s.cards, rules: s.rules, password: true }];
   if (path === "/settings/cards") { s.cards = body.map(c => ({ account_id: s.cards.find(x => x.last4 === c.last4)?.account_id ?? null, by_bill: false, ...c })); return [204]; }
   if (path === "/rules" && method === "PUT") { rule(s, body.merchant, body.category); return [204]; }

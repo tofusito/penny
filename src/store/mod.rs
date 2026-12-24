@@ -2,6 +2,7 @@
 mod cards;
 mod months;
 mod open;
+mod payroll;
 mod person;
 mod receive;
 mod rows;
@@ -17,6 +18,7 @@ pub use cards::*;
 use jiff::civil::{Date, Time};
 pub use months::*;
 pub use open::*;
+pub use payroll::*;
 pub use person::*;
 pub use receive::*;
 pub(crate) use rows::*;

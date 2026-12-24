@@ -355,13 +355,7 @@ function Overview({
       ) : (
         !m.payments.length && <Nothing m={m} setOpen={setOpen} />
       )}
-      {m.plan.salary_cents !== null && m.allowance_cents !== null ? (
-        <Split m={m} />
-      ) : (
-        <p className="meta">
-          Si quieres ver también cuánto te queda, <a href="#/ajustes">pon tu nómina en Ajustes</a>.
-        </p>
-      )}
+      {m.plan.salary_cents !== null && m.allowance_cents !== null && <Split m={m} />}
     </>
   );
 }

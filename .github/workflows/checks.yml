@@ -45,7 +45,7 @@ jobs:
         include:
           - { name: flows 1, flows: start questions review }
           - { name: flows 2, flows: hidden rest received }
-          - { name: flows 3, flows: bill balance blockers }
+          - { name: flows 3, flows: bill balance blockers payroll }
           - { name: whole app, whole: flows }
           - { name: net worth, whole: networth }
           - { name: every view light, whole: shots-light }

@@ -13,12 +13,14 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T = void>(method: string, path: string, body?: unknown): Promise<T> {
+/** `keepalive`: it arrives even if the page closes right after. */
+export async function api<T = void>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
   let r: Response;
   try {
     r = await fetch("/api" + path, {
       method,
       redirect: "manual",
+      keepalive,
       headers: body === undefined ? undefined : { "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
