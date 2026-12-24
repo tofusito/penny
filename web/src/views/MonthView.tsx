@@ -116,7 +116,7 @@ function Overview({ m, setOpen, see }: { m: Month; setOpen: (o: Opened) => void;
       <section className="block" aria-labelledby="latest">
         <h2 id="latest">Últimos pagos</h2>
         {latest.length ? <><ul className="rows">{latest.map(p => <Row key={p.id} p={p} date onOpen={see} />)}</ul><div><a className="link" href="#/historial">Ver todos los pagos</a></div></>
-          : <Empty art={<Coin />} title={`Nada apuntado en ${monthName(m.month)}`}><p>Los pagos del iPhone aparecen solos. Los de efectivo, apúntalos tú.</p><button className="btn pri" onClick={() => setOpen({ mode: "new" })}>Añadir un pago</button></Empty>}
+          : <Empty art={<Coin />} title={`Nada apuntado en ${monthName(m.month)}`}><p>Los pagos del iPhone aparecen solos. Si falta alguno, apúntalo tú.</p><button className="btn pri" onClick={() => setOpen({ mode: "new" })}>Añadir un pago</button></Empty>}
       </section>
       {m.plan.salary_cents !== null && m.allowance_cents !== null ? <Split m={m} />
         : <p className="meta">Si quieres ver también cuánto te queda, <a href="#/ajustes">pon tu nómina en Ajustes</a>.</p>}

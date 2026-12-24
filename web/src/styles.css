@@ -292,7 +292,6 @@ thead th{color:var(--mut)}tbody tr:last-child>*{border-bottom:0}
 .wallet{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .pay{display:flex;align-items:center;gap:10px;min-width:0;min-height:58px;padding:8px;border-radius:16px;background:var(--soft);font-size:14px;font-weight:600;line-height:1.25;transition:transform .14s var(--out)}
 .pay>span:last-child{min-width:0}
-.cash{align-items:center;padding:0;background:var(--good);color:var(--card);font-size:18px}
 .pay[aria-pressed=true]{box-shadow:0 0 0 2px var(--fg)}
 .case>.meta:empty{position:absolute}
 .usual{display:block;font-size:12px;font-weight:600}

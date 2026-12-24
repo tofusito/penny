@@ -155,7 +155,8 @@ function Fields({ ctx, p, purchase, arrives, setArrives, amount, setAmount, curr
   const [out, setOut] = useState<Kind>(p && !came(p) ? p.kind : "purchase");
   const [into, setInto] = useState<Kind | null>(purchase ? "payback" : p && came(p) ? p.kind : null);
   const [of, setOf] = useState<Paid>(purchase ?? p?.purchase ?? null);
-  const [card, setCard] = useState(p?.card_last4 ?? "");
+  // The first card in Settings is the usual one.
+  const [card, setCard] = useState((p ? p.card_last4 : cards[0]?.last4) ?? "");
   const [at, setAt] = useState(p ? time(p.occurred_at) : purchase ? now() : "");
   const kind = arrives ? into : out, arrived = kind !== null && received({ kind });
   const currencies = CURRENCIES.includes(currency) ? CURRENCIES : [...CURRENCIES, currency];
@@ -206,7 +207,7 @@ function Fields({ ctx, p, purchase, arrives, setArrives, amount, setAmount, curr
   const remember = <label className="check"><input type="checkbox" name="remember" />Recordar la categoría para este comercio</label>;
   const rest: ReactNode = <>
     {!arrived && <>
-      <label>Tarjeta<select name="card" value={card} onChange={e => setCard(e.target.value)}><option value="">Sin tarjeta (efectivo)</option>{cards.map(c => <option key={c.last4} value={c.last4}>{c.name}, {c.last4}</option>)}{unknownCard && <option value={p.card_last4!}>No seguida, {p.card_last4}</option>}</select></label>
+      <label>Tarjeta<select name="card" value={card} onChange={e => setCard(e.target.value)}><option value="">Sin tarjeta</option>{cards.map(c => <option key={c.last4} value={c.last4}>{c.name}, {c.last4}</option>)}{unknownCard && <option value={p.card_last4!}>No seguida, {p.card_last4}</option>}</select></label>
       {!arrives && <label>Tipo<select value={out} onChange={e => setOut(e.target.value as Kind)}>{OUT.map(k => <option key={k} value={k}>{KIND[k]}</option>)}</select></label>}
       <label className="check"><input type="checkbox" checked={shared} onChange={e => setShared(e.target.checked)} />{arrives ? "Solo una parte es mía" : "Es un gasto compartido"}</label>
       {shared && <label>Tu parte en euros<input name="mine" inputMode="decimal" autoComplete="off" defaultValue={asText(p?.mine_cents ?? null)} /></label>}

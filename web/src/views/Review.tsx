@@ -129,9 +129,9 @@ function Answer({ ctx, order, p, issue, settings, settingsError, onDone }: { ctx
   const [done, setDone] = useState(false);
   useEffect(() => setDone(false), [p]);
 
-  // Card and pocket together. `card` undefined: still to choose; null: cash.
+  // Card and pocket together. `card` undefined: still to choose.
   const both = together(p, settings);
-  const [picked, setPicked] = useState<string | null | undefined>();
+  const [picked, setPicked] = useState<string>();
   const [pocket, setPocket] = useState<Category>();
   // The card is already stored and only the pocket failed: a retry must not touch it.
   const [cardSaved, setCardSaved] = useState(false);
@@ -141,7 +141,8 @@ function Answer({ ctx, order, p, issue, settings, settingsError, onDone }: { ctx
   const usualCard = before?.find(x => settings?.cards.some(c => c.last4 === x.card_last4))?.card_last4 ?? undefined;
   const usualPocket = before?.find(x => x.category)?.category ?? undefined;
   // A pocket chosen first waits for a real tap on the card, not for a late hint.
-  const card = picked !== undefined ? picked : pocket ? undefined : usualCard;
+  // Without a hint, the first card in Settings, once it is known that there is none.
+  const card = picked ?? (pocket ? undefined : usualCard ?? (before && settings?.cards[0]?.last4));
 
   const shut = busy || done;
   const already = () => ctx.changed({ text: "Ya estaba resuelto" });
@@ -155,14 +156,14 @@ function Answer({ ctx, order, p, issue, settings, settingsError, onDone }: { ctx
   }
   const guarded = (f: () => Promise<void>) => { if (!done) once(async () => { setError(""); try { await f(); } catch (e) { setError(ctx.fail(e)); } }); };
   const tap = (body: Resolution) => guarded(() => send(body));
-  const saveBoth = (last4: string | null, category: Category) => guarded(async () => {
+  const saveBoth = (last4: string, category: Category) => guarded(async () => {
     try {
       if (!cardSaved) { await post({ issue: "card", card_last4: last4 }); setPicked(last4); setCardSaved(true); }
       await post({ issue: "category", category, remember: false });
     } catch (e) { if (gone(e)) return already(); throw e; }
     finish();
   });
-  const pickCard = (last4: string | null) => {
+  const pickCard = (last4: string) => {
     if (shut || cardSaved) return;
     if (!both) return tap({ issue: "card", card_last4: last4 });
     setPicked(last4);
@@ -182,7 +183,6 @@ function Answer({ ctx, order, p, issue, settings, settingsError, onDone }: { ctx
   const pressed = (on: boolean) => (both ? { "aria-pressed": on } : {});
   const wallet = settings && <div className="wallet" role="group" aria-label="Con qué pagaste">
     {settings.cards.map(c => <button key={c.last4} className="pay" {...pressed(card === c.last4)} aria-disabled={shut || cardSaved} onClick={() => pickCard(c.last4)}><MiniCard c={c} /><span>{c.name}<span className="sr"> {c.last4}</span>{usualCard === c.last4 && usual}</span></button>)}
-    <button className="pay" {...pressed(card === null)} aria-disabled={shut || cardSaved} onClick={() => pickCard(null)}><span className="plastic cash" aria-hidden="true">€</span><span>Efectivo</span></button>
   </div>;
   const pockets = <>
     {proposed && <button className="btn pri proposal" aria-disabled={shut} onClick={() => pickPocket(proposed)}><Art of={proposed} /><span><b>{NAME[proposed]}</b><span>Lo propone tu asistente</span></span></button>}
@@ -213,7 +213,7 @@ function Answer({ ctx, order, p, issue, settings, settingsError, onDone }: { ctx
       <p>{p.card_last4 ? `Llegó con una tarjeta acabada en ${p.card_last4}. ` : ""}Añade tus tarjetas en Ajustes y aquí solo quedarán tus pagos.</p>
       <div className="choices col">
         <a className="btn pri" href="#/ajustes">Añadir mis tarjetas</a>
-        {!p.card_last4 && choice("En efectivo, sin tarjeta", { issue, card_last4: null })}
+        {!p.card_last4 && choice("No fue con tarjeta", { issue, card_last4: null })}
       </div>
     </>;
   } else if (issue === "card") {

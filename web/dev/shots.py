@@ -87,7 +87,7 @@ with sync_playwright() as p:
                         if key == "categoria": page.get_by_role("button", name=re.compile("^Ver las otras")).click(); shot(page, tag, "revisar-todas")
                         if not row.count(): break
                         row.click(); page.wait_for_timeout(200)
-                    page.locator(".coin").first.or_(page.get_by_role("button", name="Toda es mía")).or_(page.get_by_role("button", name="Efectivo")).first.click(); shot(page, tag, "revisar-respondido")
+                    page.locator(".coin").first.or_(page.get_by_role("button", name="Toda es mía")).or_(page.locator(".pay")).first.click(); shot(page, tag, "revisar-respondido")
                 if scen == "cobros" and view == "mes":
                     page.get_by_role("button", name="Añadir pago").first.click(); page.get_by_role("button", name="Ha entrado").click(); shot(page, tag, "hoja-cobro")
                     page.get_by_role("radio", name="Me pagan su parte").check(); page.locator("input[name=amount]").fill("30"); shot(page, tag, "hoja-cobro-parte")

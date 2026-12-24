@@ -89,7 +89,7 @@ with sync_playwright() as p:
         own = [p for p in m["m"]["payments"] if p["counts"] and not p["card_last4"]]
         value = lambda p: (-1 if p["kind"] == "refund" else 1) * (p["eur_cents"] if p["mine_cents"] is None else p["mine_cents"])
         shown = sum(figure(t) for t in faces.locator(".slip-money").all_inner_texts())
-        check("cards plus cash add up to the month", shown + sum(map(value, own)) == m["m"]["spent_cents"], f'{shown} {m["m"]["spent_cents"]}')
+        check("cards plus the rest add up to the month", shown + sum(map(value, own)) == m["m"]["spent_cents"], f'{shown} {m["m"]["spent_cents"]}')
         faces.first.focus(); page.keyboard.press("Enter"); settle(page)
         check("a card opens its payments", d.locator(".row").count() > 0 and all("Tarjeta 1111" in t for t in d.locator(".row .meta:first-of-type").all_inner_texts() if "Tarjeta" in t))
         page.keyboard.press("Escape"); settle(page)
@@ -105,6 +105,7 @@ with sync_playwright() as p:
         page.get_by_role("button", name="Añadir pago").first.click(); settle(page)
         sheet = page.locator("dialog")
         sheet.get_by_role("button", name="Añadir pago").click()
+        check("the first card is already chosen", sheet.locator("select[name=card]").input_value() == "1111")
         check("empty amount explains itself", "Escribe el importe" in sheet.inner_text())
         sheet.locator("input[name=amount]").fill("12,50"); sheet.get_by_label("Comercio", exact=True).fill("Kiosco Prueba")
         # two submits in the same tick: a second Enter after the answer would reach the opener again, which is a new action
@@ -247,12 +248,11 @@ with sync_playwright() as p:
         page.get_by_role("button", name="Cambiar", exact=True).click(); settle(page)
         page.locator("dialog select[name=category]").select_option("casa"); page.get_by_role("button", name="Guardar cambios").click(); settle(page)
         check("'Cambiar' corrects it and the strip follows", "en Casa" in page.inner_text(".last"), page.inner_text(".last"))
-        # A shop without history: nothing is chosen, any order works
-        check("no history, no hints", case.locator(".usual").count() == 0 and case.locator("[aria-pressed=true]").count() == 0)
-        n = len(page.posts); pocket(case, "Ocio").click(); page.wait_for_timeout(200)
-        check("pocket first waits for the card", len(page.posts) == n and "Toca con qué pagaste" in case.inner_text(), page.posts[n:])
-        case.get_by_role("button", name=re.compile("efectivo", re.I)).click(); settle(page)
-        check("then the card saves both", bodies(page)[-2:] == [{"issue": "card", "card_last4": None}, {"issue": "category", "category": "ocio", "remember": False}], page.posts)
+        # A shop without history: the first card is chosen and one tap is enough
+        chosen = case.locator(".pay[aria-pressed=true]")
+        check("no history: the first card, without a hint", case.locator(".usual").count() == 0 and case.locator(".pay").count() == 3 and chosen.count() == 1 and "1111" in chosen.inner_text(), case.inner_text())
+        pocket(case, "Ocio").click(); settle(page)
+        check("one tap saves both", bodies(page)[-2:] == [{"issue": "card", "card_last4": "1111"}, {"issue": "category", "category": "ocio", "remember": False}], page.posts)
         page.locator(".waiting .row").nth(2).click(); settle(page)
         check("another one can go first", "Tienda Tres" in case.inner_text() and focused(page).startswith("H2:¿"), case.inner_text())
         ctx.close()
@@ -263,7 +263,7 @@ with sync_playwright() as p:
             r.continue_()
         page.route("**/resolve", drop)
         pocket(case, "Súper").click(); settle(page)
-        check("a half save is told and the card is locked", "No hay conexión" in case.inner_text() and case.locator(".pay[aria-disabled=true]").count() == 4, case.inner_text())
+        check("a half save is told and the card is locked", "No hay conexión" in case.inner_text() and case.locator(".pay[aria-disabled=true]").count() == 3, case.inner_text())
         pocket(case, "Otros").click(); settle(page)
         check("the retry sends only the pocket", [b["issue"] for b in bodies(page)] == ["card", "category", "category"] and "en Otros, con Virtual" in page.inner_text(".last"), page.posts)
         ctx.close()
@@ -301,13 +301,13 @@ with sync_playwright() as p:
         # Without cards, what arrives waits and the way out is to add them
         ctx, page = open_page("/?s=sintarjetas#/revisar"); case = page.locator(".case")
         check("the ending it came with is shown", "acabada en 1111" in case.inner_text(), case.inner_text())
-        check("cash is not offered when there was a card", case.get_by_role("button", name=re.compile("efectivo", re.I)).count() == 0)
+        check("no way out without card when there was one", case.get_by_role("button", name="No fue con tarjeta").count() == 0)
         case.get_by_role("link", name="Añadir mis tarjetas").click(); settle(page)
         check("adding cards leads to settings", "#/ajustes" in page.url and "espera en «Por revisar»" in page.inner_text("main"), page.url)
         page.goto(base + "/#/revisar"); settle(page)
         page.locator(".waiting .row").first.click(); settle(page)
-        case.get_by_role("button", name=re.compile("efectivo", re.I)).click(); settle(page)
-        check("a payment without card can still be cash", page.locator(".bar-left .meta").inner_text() == "Queda uno", page.inner_text("main"))
+        case.get_by_role("button", name="No fue con tarjeta").click(); settle(page)
+        check("a payment can still have no card", page.locator(".bar-left .meta").inner_text() == "Queda uno", page.inner_text("main"))
         ctx.close()
 
         # Another person's card shows nowhere, and more refunds than purchases read as money back

@@ -152,8 +152,7 @@ with sync_playwright() as p:
             elif ask == "¿Con qué pagaste?":
                 page.get_by_role("button", name=re.compile("Diaria")).click()
             elif ask == "¿Cómo lo apunto?":
-                page.locator(".coin", has_text="Compras").click()
-                page.get_by_role("button", name=re.compile("Diaria")).click()
+                page.locator(".coin", has_text="Compras").click()  # the first card is already chosen
             elif ask.startswith("¿Qué parte"):
                 page.locator("input[name=mine]").fill("7,00")
                 page.get_by_role("button", name="Guardar mi parte").click()
