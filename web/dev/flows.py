@@ -62,6 +62,11 @@ with sync_playwright() as p:
             page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
             check(f"nor when figures are hidden {said}", page.locator(".front-balance").count() == 0)
             ctx.close()
+        # The figure counts up from nothing: no row of zeros at first sight
+        ctx, page = open_page("/?s=normal#/mes")
+        page.add_init_script("new MutationObserver((_, o) => { const e = document.querySelector('.front .reel>span'); if (e) { o.disconnect(); window.first = getComputedStyle(e).opacity } }).observe(document, { childList: true, subtree: true })")
+        page.reload(); settle(page); page.wait_for_timeout(1000)
+        check("the figure starts unseen and ends whole", page.evaluate("window.first") == "0" and page.evaluate("[...document.querySelectorAll('.front .reel>span, .front .sign')].every(e => getComputedStyle(e).opacity === '1')"), page.evaluate("window.first")); ctx.close()
         ctx, page = open_page("/?s=negativo#/mes")
         check("an overdrawn account says so", "\u2212" in shown(page) and fits(page), shown(page)); ctx.close()
         ctx, page = open_page("/?s=sintarjetas#/mes")

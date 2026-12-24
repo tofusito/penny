@@ -134,7 +134,7 @@ html:not(.seen) .hero~.board{animation:lift .6s var(--drawer) both}
 .front .amount{font-size:min(56px,calc((100cqi - 104px)*1.72/var(--len)));height:56px;line-height:56px;margin:8px 0 16px}
 .amount>span[aria-hidden]{display:flex;align-items:center;white-space:pre}
 .front .amount>span[aria-hidden]{height:56px}
-.reel{display:block;height:1em;line-height:1;overflow:hidden}.reel>span{display:block;transition:transform .7s var(--out)}.sign{line-height:1}
+.reel{display:block;height:1em;line-height:1;overflow:hidden;-webkit-mask:linear-gradient(transparent,#000 12%,#000 88%,transparent);mask:linear-gradient(transparent,#000 12%,#000 88%,transparent)}.reel>span{display:block;transition:transform .7s var(--out),opacity .3s cubic-bezier(.4,0,1,1)}.sign{line-height:1;transition:opacity .3s cubic-bezier(.4,0,1,1)}
 .seam{position:relative;display:block;height:4px;border-radius:2px;background:rgb(255 255 255/.18)}
 .seam span{position:absolute;inset:0;border-radius:2px;background:#fff;transition:clip-path .7s var(--out)}.over .seam span{background:#ffb3c1}
 html:not(.seen) .slip{animation:tuck .6s var(--drawer) both;animation-delay:calc(280ms - var(--i)*50ms)}

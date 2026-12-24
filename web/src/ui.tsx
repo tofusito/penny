@@ -46,7 +46,7 @@ export const Empty = ({ art, title, children }: { art: ReactNode; title: string;
 /** The big figure: each digit is a reel that turns to its value. Screen readers get the plain text. */
 export function Amount({ cents, className = "" }: { cents: number; className?: string }) {
   const text = eur(cents);
-  // The reels spin up only the first time; later changes still roll from the old figure.
+  // The reels spin up only the first time, fading in so that no row of zeros is seen; later changes still roll from the old figure.
   const [ready, setReady] = useState(() => document.documentElement.classList.contains("seen"));
   useEffect(() => { const f = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(f); }, []);
   const chars = [...text];
@@ -54,8 +54,8 @@ export function Amount({ cents, className = "" }: { cents: number; className?: s
     <span className={"amount " + className} style={{ "--len": chars.length } as React.CSSProperties}>
       <span className="sr">{hidden() ? "Cifra oculta" : text}</span>
       <span aria-hidden="true">{chars.map((c, i) => /\d/.test(c)
-        ? <span className="reel" key={chars.length - i}><span style={{ transform: `translateY(${-(ready ? +c : 0)}em)`, transitionDelay: `${i * 30}ms` }}>0<br />1<br />2<br />3<br />4<br />5<br />6<br />7<br />8<br />9</span></span>
-        : <span className="sign" key={chars.length - i}>{c}</span>)}</span>
+        ? <span className="reel" key={chars.length - i}><span style={{ transform: `translateY(${-(ready ? +c : 0)}em)`, opacity: ready ? 1 : 0, transitionDelay: `${i * 30}ms` }}>0<br />1<br />2<br />3<br />4<br />5<br />6<br />7<br />8<br />9</span></span>
+        : <span className="sign" key={chars.length - i} style={{ opacity: ready ? 1 : 0, transitionDelay: `${i * 30}ms` }}>{c}</span>)}</span>
     </span>
   );
 }
