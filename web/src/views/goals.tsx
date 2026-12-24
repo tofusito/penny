@@ -12,7 +12,7 @@ function Progress({ g }: { g: Goal }) {
   const left = g.target_cents - g.saved_cents;
   return (
     <>
-      <span className="share-bar" aria-hidden="true"><span style={{ transform: `scaleX(${Math.min(1, g.saved_cents / g.target_cents)})` }} /></span>
+      <span className="spend-bar" aria-hidden="true"><span style={{ transform: `scaleX(${Math.min(1, g.saved_cents / g.target_cents)})` }} /></span>
       <span className="meta">{left > 0 ? `Faltan ${eur(left)}` : "Conseguido"}</span>
     </>
   );

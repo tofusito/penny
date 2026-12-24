@@ -15,7 +15,7 @@ OVERFLOW = """() => { const w = document.documentElement.clientWidth, bad = [];
   if (document.documentElement.scrollWidth > w) bad.push('page ' + document.documentElement.scrollWidth + '>' + w);
   for (const e of document.querySelectorAll('body *')) { const r = e.getBoundingClientRect();
     if (r.width > 1 && !e.closest('.sr, .strip-cats li, .strip-cats button') && (r.right > w + 1 || r.left < -1)) { bad.push(e.tagName + '.' + e.className + ' ' + Math.round(r.right)); break; } }
-  for (const e of document.querySelectorAll('.amount > span[aria-hidden], .pocket b, .bubble b, .bubble-name, .coin > span, .unused li span, .row-money, .split b, .account-value, .goal-free b, .purpose > b, dd, td, .share-money, .twin strong, .case strong, .slip-money, .big-money, .mini'))
+  for (const e of document.querySelectorAll('.amount > span[aria-hidden], .pocket b, .bubble b, .bubble-name, .coin > span, .unused li span, .row-money, .split b, .account-value, .goal-free b, .purpose > b, dd, td, .spend-money, .twin strong, .case strong, .slip-money, .big-money, .mini'))
     if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') bad.push('clipped ' + e.tagName + '.' + e.className + ' ' + e.textContent.slice(0, 30));
   // Round things: the text stays inside and no word breaks in two.
   for (const b of document.querySelectorAll('.bubble')) { const c = b.getBoundingClientRect(), r = c.width / 2;
@@ -76,7 +76,7 @@ with sync_playwright() as p:
                     page.get_by_text("Cifras de cada mes").click(); page.get_by_role("button", name=re.compile("^Ver los .* comercios")).click(); shot(page, tag, "ano-abierto")
                 if scen == "normal" and view == "mes":
                     page.get_by_role("button", name="Añadir pago").first.click(); shot(page, tag, "hoja-alta")
-                    page.keyboard.press("Escape"); page.locator(".row:not(.to-review, .share)").first.click(); shot(page, tag, "hoja-detalle")
+                    page.keyboard.press("Escape"); page.locator(".row:not(.to-review, .spend)").first.click(); shot(page, tag, "hoja-detalle")
                 if scen == "normal" and view == "revisar":
                     # walk the queue so every kind of question gets a picture
                     for i in range(7):

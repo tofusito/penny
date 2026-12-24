@@ -72,6 +72,16 @@ with sync_playwright() as p:
         ctx, page = open_page("/?s=sintarjetas#/mes")
         check("no card, no balance", page.locator(".front-balance").count() == 0); ctx.close()
 
+    def blockers():
+        # Ad blockers hide elements by class name: these are generic rules of their public lists
+        named = re.compile(r"^(share|social|sponsor|promo|advert|ads?|banner|cookie|newsletter|popup)([-_]|$)")
+        ctx, page = open_page("/?s=normal#/mes")
+        for view in ("mes", "bolsillos", "bolsillos/super", "historial", "ano", "inversiones", "ahorro", "revisar", "ajustes"):
+            page.goto(base + "/#/" + view); page.reload(); settle(page)
+            names = page.evaluate("[...new Set([...document.querySelectorAll('[class],[id]')].flatMap(e => [...e.classList, e.id]))]")
+            check(f"no name that a blocker hides on {view}", not [n for n in names if named.match(n)], [n for n in names if named.match(n)])
+        ctx.close()
+
     def start():
         # Keyboard: skip link, tab order, sheet focus and return
         for width in (390, 1440):
@@ -390,13 +400,13 @@ with sync_playwright() as p:
             page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
             for view in ("mes", "bolsillos", "bolsillos/super", "bolsillos/compras", "ano", "ano/compras", "inversiones", "ahorro"):
                 page.goto(base + "/#/" + view); page.reload(); settle(page)
-                marks = page.evaluate("[...document.querySelectorAll('main .share-bar, .over, .is-over, .flag, .over-note, .below, .seam span')].map(e => e.className)")
+                marks = page.evaluate("[...document.querySelectorAll('main .spend-bar, .over, .is-over, .flag, .over-note, .below, .seam span')].map(e => e.className)")
                 said = re.findall(r"(?i)pasa del tope|te has pasado|supera tu nómina|te han devuelto|en descubierto|al mes\b|conseguido|faltan|no cubre", page.evaluate("document.querySelector('main').textContent"))
                 check(f"hidden, nothing told on {view} ({name})", not marks and not said, (marks, said))
                 slips = page.locator(".slip").all_inner_texts()
                 check(f"hidden, nothing on what the wallet holds on {view} ({name})", not re.search(r"\d+,\d\d|-|\u2212", " ".join(slips)), slips)
                 if view in ("mes", "bolsillos", "ano"):
-                    ids = page.evaluate("[...document.querySelectorAll('.share, .bubble')].map(e => e.hash.split('/').pop())")
+                    ids = page.evaluate("[...document.querySelectorAll('.spend, .bubble')].map(e => e.hash.split('/').pop())")
                     fixed = "casa super fuera transporte moto suscripciones ocio compras ropa tecnologia salud deporte cuidado regalos formacion mascota seguros viajes credito otros sin".split()
                     check(f"hidden, fixed order on {view} ({name})", ids == sorted(ids, key=fixed.index), ids)
             ctx.close()
@@ -512,7 +522,7 @@ with sync_playwright() as p:
         text = page.inner_text("main")
         check("year shows the total and every category", num(data["spent_cents"]) in page.locator(".front .amount .sr").first.inner_text() and all(num(c["spent_cents"]) in text for c in data["categories"]))
         check("twelve places, only months with data open", page.locator(".strip").count() == 12 and page.locator("button.strip").count() == len(data["months"]))
-        page.locator("a.share.c-super").focus(); page.keyboard.press("Enter"); settle(page)
+        page.locator("a.spend.c-super").focus(); page.keyboard.press("Enter"); settle(page)
         food = next(c for c in data["categories"] if c["category"] == "super")
         check("a category opens on its own", focused(page).startswith("H2:Súper") and num(food["spent_cents"]) in page.locator("dialog").inner_text(), focused(page))
         page.locator("dialog button.slot").first.click(); settle(page)
@@ -637,7 +647,7 @@ with sync_playwright() as p:
         check("available = day to day + savings without a goal", n["available_cents"] == g["daily"] + g["savings"] - 85000 and euro(n["available_cents"]) in hero(), hero())
         check("each purpose has its place", page.locator("main h2").all_inner_texts()[:4] == ["Objetivos", "Para ti", "Facturas", "Emergencia"], page.locator("main h2").all_inner_texts())
         check("bills are added up together", euro(g["reserve"] + g["bills"]) in page.locator(".purpose", has_text="Facturas").inner_text())
-        check("goals say what is left", "Faltan 300,00" in goals() and page.locator(".goal .share-bar").count() == 1, goals())
+        check("goals say what is left", "Faltan 300,00" in goals() and page.locator(".goal .spend-bar").count() == 1, goals())
         total = n["total_cents"]
         page.get_by_role("button", name="Añadir objetivo").click()
         d.get_by_role("button", name="Añadir objetivo").click()
@@ -693,7 +703,7 @@ with sync_playwright() as p:
             found = re.findall(r"\d[\d.]*,\d\d|\d+,?\d* ?€", spoken)
             check(f"hidden figures on {view}", not found, found)
         page.goto(base + "/#/ano"); settle(page)
-        check("hidden: months all as tall, no bars", page.locator(".fill, .share-bar").count() == 0 and page.locator("button.strip").count() > 1 and page.evaluate("new Set([...document.querySelectorAll('button.strip')].map(e => e.style.getPropertyValue('--h'))).size") == 1)
+        check("hidden: months all as tall, no bars", page.locator(".fill, .spend-bar").count() == 0 and page.locator("button.strip").count() > 1 and page.evaluate("new Set([...document.querySelectorAll('button.strip')].map(e => e.style.getPropertyValue('--h'))).size") == 1)
         page.goto(base + "/#/ano/super"); settle(page)
         check("hidden: no columns in a category", page.locator(".fill").count() == 0 and "Gráfico oculto" in page.locator("dialog").inner_text())
         page.goto(base + "/#/ahorro"); settle(page)
@@ -719,7 +729,7 @@ with sync_playwright() as p:
         check("reduced motion: reels do not roll", page.evaluate("() => getComputedStyle(document.querySelector('.reel>span')).transitionDuration === '0s'"))
         ctx.close()
 
-    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance}
+    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers}
     for name in sys.argv[2:] or parts: parts[name]()
     browser.close()
 

@@ -103,7 +103,7 @@ with sync_playwright() as p:
         page.wait_for_timeout(2600)
         page.locator(".tab-ano").click()
         page.wait_for_timeout(1800)
-        page.locator("a.share.c-super").click()
+        page.locator("a.spend.c-super").click()
         page.wait_for_timeout(1800)
         ctx.close()
 

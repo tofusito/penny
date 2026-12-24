@@ -88,11 +88,11 @@ function compared(m: Month) {
 export function Share({ of, cents, top, over, children, onClick, href }: { of: Category | null; cents: number; top: number; over?: boolean; children: ReactNode; href: string; onClick?: () => void }) {
   const key = of ?? "none";
   return (
-    <li><a className={`row share c-${key}`} href={href} onClick={onClick}>
+    <li><a className={`row spend c-${key}`} href={href} onClick={onClick}>
       <span className="chip"><Art of={key} /></span>
-      <span className="share-main">
-        <span className="share-top"><b>{NAME[key]}</b><b className="share-money">{eur(cents)}</b></span>
-        {!hidden() && <span className="share-bar" aria-hidden="true"><span className={over ? "over" : ""} style={{ transform: `scaleX(${top > 0 ? Math.max(0, Math.min(1, cents / top)) : 0})` }} /></span>}
+      <span className="spend-main">
+        <span className="spend-top"><b>{NAME[key]}</b><b className="spend-money">{eur(cents)}</b></span>
+        {!hidden() && <span className="spend-bar" aria-hidden="true"><span className={over ? "over" : ""} style={{ transform: `scaleX(${top > 0 ? Math.max(0, Math.min(1, cents / top)) : 0})` }} /></span>}
         <span className={"meta" + (over ? " over" : "")}>{children}</span>
       </span>
     </a></li>

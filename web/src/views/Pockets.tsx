@@ -40,7 +40,7 @@ export function PocketSheet({ id, m, onClose, setOpen }: { id: PocketId; m: Mont
     <Sheet lift tall title={`${NAME[p.key]}, ${hidden() ? "cifra oculta" : eur(p.spent)}`} onClose={onClose} head={
       <span className="head-line">
         <span className="head-row"><span className={`chip c-${p.key}`}><Art of={p.key} /></span><span className="row-main"><b>{NAME[p.key]}</b><span className="meta">{countOf(p.count)} en {monthName(m.month)}</span></span><span className="big-money">{eur(p.spent)}</span></span>
-        {p.cap !== null && !hidden() && <span className="share-bar" aria-hidden="true"><span className={over ? "over" : ""} style={{ transform: `scaleX(${usedOf(p.spent, p.cap)})` }} /></span>}
+        {p.cap !== null && !hidden() && <span className="spend-bar" aria-hidden="true"><span className={over ? "over" : ""} style={{ transform: `scaleX(${usedOf(p.spent, p.cap)})` }} /></span>}
       </span>}>
       {p.cap !== null ? <p className={"meta" + (over ? " over" : "")}>{over ? `Pasa del tope de ${eur(p.cap)}` : `Tope de ${eur(p.cap)} al mes`}</p>
         : id !== "sin" && <p className="meta">Sin tope. <a href="#/ajustes">Ponle uno en Ajustes</a></p>}

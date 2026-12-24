@@ -81,7 +81,7 @@ function Holdings({ live, rows }: { live: Account[]; rows: Rows }) {
     return of.length > 0 && (
       <div key={kind} className={"account-group kind " + kind}>
         <div className="kind-top"><h3>{KIND[kind]}</h3><b>{eur(sum)}</b></div>
-        {all > 0 && !hidden() && <div className="kind-weight"><span className="share-bar" aria-hidden="true"><span style={{ transform: `scaleX(${sum / all})` }} /></span><span className="meta">{percent(sum, all)}<span className="sr"> de tus inversiones</span></span></div>}
+        {all > 0 && !hidden() && <div className="kind-weight"><span className="spend-bar" aria-hidden="true"><span style={{ transform: `scaleX(${sum / all})` }} /></span><span className="meta">{percent(sum, all)}<span className="sr"> de tus inversiones</span></span></div>}
         {rows(of)}
       </div>
     );
