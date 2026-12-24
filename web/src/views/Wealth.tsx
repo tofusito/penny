@@ -5,7 +5,7 @@ import type { Account, Group, NetWorth } from "../contract";
 import { decimal, eur, hidden, MASK, shortDate } from "../format";
 import { Page, Wallet, type Slip } from "../frame";
 import { HoldingLogo, KIND, kindOf, KINDS, type Kind } from "../holdings";
-import { Sheet } from "../layers";
+import { Sheet, useRoomy } from "../layers";
 import { Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { AccountSheet, NewAccount } from "./accounts";
 import { History } from "./Evolution";
@@ -142,9 +142,11 @@ function Worth({ ctx, invest }: { ctx: Ctx; invest: boolean }) {
     ? kinds.map(k => { const of = byKind(live, k), sum = worth(of); return slip(k, "tint c-" + k, KIND[k], eur(sum), <><span>{of.length === 1 ? of[0].name : `${of.length} posiciones`}</span>{all > 0 && !hidden() && <span>{percent(sum, all)}</span>}</>, () => setKind(k)); })
     : data.goals.length ? data.goals.slice(0, 6).map(g => slip("g" + g.id, "tint c-viajes", g.name, eur(g.saved_cents), <><span>Objetivo</span>{g.target_cents !== null && <span>de {eur(g.target_cents)}</span>}</>, () => setGoal(g.id)))
     : own.slice(0, 6).map(a => slip("a" + a.id, "paper", a.name, eur(a.value_cents), <span>{GROUP[a.group]}</span>, () => setOpen(a.id)));
+  const roomy = useRoomy();
+  const goals = data && <Goals ctx={ctx} data={data} open={goal} setOpen={setGoal} />;
   const inKind = kind ? byKind(live, kind) : [];
   return (
-    <Page ctx={ctx} left={<h1 tabIndex={-1}>{invest ? "Inversiones" : "Ahorro"}</h1>} mini={mine.length ? total : null}
+    <Page ctx={ctx} side={roomy && data && <div className={"month" + (stale ? " stale" : "")}>{invest ? evolution : goals}</div>} left={<h1 tabIndex={-1}>{invest ? "Inversiones" : "Ahorro"}</h1>} mini={mine.length ? total : null}
       hero={!data || mine.length ? <Wallet label={invest ? "Tus inversiones valen" : "Disponible para ti"} cents={total} slips={slips} sub={!data ? null : !invest ? "Sin facturas, emergencia ni objetivos"
         : priced.length > 0 ? <Market cents={priced.reduce((t, a) => t + a.investment!.market_cents, 0)} since={hidden() ? "" : " desde que las apuntaste"} /> : null} /> : undefined}>
       {error && <Failure text={error} retry={reload} />}
@@ -152,7 +154,7 @@ function Worth({ ctx, invest }: { ctx: Ctx; invest: boolean }) {
         <Empty art={<GroupArt of={invest ? "investment" : "savings"} />} title={invest ? "Aún no hay inversiones" : "Aún no hay cuentas"}><p>{invest ? "Añade tus fondos, acciones u oro. El precio se actualiza solo." : "Añade dónde tienes el dinero: el banco del día a día, el ahorro, lo de las facturas y el fondo de emergencia."}</p><button className="btn pri" onClick={() => setOpen("new")}>{add}</button></Empty>
       ) : (
         <div className={"month" + (stale ? " stale" : "")} aria-busy={stale}>
-          {invest ? evolution : (data.goals.length > 0 || live.some(a => a.group === "savings")) && <Goals ctx={ctx} data={data} open={goal} setOpen={setGoal} />}
+          {!roomy && (invest ? evolution : (data.goals.length > 0 || live.some(a => a.group === "savings")) && goals)}
           {invest ? <section className="block" aria-labelledby="accounts"><h2 id="accounts">Lo que tienes</h2><Holdings live={live} rows={rows} /></section> : <Purposes live={live} rows={rows} />}
           {!live.length && <p className="meta">{invest ? "Todas las inversiones están cerradas." : "Todas las cuentas están cerradas."}</p>}
           <button className="btn more" onClick={() => setOpen("new")}>{add}</button>

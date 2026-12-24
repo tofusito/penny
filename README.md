@@ -36,7 +36,7 @@ On a computer:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.png">
-  <img src="docs/images/desktop-light.png" alt="Penny on a wide screen: the wallet on the left and spending by category on the right. All data is made up.">
+  <img src="docs/images/desktop-light.png" alt="Penny on a wide screen: the wallet with the latest payments under it, and spending by category on the right. All data is made up.">
 </picture>
 
 Every figure, shop and card in these pictures is made up.

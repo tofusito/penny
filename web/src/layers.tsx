@@ -1,5 +1,5 @@
 /* What opens on top of what: the page steps back while a layer is up, and every layer returns to where it came from. */
-import { useId, useLayoutEffect, useRef, type PointerEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useSyncExternalStore, type PointerEvent, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Icon } from "./art";
 
@@ -7,6 +7,10 @@ const root = document.documentElement;
 export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** Two columns: the wallet on the left and everything else opening on the right. */
 export const wide = () => matchMedia("(min-width: 900px)").matches;
+/** Room for a block of its own under the wallet. Same measures as `data-side` in the styles. */
+const ROOMY = matchMedia("(min-width: 900px) and (min-height: 700px)");
+const onRoomy = (f: () => void) => { ROOMY.addEventListener("change", f); return () => ROOMY.removeEventListener("change", f); };
+export const useRoomy = () => useSyncExternalStore(onRoomy, () => ROOMY.matches);
 export const DRAWER = "cubic-bezier(.32,.72,0,1)", INOUT = "cubic-bezier(.77,0,.175,1)";
 
 // Safari does not focus a tapped button, so what opened a layer is remembered here.

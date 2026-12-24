@@ -1,18 +1,19 @@
 /* The page every section shares: a bar, a wallet and the sheet that slides over it. */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { eur } from "./format";
-import { calm, wide } from "./layers";
+import { calm, useRoomy, wide } from "./layers";
 import { Amount, type Ctx } from "./ui";
 
 const root = document.documentElement;
 type Vars = CSSProperties & Record<`--${string}`, string | number>;
 
-/** `left`: what the page is about, in the bar. `mini`: the wallet's figure, once the wallet is out of sight. */
-export function Page({ ctx, left, mini, hero, taller, children }: { ctx: Ctx; left: ReactNode; mini?: number | null; hero?: ReactNode; taller?: boolean; children: ReactNode }) {
-  const board = useRef<HTMLDivElement>(null), zone = useRef<HTMLElement>(null), bar = useRef<HTMLDivElement>(null), solo = !hero;
+/** `left`: what the page is about, in the bar. `mini`: the wallet's figure, once the wallet is out of sight. `side`: what goes under the wallet when there is room; the views keep it in the sheet otherwise. */
+export function Page({ ctx, left, mini, hero, taller, side, children }: { ctx: Ctx; left: ReactNode; mini?: number | null; hero?: ReactNode; taller?: boolean; side?: ReactNode; children: ReactNode }) {
+  const board = useRef<HTMLDivElement>(null), zone = useRef<HTMLElement>(null), bar = useRef<HTMLDivElement>(null), solo = !hero, sided = useRoomy() && !solo;
   useLayoutEffect(() => {
     if (solo) root.dataset.solo = ""; else delete root.dataset.solo;
-  }, [solo]);
+    if (sided) root.dataset.side = ""; else delete root.dataset.side;
+  }, [solo, sided]);
   useEffect(() => {
     const see = () => {
       const p = wide() ? 0 : Math.min(1, Math.max(0, scrollY / 300));
@@ -39,12 +40,13 @@ export function Page({ ctx, left, mini, hero, taller, children }: { ctx: Ctx; le
     return () => { cancelAnimationFrame(f); removeEventListener("pointermove", lean); el.removeEventListener("wheel", wheel); };
   }, [solo]);
   return (
-    <div className={"page" + (solo ? " solo" : "")}>
+    <div className={"page" + (solo ? " solo" : sided ? " sided" : "")}>
       <div className="bar" ref={bar}>
         <div className="bar-left">{left}{mini != null && <span className="mini" aria-hidden="true">{eur(mini)}</span>}</div>
         <div className="corner">{ctx.corner}</div>
       </div>
       {hero && <section ref={zone} className={"hero" + (taller ? " taller" : "")} aria-label="Resumen">{hero}</section>}
+      {sided && <div className={"side" + (taller ? " lower" : "")}>{side}</div>}
       <div className="board" ref={board}>{children}</div>
     </div>
   );
@@ -104,7 +106,7 @@ export function Wallet({ label, cents, sub, balance, progress = null, over, slip
       <div className="layer l0"><div className="wallet-back" /></div>
       {strips ? <div className="layer l1 strips">{strips}</div>
         : <ul className="layer l1 slips" inert={!out}>{slips.map((s, i) => {
-          const style: Vars = { "--i": i, "--ty": `${out ? step * (n - 1 - i) - 72 : -36 - tuck * i}px`, "--sc": out ? 1 - .015 * i : 1 - (n > 1 ? Math.min(.037, .11 / (n - 1)) : 0) * i, zIndex: 9 - i };
+          const style: Vars = { "--i": i, "--ty": `${out ? step * (n - 1 - i) - 72 : -36 - tuck * i}px`, "--peek": `${n > 1 ? Math.min(18, 56 / (n - 1) - tuck) : 0}px`, "--sc": out ? 1 - .015 * i : 1 - (n > 1 ? Math.min(.037, .11 / (n - 1)) : 0) * i, zIndex: 9 - i };
           return <li key={s.key} className={"slip " + s.look} style={style}>
             {s.open ? <button data-strip={step} onClick={s.open}>{s.face}</button> : <div className="slip-face">{s.face}</div>}
           </li>;

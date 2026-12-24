@@ -10,7 +10,7 @@ const FIXED = ["--down", "--hw", "--gap", "--sw", "--x0", "--sx", "--sh2", "--st
 /** What the last section looked like, taken before React replaces it. */
 export type Left = {
   page: HTMLElement; vars: [string, string][]; scroll: number; inner: number; p: number; solo: boolean;
-  board: DOMRect; front?: DOMRect; box?: DOMRect;
+  board: DOMRect; side?: DOMRect; front?: DOMRect; box?: DOMRect;
   /** How far each thing in the wallet still was from its place. */
   rising: string[];
 };
@@ -21,7 +21,7 @@ export function depart(): Left | null {
   copy.querySelectorAll(".wake").forEach(x => x.remove());
   return {
     page: copy, vars: FIXED.map(v => [v, now.getPropertyValue(v)]), scroll: scrollY, inner: board.scrollTop, p: +(zone?.style.getPropertyValue("--p") || 0), solo: !zone,
-    board: board.getBoundingClientRect(), front: one(".front", page)?.getBoundingClientRect(), box: one(".wallet-box", page)?.getBoundingClientRect(),
+    board: board.getBoundingClientRect(), side: one(".side", page)?.getBoundingClientRect(), front: one(".front", page)?.getBoundingClientRect(), box: one(".wallet-box", page)?.getBoundingClientRect(),
     rising: [...page.querySelectorAll(".l1>*")].map(x => getComputedStyle(x).translate),
   };
 }
@@ -61,7 +61,7 @@ export function arrive(left: Left | null, way: 1 | -1) {
   stage.append(left.page); inside.append(stage);
   if (forward) inside.append(shade); else inside.prepend(shade);
   stage.scrollTop = left.scroll;
-  const old = one(".board", left.page)!, oldBar = one(".bar", left.page), oldHero = one(".hero", left.page);
+  const old = one(".board", left.page)!, oldBar = one(".bar", left.page), oldHero = one(".hero", left.page), side = one(".side", page), oldSide = one(".side", left.page);
   old.scrollTop = left.inner;
   const at = old.getBoundingClientRect(), dx = left.board.left - at.left, dy = left.board.top - at.top;
   // Scrolled far down, only the part in sight goes: a sheet with its corners where the screen starts.
@@ -81,7 +81,7 @@ export function arrive(left: Left | null, way: 1 | -1) {
       if (big) { over(now, now.height); play(board, [back, here]); if (!rises) dim([back, here]); }
       else { over({ left: 0, top, width: innerWidth }, innerHeight); dim([{}, {}]); }
     }
-    if (big && rises) (forward ? [old, oldHero] : [board, one(".hero", page)]).forEach(el => play(el, forward ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" }));
+    if (big && rises) (forward ? [old, oldHero, oldSide] : [board, one(".hero", page), side]).forEach(el => play(el, forward ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" }));
   } else {
     const w = innerWidth, near = w * .26, lift = now.top - top;
     if (forward) {
@@ -94,6 +94,15 @@ export function arrive(left: Left | null, way: 1 | -1) {
       play(old, [by(dx, dy), by(dx + w, dy + lift)]);
       play(board, [by(-near, -lift), by(0, 0)]); dim([by(-near, -lift), by(0, 0)]);
     }
+  }
+
+  // The block under the wallet stays, at its new height, and only changes what it says.
+  if (side && oldSide && left.side && !rises) {
+    const lag = left.side.top - side.getBoundingClientRect().top, was = left.side.top - oldSide.getBoundingClientRect().top;
+    play(side, [by(0, lag), by(0, 0)]);
+    play(oldSide, [by(0, was), by(0, was - lag)]);
+    play(oldSide, [{ opacity: 1 }, { opacity: 0 }], { duration: 130, easing: "ease-out" });
+    play(side.firstElementChild, [{ opacity: 0, ...by(0, 10 * way) }, { opacity: 1, ...by(0, 0) }], { duration: 280, delay: 40 });
   }
 
   // The title: the old one goes at once, the new one comes from the same side as the sheet.

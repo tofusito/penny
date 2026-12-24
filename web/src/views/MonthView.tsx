@@ -4,6 +4,7 @@ import { Art, Coin, Icon } from "../art";
 import type { Category, Month, NetWorth, Payment, Settings } from "../contract";
 import { byMoney, cap, eur, hidden, monthName, NAME, shiftMonth, today } from "../format";
 import { Page, Wallet } from "../frame";
+import { useRoomy } from "../layers";
 import { Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { isOver } from "./Bubbles";
 import { cardSlip, CardSheet } from "./cards";
@@ -43,15 +44,18 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
   const balance = now && main && account ? { name: main.name, cents: account.value_cents } : null;
   const waiting = now && ((!settings.data && !settings.error) || (!!main && !worth.data && !worth.error));
   const wallet = purse(m, month, balance, waiting), slips = m ? cards.map(c => cardSlip(m, c, () => setShown(c.last4))) : [];
+  // Under the wallet, what the sheet beside it is not already showing.
+  const roomy = useRoomy(), spent = m ? byMoney(m.pockets.filter(p => p.count > 0)) : [];
+  const side = roomy && m && <div className={"month" + (stale ? " stale" : "")}>{view === "historial" && spent.length ? <Where used={spent} /> : <Latest m={m} setOpen={setOpen} see={see} aside />}</div>;
   return (
-    <Page ctx={ctx} mini={m ? wallet.cents : null} hero={<Wallet {...wallet} slips={slips} />}
+    <Page ctx={ctx} side={side} mini={m ? wallet.cents : null} hero={<Wallet {...wallet} slips={slips} />}
       left={view === "historial" ? <h1 tabIndex={-1}>Pagos</h1> : <><h1 className="sr" tabIndex={-1}>{TITLE[view]}</h1><MonthPicker month={month} setMonth={setMonth} /></>}>
       <nav className="seg" aria-label="Vistas del mes">{SPENDING.map(([v, label]) => <a key={v} href={"#/" + v} aria-current={view === v ? "page" : undefined}>{label}</a>)}</nav>
       {view === "historial" ? <History key={sub ?? ""} ctx={ctx} search={sub ?? ""} setOpen={setOpen} /> : <>
         {error && <Failure text={error} retry={reload} />}
         {m && settings.error && <Failure text={settings.error} retry={settings.reload} />}
         {!m ? !error && <Loading /> : <div className={"month" + (stale ? " stale" : "")}>
-          {view === "mes" ? <Overview m={m} than={balance || m.left_cents !== null ? compared(m) : null} setOpen={setOpen} see={see} /> : <Pockets m={m} />}
+          {view === "mes" ? <Overview m={m} than={balance || m.left_cents !== null ? compared(m) : null} setOpen={setOpen} see={see} roomy={roomy} /> : <Pockets m={m} />}
         </div>}
       </>}
       {m && pocket && <PocketSheet key={pocket} id={pocket} m={m} onClose={back} setOpen={setOpen} />}
@@ -101,8 +105,39 @@ export function Share({ of, cents, top, over, children, onClick, href }: { of: C
 
 export const countOf = (n: number) => (n === 0 ? "Sin pagos" : n === 1 ? "Un pago" : `${n} pagos`);
 
-function Overview({ m, than, setOpen, see }: { m: Month; than: string | null; setOpen: (o: Opened) => void; see: (p: Payment) => void }) {
-  const used = byMoney(m.pockets.filter(p => p.count > 0)), latest = m.payments.slice(0, 6);
+type Used = Month["pockets"];
+function Where({ used }: { used: Used }) {
+  return (
+    <section className="block" aria-labelledby="where">
+      <h2 id="where">En qué se te va</h2>
+      <ul className="rows">{used.map(p => {
+        const over = isOver({ spent: p.spent_cents, cap: p.cap_cents });
+        return <Share key={p.category ?? "none"} of={p.category} cents={p.spent_cents} top={p.cap_cents ?? used[0].spent_cents} over={over} href={`#/mes/${p.category ?? "sin"}`}>
+          {p.cap_cents === null || hidden() ? countOf(p.count) : over ? `Pasa ${eur(p.spent_cents - p.cap_cents)} del tope` : `Quedan ${eur(p.cap_cents - p.spent_cents)}`}
+        </Share>;
+      })}</ul>
+    </section>
+  );
+}
+
+const Nothing = ({ m, setOpen }: { m: Month; setOpen: (o: Opened) => void }) => (
+  <Empty art={<Coin />} title={`Nada apuntado en ${monthName(m.month)}`}><p>Los pagos del iPhone aparecen solos. Si falta alguno, apúntalo tú.</p><button className="btn pri" onClick={() => setOpen({ mode: "new" })}>Añadir un pago</button></Empty>
+);
+
+/** `aside`: under the wallet, where the list scrolls on its own and the way to the rest stays on top. */
+function Latest({ m, setOpen, see, aside = false }: { m: Month; setOpen: (o: Opened) => void; see: (p: Payment) => void; aside?: boolean }) {
+  const latest = m.payments.slice(0, aside ? 15 : 6), all = <a className="link" href="#/historial">Ver todos<span className={aside ? "sr" : undefined}> los pagos</span></a>;
+  return (
+    <section className="block" aria-labelledby="latest">
+      {aside ? <div className="block-head"><h2 id="latest">Últimos pagos</h2>{latest.length > 0 && all}</div> : <h2 id="latest">Últimos pagos</h2>}
+      {latest.length ? <><ul className="rows">{latest.map(p => <Row key={p.id} p={p} date onOpen={see} />)}</ul>{!aside && <div>{all}</div>}</>
+        : aside ? <p className="meta">Aquí irán saliendo los pagos del mes.</p> : <Nothing m={m} setOpen={setOpen} />}
+    </section>
+  );
+}
+
+function Overview({ m, than, setOpen, see, roomy }: { m: Month; roomy: boolean; than: string | null; setOpen: (o: Opened) => void; see: (p: Payment) => void }) {
+  const used = byMoney(m.pockets.filter(p => p.count > 0));
   return (
     <>
       {m.review_count > 0 && <ul className="rows"><li><a className="row to-review" href="#/revisar">
@@ -112,20 +147,8 @@ function Overview({ m, than, setOpen, see }: { m: Month; than: string | null; se
         <Icon of="right" />
       </a></li></ul>}
       {(than || m.income_cents > 0) && <div>{than && <p className="facts-line">{than}</p>}{m.income_cents > 0 && <p className="facts-line in">Han entrado {eur(m.income_cents)}</p>}</div>}
-      {used.length > 0 && <section className="block" aria-labelledby="where">
-        <h2 id="where">En qué se te va</h2>
-        <ul className="rows">{used.map(p => {
-          const over = isOver({ spent: p.spent_cents, cap: p.cap_cents });
-          return <Share key={p.category ?? "none"} of={p.category} cents={p.spent_cents} top={p.cap_cents ?? used[0].spent_cents} over={over} href={`#/mes/${p.category ?? "sin"}`}>
-            {p.cap_cents === null || hidden() ? countOf(p.count) : over ? `Pasa ${eur(p.spent_cents - p.cap_cents)} del tope` : `Quedan ${eur(p.cap_cents - p.spent_cents)}`}
-          </Share>;
-        })}</ul>
-      </section>}
-      <section className="block" aria-labelledby="latest">
-        <h2 id="latest">Últimos pagos</h2>
-        {latest.length ? <><ul className="rows">{latest.map(p => <Row key={p.id} p={p} date onOpen={see} />)}</ul><div><a className="link" href="#/historial">Ver todos los pagos</a></div></>
-          : <Empty art={<Coin />} title={`Nada apuntado en ${monthName(m.month)}`}><p>Los pagos del iPhone aparecen solos. Si falta alguno, apúntalo tú.</p><button className="btn pri" onClick={() => setOpen({ mode: "new" })}>Añadir un pago</button></Empty>}
-      </section>
+      {used.length > 0 && <Where used={used} />}
+      {!roomy ? <Latest m={m} setOpen={setOpen} see={see} /> : !m.payments.length && <Nothing m={m} setOpen={setOpen} />}
       {m.plan.salary_cents !== null && m.allowance_cents !== null ? <Split m={m} />
         : <p className="meta">Si quieres ver también cuánto te queda, <a href="#/ajustes">pon tu nómina en Ajustes</a>.</p>}
     </>

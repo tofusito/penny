@@ -425,7 +425,7 @@ dl:not(.legend){display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 1
   .icon-btn:not(.shut):hover{background:color-mix(in srgb,var(--fg) 8%,transparent)}.toast .icon-btn:hover{background:transparent}
   .btn.pri:hover{background:color-mix(in srgb,var(--pri) 88%,var(--on-pri))}
   a.bubble:hover .bubble-art{transform:translateY(-3px)}
-  .wallet-box:not(.out):has(.front-btn:hover,.mouth:hover) .slip{translate:0 calc(-6px - var(--i)*6px)}
+  .wallet-box:not(.out):has(.front-btn:hover,.mouth:hover) .slip{translate:0 calc(-10px - var(--i)*var(--peek))}
   .out .slip:hover{translate:0 -6px}
   button.strip:hover{translate:0 -6px}button.slot:hover .fill{background:var(--accent)}
 }
@@ -440,6 +440,7 @@ dl:not(.legend){display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 1
 @media (min-width:900px){
   :root{--hw:clamp(350px,30vw + 60px,440px);--gap:clamp(24px,5vw,88px);--sw:min(600px,100vw - 136px - var(--hw) - var(--gap));--x0:calc(104px + (100vw - 104px - var(--hw) - var(--gap) - var(--sw))/2);--sx:calc(var(--x0) + var(--hw) + var(--gap));--sh2:min(720px,100dvh - 48px);--st:calc((100dvh - var(--sh2))/2);--pad:32px;--hero:400px}
   :root[data-solo]{--sw:min(640px,100vw - 168px);--sx:calc(104px + (100vw - 104px - var(--sw))/2);--x0:var(--sx);--hw:var(--sw)}
+  :root[data-side]{--hw:clamp(350px,30vw + 48px,480px);--gap:clamp(24px,2.8vw,40px);--sw:min(760px,40vw + 104px,100vw - 136px - var(--hw) - var(--gap));--sh2:min(1100px,100dvh - 64px)}
   html,html.layered{background:var(--page)}
   .world{height:100dvh;overflow:hidden}
   .bar{position:fixed;left:var(--x0);top:var(--st);width:var(--hw);height:44px;margin:0;padding:0 24px}.bar::before,.mini{display:none}
@@ -450,6 +451,13 @@ dl:not(.legend){display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 1
   .wallet-box{height:460px}.layer{transition:translate .3s var(--out)}
   .l0{translate:calc(var(--mx,0)*-6px) calc(var(--my,0)*-6px)}.l1{translate:calc(var(--mx,0)*5px) calc(var(--my,0)*5px)}.l2{translate:calc(var(--mx,0)*14px) calc(var(--my,0)*14px)}
   .board{position:fixed;left:var(--sx);top:var(--st);width:var(--sw);height:var(--sh2);min-height:0;padding:24px var(--pad) 40px;border-radius:28px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--fg) 22%,transparent) transparent;box-shadow:0 24px 48px -24px rgb(var(--sh)/.35),0 0 0 1px var(--line);transform:scale(calc(1 - var(--v)*.07));transition:transform .46s var(--drawer)}
+  /* With room, a block of its own under the wallet. It gives way when the wallet opens. */
+  .sided .hero,.sided .hero.taller{top:calc(var(--st) + 16px)}
+  .side{position:fixed;z-index:1;left:var(--x0);width:var(--hw);top:calc(var(--st) + 392px);bottom:var(--st);display:grid;grid-template-columns:minmax(0,1fr);padding:24px 28px;border-radius:28px;background:var(--bg);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--fg) 22%,transparent) transparent;box-shadow:0 24px 48px -24px rgb(var(--sh)/.35),0 0 0 1px var(--line);transform:translateY(var(--down));transition:transform .5s var(--drawer)}
+  .side.lower{top:calc(var(--st) + 456px)}
+  .side{grid-template-rows:1fr}.side>.month{align-content:start}.side .block-head,.side .purpose{margin-block:-8px}
+  .side>.month:has(>.evolution){align-content:stretch;max-height:520px}.side .evolution{align-content:stretch;grid-template-rows:auto auto minmax(110px,1fr)}.side .plot{height:auto}.side .plot svg{position:absolute;inset:0}
+  html:not(.seen) .side{animation:lift .6s var(--drawer) both}
   .solo .board{margin:0;padding-top:76px}.solo .bar{z-index:4}
   .solo .bar~.board{scroll-padding-top:76px}
   .layered .world,.layered:not(.pulling) .world{clip-path:none;transform:none;transition:none}

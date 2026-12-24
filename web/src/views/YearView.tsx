@@ -4,7 +4,7 @@ import { Art, Icon } from "../art";
 import type { Category, Merchant, Year } from "../contract";
 import { byMoney, CATEGORIES, cap, eur, hidden, merchantName, monthName, NAME, today } from "../format";
 import { Page, Wallet } from "../frame";
-import { Sheet } from "../layers";
+import { Sheet, useRoomy } from "../layers";
 import { Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { countOf as payments, Share } from "./MonthView";
 
@@ -17,9 +17,12 @@ export function YearView({ ctx, year, setYear, setMonth, open, back }: { ctx: Ct
   const last = +today().slice(0, 4), first = !data || year <= data.first_year;
   const key = open === "sin" ? "none" as const : CATEGORIES.find(c => c === open) ?? null;
   const see = (month: string) => { setMonth(month); location.hash = "#/mes"; };
+  const roomy = useRoomy();
   const label = data && data.spent_cents < 0 && !hidden() ? "Te han devuelto" : (data?.year ?? year) === last ? "Llevas gastado este año" : `Gastaste en ${data?.year ?? year}`;
   return (
-    <Page ctx={ctx} mini={data ? Math.abs(data.spent_cents) : null} taller left={<>
+    <Page ctx={ctx} side={roomy && data && <div className={"month" + (stale ? " stale" : "")}>
+      {data.merchants.length ? <Shops key={year} shops={data.merchants} /> : <section className="block"><h2>Por comercio</h2><p className="meta">Aquí verás en qué comercios gastas más.</p></section>}
+    </div>} mini={data ? Math.abs(data.spent_cents) : null} taller left={<>
       <h1 className="sr" tabIndex={-1}>Tu año</h1>
       <div className="months years">
         <button className="icon-btn" aria-label="Año anterior" aria-disabled={first} onClick={() => !first && setYear(year - 1)}><Icon of="left" /></button>
@@ -40,7 +43,7 @@ export function YearView({ ctx, year, setYear, setMonth, open, back }: { ctx: Ct
             </Share>)}</ul>
           </section>
           <Figures data={data} by={m => m.spent_cents} see={see} />
-          <Shops key={year} shops={data.merchants} />
+          {!roomy && <Shops key={year} shops={data.merchants} />}
         </div>
       )}
       {data && key && <Part key={key} data={data} of={key} onClose={back} see={month => { setMonth(month); location.hash = `#/bolsillos/${open}`; }} />}
