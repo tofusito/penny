@@ -15,9 +15,31 @@ Payments arrive from your iPhone and from your assistants; you see what you have
 - **Nothing is lost:** a notice that cannot be read is kept for you to complete.
 - **Month and year:** by category and by shop, against the month before. Your salary is optional: add it to see what is left.
 - **Savings and investments, apart:** your accounts and holdings, what your card payments have taken from each account since you last read its balance, and how each evolves. Holdings are split into funds, stocks and gold, and well-known companies carry their logo.
-- **Your cards:** what each one has spent this month, and its payments.
+- **Your cards:** what each one has spent this month, and its payments. The wallet also says what the account linked to your first debit card holds.
 
 It never moves money.
+
+## See it move
+
+| Your month and your cards | Answering what is in doubt |
+|:-:|:-:|
+| <img src="docs/images/wallet.gif" width="360" alt="The wallet counts up to what is left this month, opens to show three cards, one card comes out with its payments, and spending turns into bubbles by category."> | <img src="docs/images/review.gif" width="360" alt="A queue of questions: two notices are the same payment, a suggested category is accepted, and a payment in pounds gets its amount in euros."> |
+
+The year, investments and savings:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/more-dark.png">
+  <img src="docs/images/more-light.png" alt="Three phone screens of Penny: the year with one strip per month, investments with their evolution, and savings with goals. All data is made up.">
+</picture>
+
+On a computer:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.png">
+  <img src="docs/images/desktop-light.png" alt="Penny on a wide screen: the wallet on the left and spending by category on the right. All data is made up.">
+</picture>
+
+Every figure, shop and card in these pictures is made up.
 
 ## Built for assistants
 
