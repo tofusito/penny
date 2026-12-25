@@ -6,7 +6,7 @@
     background: color-mix(in srgb, var(--fg) 5%, transparent);
   }
   .to-review:hover {
-    background: var(--card);
+    background: color-mix(in srgb, var(--card) 95%, var(--fg));
   }
   .icon-btn:not(.shut):hover {
     background: color-mix(in srgb, var(--fg) 8%, transparent);

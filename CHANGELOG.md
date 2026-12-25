@@ -1,6 +1,12 @@
 # Changelog
 
-Versions follow [Semantic Versioning](https://semver.org). A new major version means that upgrading needs something from you.
+Penny is in beta. Earlier tags from v1.0.0 through v1.3.0 also refer to beta builds. Their original names still work.
+
+## 1.3.0-beta - 2026-12-25
+
+- The month shows how many payments need review. Accept a suggested category once or save it for future payments at that shop. Focus moves to the next question.
+- GitHub now marks every release as a prerelease. The existing tags and download links are unchanged.
+- Two separate charges of the same amount in one email now stay separate when the first reading missed the amount. Previously recorded payments are unchanged.
 
 ## 1.3.0 - 2026-12-25
 

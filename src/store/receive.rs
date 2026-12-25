@@ -345,9 +345,15 @@ fn route_email(c: &Connection, by: Agent, i: &PaymentIn, p: &Row, keys: &EmailKe
                     attach: !holds(id, Some(&keys.key))?,
                 });
             }
-            // The other agent could not read the amount then: this reading fills it.
+            // An unread receipt can take its first complete key, but cannot stand in for another item.
             let unread = format!("{}|?", p.kind.as_str());
             for r in known.iter().filter(|r| r.1 == unread) {
+                if known
+                    .iter()
+                    .any(|receipt| receipt.0 == r.0 && !receipt.1.ends_with("|?"))
+                {
+                    continue;
+                }
                 let id = follow(c, r.0)?;
                 let o = get(c, id)?.ok_or_else(Error::internal)?;
                 if o.amount_cents.is_none()

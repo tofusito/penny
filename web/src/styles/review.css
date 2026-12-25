@@ -92,7 +92,7 @@
   padding: 6px 16px;
   background: var(--card);
 }
-.last .btn[aria-pressed="true"] {
+.last .btn.pri {
   background: var(--pri);
   color: var(--on-pri);
 }
@@ -131,24 +131,24 @@
 }
 .case-top {
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
-  gap: 4px 14px;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 0 12px;
   align-items: center;
   padding: 16px;
   border-radius: 18px;
   background: var(--c);
 }
 .case-top .art {
-  width: 56px;
-  height: 56px;
+  width: 48px;
+  height: 48px;
   grid-row: 1/3;
 }
 .case-top div {
   display: grid;
   min-width: 0;
 }
-.case-top .meta {
-  color: var(--fg);
+.case-top time {
+  font-size: 14px;
 }
 .case-top b,
 .last b,
@@ -160,7 +160,8 @@
 }
 .case strong {
   grid-column: 2;
-  font-size: clamp(22px, 8vw, 32px);
+  font-size: clamp(22px, 7vw, 28px);
+  overflow-wrap: anywhere;
   font-weight: 700;
 }
 .choices {
@@ -197,6 +198,14 @@
   grid-column: auto;
   font-variant-numeric: tabular-nums;
 }
+.suggested {
+  display: grid;
+  gap: 4px;
+}
+.remember {
+  min-height: 44px;
+  font-size: 14px;
+}
 .proposal {
   justify-content: flex-start;
   gap: 14px;
@@ -211,6 +220,10 @@
 }
 .proposal > span {
   display: grid;
+}
+.proposal > .ico {
+  flex: none;
+  margin-inline-start: auto;
 }
 .proposal b {
   font-size: 20px;

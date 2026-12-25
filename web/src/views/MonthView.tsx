@@ -336,14 +336,19 @@ function Overview({
         <ul className="rows">
           <li>
             <a className="row to-review" href="#/revisar">
-              <span className="count">{m.review_count}</span>
+              <span className="count" aria-hidden="true">
+                {m.review_count}
+              </span>
               <span className="row-main">
-                <b>{m.review_count === 1 ? "Una cosa por revisar" : "Cosas por revisar"}</b>
-                <span className="meta">
-                  {m.uncounted_cents > 0
-                    ? `${eur(m.uncounted_cents)} de ${monthName(m.month)} sin contar`
-                    : "Se resuelven con un toque"}
-                </span>
+                <b>
+                  <span className="sr">{m.review_count} </span>
+                  {m.review_count === 1 ? "Pago por revisar" : "Pagos por revisar"}
+                </b>
+                {m.uncounted_cents > 0 && !hidden() && (
+                  <span className="meta">
+                    {eur(m.uncounted_cents)} de {monthName(m.month)} sin contar
+                  </span>
+                )}
               </span>
               <Icon of="right" />
             </a>

@@ -6,7 +6,7 @@ on:
   pull_request:
 permissions:
   contents: read
-# main publishes `latest`; a tag such as v1.0.0 publishes that version and its release.
+# main publishes `latest`; a tag such as v1.3.0-beta publishes that version and its release.
 env:
   TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
   PREFIX: ${{ github.ref_type == 'tag' && format('{0}-', github.ref_name) || '' }}
@@ -60,5 +60,5 @@ jobs:
       - run: | # the notes are that version's part of CHANGELOG.md
           awk -v v="## ${TAG#v} " 'index($0, "## ") == 1 { on = index($0, v) == 1; next } on' CHANGELOG.md > notes.md
           grep -q . notes.md
-          gh release create "$TAG" --verify-tag --title "Penny ${TAG#v}" --notes-file notes.md
+          gh release create "$TAG" --prerelease --verify-tag --title "Penny ${TAG#v}" --notes-file notes.md
         env: { GH_TOKEN: "${{ github.token }}" }

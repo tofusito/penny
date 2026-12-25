@@ -1,6 +1,8 @@
-# Penny
+# Penny · Beta
 
-**Personal expenses that your assistants fill in and only you decide.** Self-hosted, one small container, no bank login.
+**Review the payments that need your attention.** Penny collects payment notices from your iPhone and assistants and groups them by month. It runs in one self-hosted container without a bank login.
+
+[Beta releases](https://github.com/tofusito/penny/releases) · [What changed](CHANGELOG.md) · [Installation](#install)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
@@ -92,7 +94,7 @@ docker compose up -d --build
 
 Open `http://<your-server>:8080`. The build runs the tests: if they fail, there is no image.
 
-To stay on a numbered version instead of the latest code, run `git checkout v1.0.0` before the last line. What each one brings is in the [changelog](CHANGELOG.md).
+To pin a beta, run `git checkout v1.3.0-beta` before the last line. The `latest` image follows `main` and is also a beta.
 
 ### Your cards
 

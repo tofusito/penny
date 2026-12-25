@@ -280,6 +280,7 @@ export const Coin = () => (
 
 const PATH = {
   review: "M4 5h16v14H4zM8 12l3 3 5-6",
+  check: "M5 12l4 4L19 6",
   month: "M4 7a2 2 0 012-2h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2zM4 10h16M8 3v4M16 3v4",
   settings: "M4 7h10M18 7h2M4 17h4M12 17h8M16 4v6M10 14v6",
   pay: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9.500 8h5M9.500 12h5",

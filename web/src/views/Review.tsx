@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "../api";
-import { Art, Coin } from "../art";
+import { Art, Coin, Icon } from "../art";
 import type { Category, Issue, Payment, Resolution, Settings, Year } from "../contract";
 import {
   inCash,
@@ -18,6 +18,7 @@ import {
   NAME,
   plain,
   received,
+  shortDate,
   SOURCE,
   time,
   today,
@@ -88,21 +89,23 @@ export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => voi
   // After answering, focus moves to the next question.
   const heading = useRef<HTMLHeadingElement>(null);
   const card = useRef<HTMLElement>(null);
+  const deck = useRef<HTMLDivElement>(null);
   const seen = useRef("");
   const key = p ? `${p.id}-${issue}` : "";
   // eslint-disable-next-line react-hooks/refs -- order is written once, during render, above
   const ready = data && (settings.data || settings.error) && order.current;
   useEffect(() => {
     if (!ready) return;
-    if (seen.current && key !== seen.current)
-      (heading.current ?? document.querySelector<HTMLElement>("main h1"))?.focus({ preventScroll: true });
+    if (seen.current && key !== seen.current) {
+      // The desktop sheet scrolls independently; on phones the document scrolls.
+      deck.current?.closest(".board")?.scrollTo({ top: 0, behavior: "instant" });
+      window.scrollTo({ top: 0, behavior: "instant" });
+      (heading.current ?? deck.current?.querySelector<HTMLElement>(".empty h2"))?.focus({ preventScroll: true });
+    }
     seen.current = key || "done";
     // eslint-disable-next-line react-hooks/refs, react-hooks/exhaustive-deps -- run only when the question changes or the view becomes ready
   }, [key, !ready]);
-  const show = (id: number) => {
-    setAt(id);
-    scrollTo(0, 0);
-  };
+  const show = (id: number) => setAt(id);
   const rest = data?.filter(x => x !== p) ?? [];
   const short = rest.length > 6 && !all;
 
@@ -119,7 +122,7 @@ export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => voi
       }
     >
       {error && <Failure text={error} retry={reload} />}
-      <div className="deck">
+      <div className="deck" ref={deck}>
         {answered && data && !data.some(x => x.id === answered.p.id) && (
           <Last
             key={answered.p.id}
@@ -137,7 +140,7 @@ export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => voi
         {!ready ? (
           !error && <Loading />
         ) : !p || !issue ? (
-          <Empty art={<Coin />} title="Todo al día">
+          <Empty art={<Coin />} title="Todo al día" focusable>
             <p>No hay nada que revisar.</p>
             <a className="btn" href="#/mes">
               Volver al mes
@@ -146,20 +149,21 @@ export function Review({ ctx, setOpen }: { ctx: Ctx; setOpen: (o: Opened) => voi
         ) : (
           <div className={"stacked" + (rest.length > 1 ? " three" : rest.length ? " two" : "")}>
             <article key={key} ref={card} className={`case c-${look(p)}`} aria-labelledby="ask">
-              <div className="case-top">
+              <div className="case-top" id={`payment-${p.id}`}>
                 <Art of={look(p)} />
                 <div>
                   <b>{merchantName(p)}</b>
-                  <span>
-                    {dayTitle(p.occurred_at)} {time(p.occurred_at)}
-                  </span>
+                  <time dateTime={p.occurred_at}>
+                    {shortDate(p.occurred_at)}
+                    {time(p.occurred_at) && ` · ${time(p.occurred_at)}`}
+                  </time>
                 </div>
                 <strong>
                   {look(p) === "in" && p.eur_cents !== null ? "+" : ""}
                   {total(p)}
                 </strong>
               </div>
-              <h2 id="ask" ref={heading} tabIndex={-1}>
+              <h2 id="ask" ref={heading} tabIndex={-1} aria-describedby={`payment-${p.id}`}>
                 {together(p, settings.data) ? "¿Cómo lo apunto?" : ASK[issue]}
               </h2>
               <Answer
@@ -249,8 +253,8 @@ function Last({
     });
   if (of.same)
     return (
-      <div className="last" role="status">
-        <p>
+      <div className="last">
+        <p role="status">
           <b>{merchantName(of.p)}</b>
           <span>Era el mismo: cuenta una sola vez</span>
         </p>
@@ -261,10 +265,10 @@ function Last({
   const card = p && settings?.cards.find(c => c.last4 === p.card_last4)?.name;
   const how = card ? `, con ${card}` : p && inCash(p) ? ", en efectivo" : "";
   return (
-    <div className={`last c-${p ? look(p) : "none"}`} role="status">
+    <div className={`last c-${p ? look(p) : "none"}`}>
       {p && (
         <>
-          <p>
+          <p role="status">
             <b>{merchantName(p)}</b>
             <span>
               {p.counts
@@ -278,7 +282,7 @@ function Last({
           <div>
             {p.counts && p.category && p.merchant && settings && (
               <button
-                className="btn"
+                className={always ? "btn pri" : "btn"}
                 aria-pressed={always}
                 aria-disabled={busy}
                 aria-label={`Siempre ${p.merchant} en ${NAME[p.category]}`}
@@ -291,7 +295,8 @@ function Last({
                   })
                 }
               >
-                Siempre así
+                {always && <Icon of="check" />}
+                {always ? "Regla guardada" : "Siempre así"}
               </button>
             )}
             {p.excluded === "person" ? (
@@ -394,7 +399,7 @@ function Answer({
       });
   };
   const tap = (body: Resolution) => guarded(() => send(body));
-  const saveBoth = (last4: string | null, category: Category) =>
+  const saveBoth = (last4: string | null, category: Category, remember: boolean) =>
     guarded(async () => {
       try {
         if (!cardSaved) {
@@ -402,7 +407,7 @@ function Answer({
           setPicked(last4);
           setCardSaved(true);
         }
-        await post({ issue: "category", category, remember: false });
+        await post({ issue: "category", category, remember });
       } catch (e) {
         if (gone(e)) return already();
         throw e;
@@ -414,10 +419,10 @@ function Answer({
     if (!both) return tap({ issue: "card", card_last4: last4 });
     setPicked(last4);
   };
-  const pickPocket = (category: Category) => {
+  const pickPocket = (category: Category, remember = false) => {
     if (shut) return;
-    if (!both) return tap({ issue: "category", category, remember: false });
-    saveBoth(card, category);
+    if (!both) return tap({ issue: "category", category, remember });
+    saveBoth(card, category, remember);
   };
   const choice = (label: ReactNode, body: Resolution, cls = "") => (
     <button className={"btn " + cls} aria-disabled={shut} onClick={() => tap(body)}>
@@ -432,6 +437,8 @@ function Answer({
   const texts = p.receipts.filter(r => r.text);
 
   const proposed = p.proposal?.category;
+  const canRemember =
+    !!p.merchant.trim() && settings && !settings.rules.some(rule => plain(rule.merchant) === plain(p.merchant));
   const pressed = (on: boolean) => (both ? { "aria-pressed": on } : {});
   const ways = [
     ...(settings?.cards ?? []).map(c => ({ last4: c.last4 as string | null, name: c.name, face: <MiniCard c={c} /> })),
@@ -463,13 +470,21 @@ function Answer({
   const pockets = (
     <>
       {proposed && (
-        <button className="btn pri proposal" aria-disabled={shut} onClick={() => pickPocket(proposed)}>
-          <Art of={proposed} />
-          <span>
-            <b>{NAME[proposed]}</b>
-            <span>Lo propone tu asistente</span>
-          </span>
-        </button>
+        <div className="suggested" role="group" aria-label={`Sugerencia: ${NAME[proposed]}`}>
+          <button className="btn pri proposal" aria-disabled={shut} onClick={() => pickPocket(proposed)}>
+            <Art of={proposed} />
+            <span>
+              <b>{NAME[proposed]}</b>
+              <span>Lo propone tu asistente</span>
+            </span>
+            <Icon of="check" />
+          </button>
+          {canRemember && (
+            <button className="btn remember" aria-disabled={shut} onClick={() => pickPocket(proposed, true)}>
+              Guardar y recordar para este comercio
+            </button>
+          )}
+        </div>
       )}
       <Picker
         order={order.filter(c => c !== proposed)}

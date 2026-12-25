@@ -33,4 +33,4 @@ python3 -I web/dev/flows.py http://127.0.0.1:4300
 
 ## Releasing
 
-Set the version in `Cargo.toml`, write its part in `CHANGELOG.md`, push to `main`, and when the checks pass push a tag such as `v1.0.0`. GitHub publishes the image and the release.
+Penny is in beta. Match the version in `Cargo.toml`, `Cargo.lock` and `CHANGELOG.md`. After checks pass on `main`, tag that commit with the same version prefixed by `v`, such as `v1.3.0-beta`. GitHub publishes the image and marks the release as a prerelease.

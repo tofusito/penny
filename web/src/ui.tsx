@@ -59,10 +59,20 @@ export const Loading = () => (
     Cargando
   </div>
 );
-export const Empty = ({ art, title, children }: { art: ReactNode; title: string; children?: ReactNode }) => (
+export const Empty = ({
+  art,
+  title,
+  children,
+  focusable,
+}: {
+  art: ReactNode;
+  title: string;
+  children?: ReactNode;
+  focusable?: boolean;
+}) => (
   <div className="empty">
     <div className="empty-art">{art}</div>
-    <h2>{title}</h2>
+    <h2 tabIndex={focusable ? -1 : undefined}>{title}</h2>
     {children}
   </div>
 );
