@@ -105,3 +105,22 @@ CREATE TABLE IF NOT EXISTS transfers(
   on_day TEXT, at TEXT NOT NULL, at_utc INTEGER, deleted INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 CREATE TABLE IF NOT EXISTS dismissed_due(key TEXT PRIMARY KEY) STRICT;
+
+-- The house: shared bills, read by nothing else (see store/house.rs). Additive: an older server ignores it.
+CREATE TABLE IF NOT EXISTS house_pots(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+  monthly_cents INTEGER NOT NULL CHECK(monthly_cents >= 0), day INTEGER NOT NULL CHECK(day BETWEEN 1 AND 28),
+  -- The last reading, with the bills noted since and the monthly money already settled into it.
+  cents INTEGER NOT NULL,
+  -- The day of that reading, and the last month (year*12+month-1) whose money is already in `cents`.
+  read_on TEXT NOT NULL, through INTEGER NOT NULL
+) STRICT;
+-- Only the items the person has saved; the others have their defaults.
+CREATE TABLE IF NOT EXISTS house_items(
+  item TEXT PRIMARY KEY, pot_id INTEGER REFERENCES house_pots(id), every INTEGER NOT NULL, lag_months INTEGER NOT NULL
+) STRICT;
+-- One amount per month and item. `pot_id` is the pot it was first noted on.
+CREATE TABLE IF NOT EXISTS house_bills(
+  month TEXT NOT NULL, item TEXT NOT NULL, cents INTEGER NOT NULL CHECK(cents > 0),
+  pot_id INTEGER REFERENCES house_pots(id), PRIMARY KEY(month, item)
+) STRICT;

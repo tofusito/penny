@@ -1,4 +1,4 @@
-// Shared contract, v12. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
+// Shared contract, v13. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
 export type Category =
   | "casa"
   | "super"
@@ -311,4 +311,57 @@ export interface AccountEdit {
 export interface UnitsEdit {
   units: string;
   reason: "trade" | "correction" | "split";
+}
+
+/** The house: shared bills, apart from every other figure. */
+export type HouseKey =
+  | "mortgage"
+  | "food"
+  | "instalments"
+  | "community"
+  | "power"
+  | "gas"
+  | "internet"
+  | "gym"
+  | "water"
+  | "insurance"
+  | "property_tax"
+  | "waste";
+export interface HousePotEdit {
+  name: string;
+  /** What arrives by itself every month. */
+  monthly_cents: number;
+  /** 1 to 28. */
+  day: number;
+}
+export interface HousePotNew extends HousePotEdit {
+  /** What it holds now. */
+  cents: number;
+}
+export interface HousePot extends HousePotNew {
+  id: number;
+}
+export interface HouseItem {
+  key: HouseKey;
+  pot_id: number | null;
+  every: 1 | 2 | 3 | 6 | 12;
+  /** The bill is for consumption this many months earlier. */
+  lag_months: number;
+}
+export interface HouseBill {
+  key: HouseKey;
+  /** YYYY-MM, when it was charged. */
+  month: string;
+  cents: number;
+}
+export interface House {
+  today: string;
+  /** In the order they were made. */
+  pots: HousePot[];
+  /** The sum of the pots. */
+  total_cents: number;
+  /** All twelve, always in the same order. */
+  items: HouseItem[];
+  /** Oldest month first. */
+  bills: HouseBill[];
 }

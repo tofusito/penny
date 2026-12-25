@@ -225,6 +225,41 @@ async fn show_due(State(a): S, Path(k): Path<String>) -> Res<StatusCode> {
     store::dismiss_due(&a.db(), &k, false)?;
     Ok(StatusCode::NO_CONTENT)
 }
+async fn house(State(a): S) -> Res<Response> {
+    Ok(Json(store::house(&a.db(), a.now().today)?).into_response())
+}
+async fn save_bill(
+    State(a): S,
+    Path((month, item)): Path<(String, String)>,
+    Data(b): Data<Balance>,
+) -> Res<StatusCode> {
+    store::save_bill(&mut a.db(), a.now().today, &month, &item, b.cents)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn delete_bill(State(a): S, Path((month, item)): Path<(String, String)>) -> Res<StatusCode> {
+    store::delete_bill(&mut a.db(), a.now().today, &month, &item)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn new_pot(State(a): S, Data(p): Data<store::PotNew>) -> Res<Response> {
+    let id = store::create_pot(&mut a.db(), a.now().today, &p)?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
+}
+async fn edit_pot(State(a): S, Id(id): Id, Data(e): Data<store::PotEdit>) -> Res<StatusCode> {
+    store::edit_pot(&mut a.db(), a.now().today, id, &e)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn read_pot(State(a): S, Id(id): Id, Data(b): Data<Balance>) -> Res<StatusCode> {
+    store::read_pot(&mut a.db(), a.now().today, id, b.cents)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn delete_pot(State(a): S, Id(id): Id) -> Res<StatusCode> {
+    store::delete_pot(&mut a.db(), id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn house_items(State(a): S, Data(list): Data<Vec<store::HouseItem>>) -> Res<StatusCode> {
+    store::save_house_items(&mut a.db(), &list)?;
+    Ok(StatusCode::NO_CONTENT)
+}
 async fn settings(State(a): S) -> Res<Json<Value>> {
     let (cards, rules) = store::settings(&a.db())?;
     Ok(Json(
@@ -316,7 +351,8 @@ async fn delete_goal(State(a): S, Id(id): Id) -> Res<StatusCode> {
 
 /// After any change, today's balances are written down. A failure here never undoes what was saved.
 async fn keep_history(State(a): S, r: Request, next: Next) -> Response {
-    let change = r.method() != Method::GET;
+    // The house is apart from net worth: writing there writes down nothing else.
+    let change = r.method() != Method::GET && !r.uri().path().starts_with("/api/house/");
     let response = next.run(r).await;
     if change && response.status().is_success() {
         let today = a.now().today;
@@ -388,6 +424,15 @@ pub fn router(app: Arc<App>, web_dir: &str) -> Router {
         .route("/transfers/{id}", delete(delete_transfer))
         .route("/transfers/{id}/restore", post(restore_transfer))
         .route("/due/{key}/dismissed", put(dismiss_due).delete(show_due))
+        .route("/house", get(house))
+        .route(
+            "/house/bills/{month}/{item}",
+            put(save_bill).delete(delete_bill),
+        )
+        .route("/house/pots", post(new_pot))
+        .route("/house/pots/{id}", put(edit_pot).delete(delete_pot))
+        .route("/house/pots/{id}/reading", post(read_pot))
+        .route("/house/items", put(house_items))
         .route("/settings", get(settings))
         .route("/settings/cards", put(cards))
         .route("/rules", put(save_rule))

@@ -156,6 +156,83 @@ function networth(s, days) {
   return { today, total_cents, groups, accounts, history, transfers, goals: s.goals, free_cents, short_cents, available_cents: groups.daily + free_cents };
 }
 
+// The house keeps balances as plain figures here: noting takes a bill off, changing or removing gives it back.
+function homeRoute(h, method, path, body) {
+  const now = today.slice(0, 7),
+    no = error => [400, { error }];
+  let m;
+  const move = (b, by) => {
+    const p = h.pots.find(x => x.id === b.pot);
+    if (p) p.cents -= by;
+  };
+  if (!path)
+    return [
+      200,
+      {
+        today,
+        pots: h.pots,
+        total_cents: h.pots.reduce((t, p) => t + p.cents, 0),
+        items: h.items,
+        bills: [...h.bills]
+          .sort((a, b) => a.month.localeCompare(b.month))
+          .map(({ key, month, cents }) => ({ key, month, cents })),
+      },
+    ];
+  if ((m = path.match(/^\/bills\/(\d{4}-\d\d)\/(\w+)$/))) {
+    const [, month, key] = m,
+      item = h.items.find(i => i.key === key),
+      old = h.bills.find(b => b.key === key && b.month === month);
+    if (!item || month > now) return no("Ese recibo no se puede apuntar.");
+    if (method === "DELETE") {
+      if (old) {
+        move(old, -old.cents);
+        h.bills.splice(h.bills.indexOf(old), 1);
+      }
+      return [204];
+    }
+    if (!(body.cents > 0)) return no("Escribe un importe.");
+    if (old) {
+      move(old, body.cents - old.cents);
+      old.cents = body.cents;
+    } else {
+      const b = { key, month, cents: body.cents, pot: item.pot_id };
+      h.bills.push(b);
+      move(b, b.cents);
+    }
+    return [204];
+  }
+  const taken = id => h.pots.some(p => p.id !== id && p.name.toLowerCase() === body.name.toLowerCase());
+  if (path === "/pots") {
+    if (h.pots.length >= 6) return no("Seis cuentas es el máximo.");
+    if (taken()) return no("Ya hay una cuenta con ese nombre.");
+    const p = { id: Date.now(), name: body.name, monthly_cents: body.monthly_cents, day: body.day, cents: body.cents };
+    h.pots.push(p);
+    return [201, { id: p.id }];
+  }
+  if ((m = path.match(/^\/pots\/(\d+)(\/reading)?$/))) {
+    const p = h.pots.find(x => x.id === +m[1]);
+    if (!p) return [404, { error: "Esa cuenta ya no existe." }];
+    if (m[2]) {
+      p.cents = body.cents;
+      return [204];
+    }
+    if (method === "DELETE") {
+      if (h.items.some(i => i.pot_id === p.id) || h.bills.some(b => b.pot === p.id))
+        return [409, { error: "Hay recibos que salen de esta cuenta. Cámbialos antes." }];
+      h.pots.splice(h.pots.indexOf(p), 1);
+      return [204];
+    }
+    if (taken(p.id)) return no("Ya hay una cuenta con ese nombre.");
+    Object.assign(p, { name: body.name, monthly_cents: body.monthly_cents, day: body.day });
+    return [204];
+  }
+  if (path === "/items") {
+    h.items = body;
+    return [204];
+  }
+  return [404, { error: "No existe." }];
+}
+
 function route(s, method, url, body) {
   const path = url.pathname.slice(4), q = url.searchParams;
   const find = id => s.payments.find(p => p.id === +id);
@@ -315,6 +392,7 @@ function route(s, method, url, body) {
     s.cards = body.map(c => ({ account_id: s.cards.find(x => x.last4 === c.last4)?.account_id ?? null, by_bill: false, ...c })); return [204]; }
   if (path === "/rules" && method === "PUT") { rule(s, body.merchant, body.category); return [204]; }
   if ((m = path.match(/^\/rules\/(\d+)$/))) { s.rules = s.rules.filter(r => r.id !== +m[1]); return [204]; }
+  if (path === "/house" || path.startsWith("/house/")) return homeRoute(s.house, method, path.slice(6), body);
   return [404, { error: "No existe." }];
 }
 

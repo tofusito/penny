@@ -1,4 +1,6 @@
-# Contract v12
+# Contract v13
+
+v13 (2026-12-25): "The house", the shared bills of a home (see its section). New tables only; the database stays at version 5.
 
 v12 (2026-12-25): a payday puts a payroll in the balances, transfers between accounts, `account_id` and `until` in each payroll part, `Month.due`, and `mine_cents` in `registrar_pago` for FINO. New tables only; the database stays at version 5 (see "Payday and transfers").
 
@@ -292,3 +294,33 @@ Spending comes first; accounts and investments are apart and never show on openi
 
 Addresses: `#/mes`, `#/bolsillos`, `#/bolsillos/{id}`, `#/historial`, `#/historial/{search}`, `#/ano`, `#/ano/{id}`, `#/inversiones`, `#/ahorro`, `#/revisar`, `#/ajustes`. Old ones keep working: `#/inicio` and `#/gastos` open the month, `#/patrimonio` opens savings.
 A button hides every amount; the choice stays on that device.
+
+## The house
+
+Shared household money, apart from everything else: like the payroll, no payment, month, account, net worth, history, export to an assistant or MCP tool reads it or changes with it.
+
+- A **pot** is an account the home is paid from. The person names it. `monthly_cents` arrives by itself on `day` (1 to 28) of every month, Madrid time.
+- An **item** is one of twelve fixed things: `mortgage`, `food`, `instalments`, `community`, `power`, `gas`, `internet`, `gym`, `water`, `insurance`, `property_tax`, `waste`. Always all twelve, in this order. Defaults: `pot_id` null, `every` 1 (3 for `water`; 12 for `insurance`, `property_tax` and `waste`), `lag_months` 0.
+- A **bill** is what an item cost in a month: one amount per item and month, replaced when noted again. Noting is never required. The month is when it was charged; `lag_months` only says that it is for consumption that many months earlier.
+
+`GET /api/house` returns `House`, with every bill. The web app works out comparisons.
+
+| Method and path | Body | Answer |
+| --- | --- | --- |
+| `PUT /api/house/bills/{month}/{item}` | `{cents}`, more than 0 | 204 |
+| `DELETE /api/house/bills/{month}/{item}` | | 204, also when there is none |
+| `POST /api/house/pots` | `HousePotNew` | 201 `{id}` |
+| `PUT /api/house/pots/{id}` | `HousePotEdit` | 204 |
+| `POST /api/house/pots/{id}/reading` | `{cents}`, may be 0 or negative | 204 |
+| `DELETE /api/house/pots/{id}` | | 204. 409 when an item or a bill uses it |
+| `PUT /api/house/items` | `HouseItem[]`, all twelve | 204 |
+
+Refused with 400: a future month, an unknown item, amounts over the usual limit, an empty name or one over 40 characters, a repeated name, a seventh pot, `every` other than 1, 2, 3, 6 or 12, `lag_months` outside 0 to 12, an unknown `pot_id`.
+
+What a pot holds:
+
+1. A reading is the truth at that moment.
+2. After it, `monthly_cents` is added on each `day` that arrives strictly after the date of the reading, up to today.
+3. After it, noting a bill takes its amount off; changing it takes only the difference; removing it gives it back. Bills of a month before the month of the reading change nothing, since the bank already took them.
+4. A bill stays with the pot it was first noted on. An item without a pot is noted all the same and touches no balance.
+5. Changing `monthly_cents` or `day` counts from today: what already arrived stays, and one calendar month never brings the money twice.

@@ -338,7 +338,7 @@
     width: calc(var(--hw) - 88px);
   }
 }
-@media (min-width: 900px) and (max-height: 639px) {
+@media (min-width: 900px) and (max-height: 719px) {
   .tab {
     height: 48px;
     gap: 0;
@@ -371,8 +371,15 @@
   .bubble-name {
     font-size: 10.5px;
   }
-  .tab {
-    font-size: 11px;
+  /* Six places and the round button at 320: less margin, the same 12px labels. */
+  .nav {
+    left: calc(8px + var(--safe-l));
+    right: calc(8px + var(--safe-r));
+    padding: 0 4px;
+  }
+  .add {
+    width: 48px;
+    height: 48px;
   }
   .alloc label:nth-of-type(2),
   .alloc label:nth-of-type(3) {

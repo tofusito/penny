@@ -1,0 +1,831 @@
+/* "Casa": the house stands where the wallet does, and the sheet beside or over it lists the bills. */
+.h-page {
+  --h-room: #30415f;
+  --h-up: #b23a12;
+  --h-down: #1b7343;
+}
+@media (prefers-color-scheme: dark) {
+  .h-page {
+    --h-room: #384a6b;
+    --h-up: #ffa98a;
+    --h-down: #84d9a8;
+  }
+}
+dialog {
+  --h-up: #b23a12;
+  --h-down: #1b7343;
+}
+@media (prefers-color-scheme: dark) {
+  dialog {
+    --h-up: #ffa98a;
+    --h-down: #84d9a8;
+  }
+}
+
+.h-page .hero {
+  height: auto;
+  padding-top: 0;
+}
+.h-page .bar,
+.h-page .h-stage {
+  --focus: #a9c6ff;
+  color: #fff;
+}
+.h-page .bar::before {
+  background: linear-gradient(var(--wallet) 80%, transparent);
+}
+.h-stage {
+  position: relative;
+  padding: calc(68px + var(--safe-t)) calc(20px + var(--safe-r)) 0 calc(20px + var(--safe-l));
+  background: var(--wallet);
+}
+.h-stage.zoomed {
+  overflow: hidden;
+}
+.h-total {
+  padding-bottom: 16px;
+  transition: opacity 0.25s;
+}
+.h-stage.zoomed .h-total {
+  opacity: 0;
+}
+.h-total-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  font-size: 15px;
+  color: var(--wallet-mut);
+}
+.h-ghost,
+.h-light {
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 14px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.h-ghost {
+  color: #fff;
+  background: rgb(255 255 255 / 0.1);
+}
+.h-light {
+  background: #fff;
+  color: #182338;
+}
+.h-big {
+  font:
+    700 46px/1.1 Gabarito,
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.h-pots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 8px;
+}
+.h-pots button {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  flex: 0 1 auto;
+  min-width: 56px;
+  max-width: 100%;
+  min-height: 48px;
+  text-align: left;
+  border-radius: 10px;
+}
+.h-pots span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  max-width: 14ch;
+  font-size: 14px;
+  line-height: 1.25;
+  color: var(--wallet-mut);
+}
+.h-pots b {
+  font:
+    600 18px Gabarito,
+    system-ui,
+    sans-serif;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.h-first {
+  display: grid;
+  gap: 8px;
+}
+.h-first h2 {
+  font-size: 26px;
+}
+.h-first p {
+  max-width: 40ch;
+  font-size: 15px;
+  color: var(--wallet-mut);
+}
+.h-first div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.h-house {
+  position: relative;
+  transform-origin: 0 0;
+  transition: transform 0.6s var(--drawer);
+}
+.h-floors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 76px;
+  gap: 4px;
+}
+.h-roof {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  clip-path: polygon(17% 0, 83% 0, 100% 100%, 0 100%);
+}
+.h-room {
+  --h-at: 32px 50%;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 10px;
+  background: var(--h-room);
+  color: var(--wallet-mut);
+  text-align: left;
+  transition:
+    color 0.35s 0.12s,
+    transform 0.14s var(--out);
+}
+.h-room::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--c);
+  clip-path: circle(0 at var(--h-at));
+  transition: clip-path 0.7s var(--out);
+}
+.h-room.on {
+  color: #182338;
+  --focus: #1d4fa8;
+}
+.h-room.on::before {
+  clip-path: circle(130% at var(--h-at));
+}
+.h-room:active {
+  transform: scale(0.97);
+}
+.h-room:focus-visible {
+  outline-offset: -4px;
+}
+.h-room > span {
+  min-width: 0;
+}
+.h-name {
+  display: block;
+  font-size: 14px;
+  line-height: 1.25;
+}
+.h-room b {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font:
+    600 18px/1.25 Gabarito,
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.h-icon {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.h-fill {
+  opacity: 0;
+  transition: opacity 0.4s 0.2s;
+}
+.on > .h-icon .h-fill {
+  opacity: 1;
+}
+.on > .h-icon .h-flame {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: h-flame 1.6s ease-in-out infinite alternate;
+}
+@keyframes h-flame {
+  to {
+    transform: scale(0.88, 1.12);
+  }
+}
+.h-arrow {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.h-roof .h-room {
+  padding-left: 50px;
+}
+.h-roof .h-room:last-child {
+  --h-at: 70% 50%;
+  flex-direction: row-reverse;
+  padding: 0 50px 0 10px;
+  text-align: right;
+}
+.h-roof .h-room:last-child b {
+  justify-content: flex-end;
+}
+.h-roof .h-icon {
+  width: 36px;
+  height: 36px;
+}
+.h-roof .h-room.h-long {
+  /* Towards the middle, clear of the slope. */
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0 6px 0 30px;
+}
+.h-roof .h-room.h-long:last-child {
+  padding: 0 30px 0 6px;
+}
+.h-roof .h-long b {
+  font-size: 14px;
+}
+.h-roof .h-long .h-icon {
+  width: 26px;
+  height: 26px;
+}
+.h-room.h-wide {
+  --h-at: 50% 50%;
+  grid-column: 1 / -1;
+  justify-content: center;
+  gap: 16px;
+}
+.h-street {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 calc(-20px - var(--safe-r)) 0 calc(-20px - var(--safe-l));
+  padding: 6px calc(20px + var(--safe-r)) 14px calc(20px + var(--safe-l));
+  background: var(--wallet-back);
+}
+.h-street .h-room {
+  --h-at: 50% 30%;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  height: 88px;
+  padding: 0 4px;
+  border-radius: 12px;
+  text-align: center;
+  background: transparent;
+}
+.h-street .h-room b {
+  justify-content: center;
+  font-size: 16px;
+}
+.h-street .h-icon {
+  width: 34px;
+  height: 34px;
+}
+/* The sheet slides over the foot of the stage. */
+.h-page .board {
+  gap: 20px;
+}
+.h-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+}
+.h-tabs {
+  position: relative;
+  isolation: isolate;
+}
+.h-tabs::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 4px auto 4px 4px;
+  width: calc(50% - 6px);
+  border-radius: 12px;
+  background: var(--on);
+  box-shadow: 0 1px 4px rgb(var(--sh) / 0.14);
+  transition: transform 0.28s var(--inout);
+}
+.h-tabs.h-second::before {
+  transform: translateX(calc(100% + 4px));
+}
+.h-tabs > [aria-pressed="true"] {
+  background: none;
+  box-shadow: none;
+}
+.h-tabs > * {
+  min-height: 44px;
+}
+
+.h-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+.h-block h2 {
+  font-size: 19px;
+}
+.h-block h3 {
+  font-size: 17px;
+}
+.h-mut,
+.h-hint {
+  font-size: 14px;
+  color: var(--mut);
+}
+.h-mut:empty {
+  display: none;
+}
+.up {
+  --h-tone: var(--h-up);
+}
+.h-content .up,
+.h-live.up {
+  color: var(--h-up);
+}
+.h-content .down,
+.h-live.down {
+  color: var(--h-down);
+}
+.h-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.h-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 14px;
+  width: 100%;
+  min-height: 62px;
+  padding: 8px 0;
+  text-align: left;
+  border-radius: 14px;
+}
+.h-row.h-plain {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.h-row > span:nth-last-child(-n + 2) {
+  min-width: 0;
+}
+.h-row b {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.h-row b + span {
+  display: block;
+  font-size: 14px;
+  color: var(--mut);
+  overflow-wrap: anywhere;
+}
+.h-content .h-row b + span > .up {
+  color: var(--h-up);
+}
+.h-content .h-row b + span > .down {
+  color: var(--h-down);
+}
+.h-amount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.h-amount small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--mut);
+}
+.h-todo {
+  font-size: 15px;
+  color: var(--mut);
+}
+.h-tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--c);
+  color: #182338;
+}
+.h-tile .h-icon {
+  width: 30px;
+  height: 30px;
+}
+
+.h-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.h-head > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+.h-head b {
+  font-size: 20px;
+  overflow-wrap: anywhere;
+}
+.h-head small {
+  font:
+    400 14px/1.35 Instrument,
+    system-ui,
+    sans-serif;
+  letter-spacing: 0;
+  color: var(--mut);
+}
+.h-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 16px;
+  border-radius: 16px;
+  background: var(--card);
+  border: 1px solid var(--edge);
+}
+.h-field:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+.h-field input {
+  border: 0;
+  background: none;
+  outline: 0;
+  padding: 0;
+  font:
+    600 26px Gabarito,
+    system-ui,
+    sans-serif;
+}
+.h-field input:focus-visible {
+  outline: 0;
+}
+.h-field > span:last-child {
+  font:
+    600 22px Gabarito,
+    system-ui,
+    sans-serif;
+  color: var(--mut);
+}
+.h-live {
+  min-height: 20px;
+  margin: -8px 0;
+  font-size: 14px;
+  color: var(--mut);
+}
+.h-quiet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.h-quiet > .btn {
+  flex: 1 1 140px;
+  font-size: 15px;
+}
+.h-full {
+  flex-basis: 100%;
+}
+.h-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+/* Trends */
+.h-lead {
+  font:
+    600 26px/1.2 Gabarito,
+    system-ui,
+    sans-serif;
+  text-wrap: balance;
+}
+.h-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: end;
+  gap: 4px 12px;
+}
+.h-sum {
+  font:
+    700 32px/1.15 Gabarito,
+    system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.h-cols {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 4px;
+  height: 210px;
+}
+.h-col {
+  position: relative;
+  height: 210px;
+}
+.h-stack {
+  position: absolute;
+  inset: 0 0 24px;
+  overflow: hidden;
+  border-radius: 7px;
+  opacity: 0.55;
+  transition: opacity 0.2s;
+}
+.h-col[aria-pressed="true"] .h-stack {
+  opacity: 1;
+}
+.h-stack i {
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  background: var(--d);
+  transition: transform 0.55s var(--drawer) calc(var(--n) * 18ms);
+}
+.h-col em {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  font-style: normal;
+  font-size: 13px;
+  color: var(--mut);
+}
+.h-col[aria-pressed="true"] em {
+  font-weight: 700;
+  color: var(--fg);
+}
+.h-average {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 24px;
+  border-top: 2px dashed var(--fg);
+  pointer-events: none;
+  transition: transform 0.55s var(--drawer);
+}
+.h-filters {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 0 calc(var(--pad) * -1);
+  padding: 4px var(--pad);
+  scrollbar-width: none;
+}
+.h-filters button {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 22px;
+  background: var(--card);
+  font-weight: 600;
+  font-size: 14px;
+}
+.h-filters i {
+  width: 14px;
+  height: 14px;
+  border-radius: 5px;
+  background: var(--d);
+}
+.h-filters button[aria-pressed="true"] {
+  background: var(--pri);
+  color: var(--on-pri);
+}
+.h-row.h-trend {
+  grid-template-columns: 44px minmax(0, 1fr) 72px minmax(74px, auto);
+  gap: 12px;
+}
+.h-spark {
+  width: 72px;
+  height: 30px;
+  overflow: visible;
+  animation: h-draw 0.8s var(--inout) both;
+  animation-delay: calc(var(--n) * 50ms);
+}
+.h-spark path {
+  fill: none;
+  stroke: var(--d);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.h-spark circle {
+  fill: var(--d);
+  stroke: var(--bg);
+  stroke-width: 2;
+}
+@keyframes h-draw {
+  from {
+    clip-path: inset(-10px 100% -10px -10px);
+  }
+  to {
+    clip-path: inset(-10px);
+  }
+}
+.h-calendar {
+  display: grid;
+  gap: 3px;
+  font-size: 14px;
+}
+.h-calendar > div {
+  display: grid;
+  grid-template-columns: 82px repeat(12, minmax(0, 1fr));
+  gap: 3px;
+  align-items: center;
+}
+.h-calendar i {
+  aspect-ratio: 1;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+.h-calendar i.y {
+  background: var(--d);
+}
+
+@media (max-width: 899px) {
+  /* While a room is open the house stays where it is, above the sheet. */
+  html.layered[data-peek] .world,
+  html.layered[data-peek] .nav {
+    transform: none;
+    clip-path: none;
+  }
+  html.layered[data-peek] .scrim {
+    opacity: 0;
+  }
+  html[data-peek] .h-page .bar {
+    visibility: hidden;
+  }
+}
+/* A short phone: a house pinned in place would hide its own ground floor. */
+@media (max-height: 759px) and (max-width: 899px) {
+  .h-page .hero {
+    position: relative;
+  }
+}
+@media (max-width: 350px) {
+  .h-stage {
+    padding-inline: 12px;
+  }
+  .h-street {
+    margin-inline: -12px;
+    padding-inline: 12px;
+  }
+  .h-big {
+    font-size: 40px;
+  }
+  .h-room {
+    gap: 6px;
+    padding: 0 6px;
+  }
+  .h-name,
+  .h-street .h-name {
+    font-size: 13px;
+  }
+  .h-room b,
+  .h-street .h-room b {
+    font-size: 15px;
+  }
+  .h-icon {
+    width: 32px;
+    height: 32px;
+  }
+  .h-roof .h-icon {
+    width: 26px;
+    height: 26px;
+  }
+  .h-roof .h-room {
+    padding-left: 34px;
+  }
+  .h-roof .h-room:last-child {
+    padding: 0 34px 0 6px;
+  }
+  .h-roof .h-room.h-long {
+    gap: 4px;
+    padding: 0 4px 0 22px;
+  }
+  .h-roof .h-room.h-long:last-child {
+    padding: 0 22px 0 4px;
+  }
+  .h-roof .h-long .h-icon {
+    display: none;
+  }
+  .h-long .h-arrow {
+    display: none;
+  }
+  .h-spark {
+    display: none;
+  }
+  .h-row.h-trend {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+  .h-calendar {
+    font-size: 13px;
+  }
+  .h-calendar > div {
+    grid-template-columns: 74px repeat(12, minmax(0, 1fr));
+    gap: 2px;
+  }
+}
+
+/* Two columns: the house is one dark card beside the sheet, month and figures at its top. */
+@media (min-width: 900px) {
+  .h-page .hero {
+    top: var(--st);
+    bottom: auto;
+    height: var(--sh2);
+  }
+  .h-page .bar {
+    top: calc(var(--st) + 8px);
+  }
+  .h-stage {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding-top: 60px;
+    border-radius: 28px;
+    overflow: hidden auto;
+    scrollbar-width: none;
+    box-shadow: 0 24px 48px -24px rgb(var(--sh) / 0.5);
+  }
+  .h-stage.zoomed {
+    overflow: hidden;
+  }
+  .h-house {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 344px;
+  }
+  .h-floors {
+    flex: 1;
+    grid-auto-rows: minmax(48px, 1fr);
+  }
+  .h-street {
+    padding-block: 6px 12px;
+  }
+  .h-street .h-room {
+    height: 72px;
+  }
+}
+@media (min-width: 900px) and (max-height: 759px) {
+  .h-big {
+    font-size: 36px;
+  }
+  .h-total {
+    padding-bottom: 8px;
+  }
+  .h-icon {
+    width: 34px;
+    height: 34px;
+  }
+  .h-roof .h-icon,
+  .h-street .h-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .h-street .h-room {
+    height: 62px;
+  }
+}

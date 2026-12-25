@@ -7,6 +7,7 @@ import { hidden, setHidden, today } from "./format";
 import { arrive, depart, type Left } from "./travel";
 import { Form, useLoad, type Ctx, type Toast } from "./ui";
 import { SPENDING, Spending, type SpendingView } from "./views/MonthView";
+import { HouseView } from "./views/house/HouseView";
 import { PaymentSheet, type Opened } from "./views/payments";
 import { PayrollView } from "./views/payroll";
 import { Review } from "./views/Review";
@@ -19,6 +20,7 @@ const VIEWS = {
   bolsillos: "Categorías",
   historial: "Pagos",
   nomina: "Tu nómina",
+  casa: "Casa",
   ano: "Tu año",
   inversiones: "Inversiones",
   ahorro: "Ahorro",
@@ -30,7 +32,7 @@ type View = keyof typeof VIEWS;
 const MOVED: Record<string, View> = { inicio: "mes", gastos: "mes", patrimonio: "ahorro" };
 const spending = (v: View): v is SpendingView => SPENDING.some(([x]) => x === v);
 /** Places in the menu: the three month views share one. */
-const PLACES: View[] = ["mes", "nomina", "ano", "inversiones", "ahorro", "revisar", "ajustes"];
+const PLACES: View[] = ["mes", "nomina", "casa", "ano", "inversiones", "ahorro", "revisar", "ajustes"];
 const place = (v: View) => PLACES.indexOf(spending(v) ? "mes" : v);
 /** Views whose second part is a layer over them, not another page. */
 const layered = (v: View) => v === "mes" || v === "bolsillos" || v === "ano";
@@ -253,6 +255,7 @@ export function App() {
           />
         )}
         {at.view === "nomina" && <PayrollView ctx={ctx} sub={at.sub} />}
+        {at.view === "casa" && <HouseView ctx={ctx} month={month} setMonth={setMonth} />}
         {at.view === "ano" && (
           <YearView ctx={ctx} year={year} setYear={setYear} setMonth={setMonth} open={at.sub} back={back} />
         )}
@@ -366,6 +369,7 @@ function Nav({
       <span ref={mark} className="nav-mark" aria-hidden="true" />
       {link("mes", "month", "Mes", spending(view))}
       {link("nomina", "pay", "Nómina")}
+      {link("casa", "house", "Casa")}
       {link("ano", "year", "Año")}
       <button className="add" aria-label="Añadir pago" onClick={onAdd}>
         <Icon of="plus" />

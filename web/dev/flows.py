@@ -1,5 +1,5 @@
 """Keyboard walkthrough and user flows against dev/server.mjs, made-up data only.
-Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|questions|review|hidden|rest|received|payroll|cobro]
+Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|questions|review|hidden|rest|received|payroll|cobro|bill|balance|blockers|house|default]
 The parts can run at the same time, each with its own server."""
 import sys, re
 from playwright.sync_api import sync_playwright
@@ -76,7 +76,7 @@ with sync_playwright() as p:
         # Ad blockers hide elements by class name: these are generic rules of their public lists
         named = re.compile(r"^(share|social|sponsor|promo|advert|ads?|banner|cookie|newsletter|popup)([-_]|$)")
         ctx, page = open_page("/?s=normal#/mes")
-        for view in ("mes", "bolsillos", "bolsillos/super", "historial", "ano", "inversiones", "ahorro", "revisar", "nomina", "ajustes"):
+        for view in ("mes", "bolsillos", "bolsillos/super", "historial", "ano", "inversiones", "ahorro", "revisar", "nomina", "casa", "ajustes"):
             page.goto(base + "/#/" + view); page.reload(); settle(page)
             names = page.evaluate("[...new Set([...document.querySelectorAll('[class],[id]')].flatMap(e => [...e.classList, e.id]))]")
             check(f"no name that a blocker hides on {view}", not [n for n in names if named.match(n)], [n for n in names if named.match(n)])
@@ -814,7 +814,7 @@ with sync_playwright() as p:
         # Hidden figures: remembered, and nothing readable in text, labels or charts
         ctx, page = open_page("/?s=normal#/ahorro")
         page.get_by_role("button", name="Ocultar cifras").focus(); page.keyboard.press("Enter"); settle(page)
-        for view in ("mes", "bolsillos", "historial", "ano", "ano/super", "inversiones", "ahorro", "revisar", "nomina", "ajustes"):
+        for view in ("mes", "bolsillos", "historial", "ano", "ano/super", "inversiones", "ahorro", "revisar", "nomina", "casa", "ajustes"):
             page.goto(base + "/#/" + view); page.reload(); settle(page)
             spoken = page.evaluate("""() => [document.body.innerText, ...[...document.querySelectorAll('.sr')].map(e => e.textContent),
               ...[...document.querySelectorAll('[aria-label],[aria-valuetext],[title],input,select option')].flatMap(e => [e.getAttribute('aria-label'), e.getAttribute('aria-valuetext'), e.title, e.value, e.tagName === 'OPTION' ? e.textContent : ''])].join(' ')""")
@@ -1014,7 +1014,188 @@ with sync_playwright() as p:
         check("320 fits with transfers", fits(page) and page.evaluate("[...document.querySelectorAll('.transfer')].every(e => e.scrollWidth <= e.clientWidth + 1)"))
         ctx.close()
 
-    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll, "default": default, "cobro": cobro}
+
+    def house():
+        # "Casa": noting, changing and removing bills, past months, trends, balances and setup from nothing
+        flat = lambda text: text.replace("\xa0", " ")
+        room = lambda page, key: page.locator(f".h-room[data-item={key}]")
+        fits = lambda page: page.evaluate("""() => [document.documentElement.scrollWidth <= innerWidth,
+          [...document.querySelectorAll('.h-room')].filter(r => r.scrollWidth > r.clientWidth + 1).map(r => r.dataset.item)]""")
+        api = lambda page: page.evaluate("() => fetch('/api/house').then(r => r.json())")
+
+        for width in (320, 390, 1440):
+            for name in ("normal", "vacio", "largo", "negativo"):
+                ctx, page = open_page(f"/?s={name}#/casa", width)
+                settle(page)
+                check(f"{width} {name}: nothing runs over", fits(page) == [True, []], fits(page))
+                page.get_by_role("button", name="Tendencias").click(); settle(page)
+                check(f"{width} {name}: nor in trends", fits(page)[0])
+                ctx.close()
+        # Every destination of the phone bar stays, with room for a finger
+        for width in (320, 390):
+            ctx, page = open_page("/?s=normal#/casa", width)
+            tabs = page.evaluate("""() => [...document.querySelectorAll('.nav a, .nav button')].filter(e => e.offsetParent && e.offsetWidth)
+              .map(e => { const r = e.getBoundingClientRect(); return [e.getAttribute('aria-label') || e.textContent.trim(), r.left, r.right, r.width, r.height] })""")
+            names = " ".join(t[0] for t in tabs)
+            check(f"{width} the bar keeps every destination", all(n in names for n in ("Mes", "Casa", "Año", "Añadir pago", "Inversiones", "Ahorro")), names)
+            by_x = sorted(tabs, key=lambda t: t[1])
+            check(f"{width} targets of 44px that do not overlap", all(t[3] >= 44 and t[4] >= 44 for t in tabs) and all(a[2] <= b[1] + .5 for a, b in zip(by_x, by_x[1:])) and by_x[0][1] >= 0 and by_x[-1][2] <= width, by_x)
+            ctx.close()
+
+        # Noting, the live comparison, the same as last time, changing and removing
+        ctx, page = open_page("/?s=normal#/casa"); settle(page); d = page.locator("dialog")
+        total = api(page)["total_cents"]
+        check("a room with no bill says so", "sin apuntar" in room(page, "power").get_attribute("aria-label"))
+        room(page, "power").focus(); page.keyboard.press("Enter"); settle(page)
+        check("opening a room zooms to it", page.locator(".h-stage.zoomed").count() == 1 and page.get_by_role("dialog", name="Luz").count() == 1)
+        d.locator("input").fill("48,20")
+        check("the comparison follows the typing", "menos que en noviembre" in d.get_by_role("status").inner_text(), d.inner_text())
+        d.locator("input").fill("")
+        d.get_by_role("button", name="Apuntar").click()
+        check("an empty amount is refused", "Escribe un importe" in d.inner_text())
+        d.locator("input").fill("48,20"); d.locator("input").press("Enter"); settle(page); page.wait_for_timeout(600)
+        check("the bill is noted and said", "Luz: 48,20 €" in flat(toast(page)) and room(page, "power").evaluate("e => e.classList.contains('on')"), toast(page))
+        check("it comes out of its account", api(page)["total_cents"] == total - 4820, (total, api(page)["total_cents"]))
+        check("the camera steps back and focus returns", page.locator(".h-stage.zoomed").count() == 0 and "Luz" in focused(page), focused(page))
+        room(page, "power").click(); settle(page)
+        check("a noted bill can be changed", "Apuntado: 48,20 €" in flat(d.inner_text()) and d.get_by_role("button", name="Quitar lo apuntado").count() == 1)
+        d.locator("input").fill("50,00"); d.get_by_role("button", name="Apuntar").click(); settle(page)
+        check("changing replaces the amount", api(page)["total_cents"] == total - 5000)
+        page.wait_for_timeout(500); room(page, "power").click(); settle(page)
+        d.get_by_role("button", name="Quitar lo apuntado").click(); settle(page); page.wait_for_timeout(500)
+        check("removing gives the money back", api(page)["total_cents"] == total and not room(page, "power").evaluate("e => e.classList.contains('on')"))
+        page.get_by_role("button", name="Deshacer").click(); settle(page)
+        check("and can be undone", api(page)["total_cents"] == total - 5000)
+        room(page, "water").click(); settle(page)
+        d.get_by_role("button", name=re.compile("Como en ")).click(); settle(page)
+        check("one tap notes the same as last time", any(b["key"] == "water" and b["month"] == api(page)["today"][:7] for b in api(page)["bills"]))
+        page.wait_for_timeout(500); room(page, "gas").click(); settle(page)
+        check("a late bill says which month was used", "Consumo de " in d.inner_text(), d.inner_text())
+        inside = []
+        for _ in range(12):
+            page.keyboard.press("Tab")
+            inside.append(page.evaluate("() => !!document.activeElement.closest('dialog') || document.activeElement === document.body"))
+        check("Tab stays in the bill sheet", all(inside))
+        page.keyboard.press("Escape"); settle(page); page.wait_for_timeout(500)
+        check("Escape returns to the room", "Gas" in focused(page) and not page.locator("dialog").count(), focused(page))
+
+        # Past months, never future ones
+        check("no month after this one", page.get_by_role("button", name="Mes siguiente").is_disabled() or page.get_by_role("button", name="Mes siguiente").get_attribute("aria-disabled") == "true")
+        page.get_by_role("button", name="Mes anterior").click(); settle(page)
+        month = page.evaluate("() => [...document.querySelectorAll('.h-tabs button')][0].textContent")
+        check("the past month is the one shown", month == "Noviembre", month)
+        room(page, "waste").click(); settle(page)
+        d.locator("input").fill("80,00"); d.get_by_role("button", name="Apuntar").click(); settle(page)
+        sent = [r for r in page.requests if r.startswith("PUT /house/bills/")]
+        check("a past bill is saved in its month", sent[-1].endswith(f"-11/waste"), sent)
+        page.get_by_role("button", name="Mes siguiente").click(); settle(page)
+
+        # Trends: sentence, bars with a filter, changes and calendar
+        page.get_by_role("button", name="Tendencias").click(); settle(page)
+        main = flat(page.inner_text("main"))
+        check("trends say the month, what changed and when each arrives", "Diciembre" in main and "Qué ha cambiado" in main and "Cuándo llega cada recibo" in main, main[:300])
+        check("twelve months of bars", page.locator(".h-col").count() == 12, page.locator(".h-col").count())
+        all_bills = page.locator(".h-cols").evaluate("e => e.parentElement.innerText")
+        chip = page.locator(".h-filters button", has_text="Luz"); chip.click(); settle(page)
+        check("the bars can show one bill", chip.get_attribute("aria-pressed") == "true" and "Luz" in flat(page.inner_text("main")) and page.locator(".h-cols").evaluate("e => e.parentElement.innerText") != all_bills)
+        ctx.close()
+
+        # Correcting a balance, also to nothing and below
+        ctx, page = open_page("/?s=normal#/casa"); settle(page); d = page.locator("dialog")
+        for typed, want in (("0", 0), ("-12,30", -1230)):
+            page.get_by_role("button", name=re.compile("^Recibos, .*Corregir saldo")).click(); settle(page)
+            d.locator("input[name=cents]").fill(typed); d.get_by_role("button", name="Corregir saldo").click(); settle(page)
+            got = next(p for p in api(page)["pots"] if p["name"] == "Recibos")["cents"]
+            check(f"the balance is set to {typed}", got == want and not page.locator("dialog").count(), got)
+        check("focus returns to the account", "Recibos" in focused(page), focused(page))
+        ctx.close()
+
+        # Setup from nothing
+        ctx, page = open_page("/?s=vacio#/casa", expected=True); settle(page); d = page.locator("dialog")
+        text = page.inner_text("main") + page.inner_text(".h-stage")
+        check("first time: the house is off and asks for an account", "La casa está apagada" in text and page.locator(".h-room.on").count() == 0 and page.locator(".h-pots button").count() == 0)
+        page.get_by_role("button", name="Tendencias").click(); settle(page)
+        check("first time: no empty charts", "Aún no hay tendencias" in page.inner_text("main") and page.locator(".h-cols").count() == 0)
+        page.locator(".h-tabs button").first.click()
+        room(page, "power").click(); settle(page)
+        check("a bill can be noted with no account", "Sin cuenta" in d.inner_text() and d.get_by_role("button", name=re.compile("Como en")).count() == 0)
+        d.locator("input").fill("40"); d.get_by_role("button", name="Apuntar").click(); settle(page); page.wait_for_timeout(500)
+        check("first bill has no comparison to break", flat(toast(page)).count("Luz: 40 €.") == 1 and "que en" not in toast(page), toast(page))
+        page.get_by_role("button", name="Poner la primera cuenta").click(); settle(page)
+        d.get_by_role("button", name="Poner la cuenta").click()
+        check("an account needs a name", "Pon un nombre" in d.inner_text())
+        d.get_by_label("Nombre").fill("Cuenta común"); d.get_by_label("Entra al mes").fill("600"); d.get_by_label("El día").select_option("5"); d.get_by_label("Saldo que tiene hoy").fill("250,00")
+        d.get_by_role("button", name="Poner la cuenta").click(); settle(page)
+        h = api(page)
+        check("the first account is saved", [(p["name"], p["monthly_cents"], p["day"], p["cents"]) for p in h["pots"]] == [("Cuenta común", 60000, 5, 25000)], h["pots"])
+        check("then the rest of the setup is offered", page.get_by_role("dialog", name="Cuentas y recibos").count() == 1)
+        d.get_by_role("button", name=re.compile("^Agua")).click(); settle(page)
+        top = page.locator("dialog").last
+        top.get_by_label("Se paga desde").select_option(label="Cuenta común"); top.get_by_label("Cada cuánto llega").select_option("2"); top.get_by_label("Meses de retraso").select_option("1")
+        top.get_by_role("button", name="Guardar").click(); settle(page)
+        water = next(i for i in api(page)["items"] if i["key"] == "water")
+        check("each bill keeps its account, rhythm and delay", (water["pot_id"], water["every"], water["lag_months"]) == (h["pots"][0]["id"], 2, 1), water)
+        d.get_by_role("button", name=re.compile("^Cuenta común")).click(); settle(page)
+        top = page.locator("dialog").last
+        top.get_by_label("Nombre").fill("Gastos de casa"); top.get_by_role("button", name="Guardar").click(); settle(page)
+        check("an account can be edited", api(page)["pots"][0]["name"] == "Gastos de casa")
+        d.get_by_role("button", name=re.compile("^Gastos de casa")).click(); settle(page)
+        top = page.locator("dialog").last
+        top.get_by_role("button", name="Quitar cuenta").click()
+        check("removing asks twice", len(api(page)["pots"]) == 1 and top.get_by_role("button", name="Sí, quitarla").count() == 1)
+        top.get_by_role("button", name="Sí, quitarla").click(); settle(page)
+        check("an account with bills stays, and the sheet says why", len(api(page)["pots"]) == 1 and "Cámbialos antes" in top.inner_text(), top.inner_text())
+        page.keyboard.press("Escape"); settle(page)
+        check("Escape closes only the sheet on top", page.locator("dialog").count() == 1 and "Gastos de casa" in focused(page), focused(page))
+        d.get_by_role("button", name="Añadir cuenta").click(); settle(page)
+        top = page.locator("dialog").last
+        top.get_by_label("Nombre").fill("Sobra"); top.get_by_role("button", name="Poner la cuenta").click(); settle(page)
+        d.get_by_role("button", name=re.compile("^Sobra")).click(); settle(page)
+        top = page.locator("dialog").last
+        top.get_by_role("button", name="Quitar cuenta").click(); top.get_by_role("button", name="Sí, quitarla").click(); settle(page)
+        check("an account with no bills is removed", [p["name"] for p in api(page)["pots"]] == ["Gastos de casa"], api(page)["pots"])
+        ctx.close()
+
+        # A failed save keeps what was written
+        ctx, page = open_page("/?s=guardar#/casa", expected=True); settle(page); d = page.locator("dialog")
+        room(page, "power").click(); settle(page)
+        d.locator("input").fill("48,20"); d.get_by_role("button", name="Apuntar").click(); settle(page)
+        check("a failed bill is explained and kept", "No se ha podido guardar" in d.inner_text() and d.locator("input").input_value() == "48,20", d.inner_text())
+        sent = len([r for r in page.requests if r.startswith("PUT")])
+        d.get_by_role("button", name="Apuntar").dblclick(); settle(page)
+        check("a double press sends once", len([r for r in page.requests if r.startswith("PUT")]) == sent + 1, page.requests)
+        ctx.close()
+
+        # A failed load can be tried again
+        ctx, page = open_page("/?s=error#/casa", expected=True); settle(page)
+        check("a failed load says so and offers to retry", page.get_by_role("button", name="Reintentar").count() >= 1, page.inner_text("main"))
+        ctx.close()
+
+        # Hidden figures: nothing readable on the house, its trends or its sheets
+        ctx, page = open_page("/?s=normal#/casa"); settle(page)
+        page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
+        read = """() => [document.body.innerText, ...[...document.querySelectorAll('.sr')].map(e => e.textContent),
+          ...[...document.querySelectorAll('[aria-label],input,select option')].flatMap(e => [e.getAttribute('aria-label'), e.value, e.tagName === 'OPTION' ? e.textContent : ''])].join(' ')"""
+        money = lambda: re.findall(r"\d[\d.]*,\d\d|\d+,?\d*\s?€", page.evaluate(read))
+        check("hidden on the house", not money(), money())
+        page.get_by_role("button", name="Tendencias").click(); settle(page)
+        check("hidden in trends", not money(), money())
+        room(page, "community").click(); settle(page)
+        check("hidden in a bill", not money(), money())
+        page.keyboard.press("Escape"); settle(page)
+        page.get_by_role("button", name="Cuentas y recibos").click(); settle(page)
+        check("hidden in the setup", not money(), money())
+        ctx.close()
+
+        # Reduced motion: rooms light up without the camera or the flame moving
+        ctx, page = open_page("/?s=normal#/casa", reduced_motion="reduce"); settle(page)
+        moving = page.evaluate("() => document.getAnimations().filter(a => a.playState === 'running' && a.effect.getTiming().duration > 1).map(a => a.animationName || a.transitionProperty)")
+        check("reduced motion: nothing keeps moving", not [m for m in moving if m != "fade"], moving)
+        room(page, "power").click(); page.wait_for_timeout(100)
+        check("reduced motion: the camera does not travel", page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('.h-house')).transitionDuration) <= .01"))
+        ctx.close()
+
+    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll, "default": default, "cobro": cobro, "house": house}
     for name in sys.argv[2:] or parts: parts[name]()
     browser.close()
 

@@ -279,6 +279,7 @@ export const Coin = () => (
 );
 
 const PATH = {
+  house: "M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6",
   review: "M4 5h16v14H4zM8 12l3 3 5-6",
   check: "M5 12l4 4L19 6",
   month: "M4 7a2 2 0 012-2h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2zM4 10h16M8 3v4M16 3v4",

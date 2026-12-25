@@ -58,9 +58,9 @@ function normal() {
 }
 
 export function scenario(name) {
-  if (name === "vacio") { id = 0; return { payments: [], plans: {}, cards: [], rules: [], accounts: [], goals: [], history: [] }; }
+  if (name === "vacio") { id = 0; return { payments: [], plans: {}, cards: [], rules: [], accounts: [], goals: [], history: [], house: house("vacio") }; }
   const s = normal();
-  Object.assign(s, wealth());
+  Object.assign(s, wealth(), { house: house(name) });
   if (name === "undia") { s.history = s.history.slice(-1); s.accounts = s.accounts.filter(a => a.group !== "investment"); }
   if (name === "uno") { s.accounts = [s.accounts[0]]; s.goals = []; s.history = []; }
   if (name === "corto") s.goals[0].saved_cents = 240000; // more set aside than there is
@@ -164,4 +164,71 @@ function wealth() {
   }
   const goals = [{ id: 1, name: "Viaje a la costa", saved_cents: 60000, target_cents: 90000 }, { id: 2, name: "Bici nueva", saved_cents: 25000, target_cents: null }];
   return { accounts, goals, history };
+}
+
+// The house: made-up bills for the fourteen months up to today. The current month is half noted.
+export function house(name) {
+  const now = today.slice(0, 7),
+    keys = [
+      "mortgage",
+      "food",
+      "instalments",
+      "community",
+      "power",
+      "gas",
+      "internet",
+      "gym",
+      "water",
+      "insurance",
+      "property_tax",
+      "waste",
+    ];
+  const every = { water: 3, insurance: 12, property_tax: 12, waste: 12 };
+  const items = keys.map(key => ({ key, pot_id: null, every: every[key] ?? 1, lag_months: key === "gas" ? 2 : 0 }));
+  if (name === "vacio") return { pots: [], items, bills: [] };
+  const pot = (id, name, monthly_cents, day, cents) => ({ id, name, monthly_cents, day, cents });
+  const pots = [
+    pot(1, "Cuenta común", 90000, 1, 79500),
+    pot(2, "Recibos", 15500, 5, 20800),
+    pot(3, "Comida", 60000, 1, 63000),
+  ];
+  for (const i of items) i.pot_id = i.key === "food" ? 3 : ["power", "internet", "gym"].includes(i.key) ? 2 : 1;
+  // Oldest first, ending with the month before this one. Zero: no bill that month.
+  const past = {
+    mortgage: Array(13).fill(620),
+    food: [288, 301, 296, 291, 305, 288, 310, 296, 302, 275, 260, 308, 312],
+    instalments: Array(13).fill(75),
+    community: Array(13).fill(65),
+    power: [52, 60, 68, 71, 66, 58, 49, 44, 46, 61, 63, 50, 57],
+    gas: [15, 41, 78, 74, 92, 88, 64, 38, 19, 12, 11, 14, 33],
+    internet: Array(13).fill(35),
+    gym: Array(13).fill(30),
+    water: [0, 36, 0, 0, 38, 0, 0, 41, 0, 0, 47, 0, 0],
+    insurance: [228, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 240],
+    property_tax: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 384, 0, 0],
+    waste: [0, 0, 0, 0, 0, 0, 0, 96, 0, 0, 0, 0, 0],
+  };
+  const bills = [];
+  for (let i = 0; i < 13; i++)
+    for (const key of keys) if (past[key][i]) bills.push({ key, month: shift(now, i - 13), cents: past[key][i] * 100 });
+  for (const [key, cents] of [
+    ["mortgage", 62000],
+    ["community", 6500],
+    ["internet", 3500],
+  ])
+    bills.push({ key, month: now, cents });
+  if (name === "negativo") pots[0].cents = -31240;
+  if (name === "largo") {
+    pots[0].name = "Cuenta común para todos los gastos";
+    pots[1].name = "cuenta_de_recibos_sin_espacios_larga";
+    pots[2].cents = -999999999;
+    pots.push(
+      pot(4, "Vacaciones", 0, 1, 99999999999),
+      pot(5, "X", 100, 28, 0),
+      pot(6, "Reformas y arreglos de la casa", 5000, 12, -5),
+    );
+    pots[0].cents = 123456789;
+    for (const b of bills) if (b.month === now) b.cents = 99999999;
+  }
+  return { pots, items, bills };
 }

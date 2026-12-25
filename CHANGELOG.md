@@ -2,6 +2,16 @@
 
 Penny is in beta. Earlier tags from v1.0.0 through v1.3.0 also refer to beta builds. Their original names still work.
 
+## 1.5.0-beta - 2026-12-25
+
+- The house, a new section for the money of a shared home: a drawing where every bill is a room that lights up once you note it. Noting is never mandatory.
+- House accounts take in their monthly money on its day and go down with each bill noted. If one does not match the bank, write its real balance.
+- Trends compare each bill with the previous one, month by month, and show when each one arrives.
+- The house is apart from everything else: it changes no month, payroll or savings, and no assistant can read it.
+- Escape closes only the sheet on top when one is opened from another.
+
+Database format: 5, with three new tables that 1.4.0-beta ignores.
+
 ## 1.4.0-beta - 2026-12-25
 
 - Say that your payroll has arrived and every part goes into the balance of the account you chose for it, with the rest in the account where it was paid. Undo it at any time.

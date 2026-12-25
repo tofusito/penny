@@ -15,6 +15,8 @@ export function Page({
   hero,
   taller,
   side,
+  full,
+  name,
   children,
 }: {
   ctx: Ctx;
@@ -23,13 +25,17 @@ export function Page({
   hero?: ReactNode;
   taller?: boolean;
   side?: ReactNode;
+  /** The wallet's place takes the whole column: nothing goes under it. */
+  full?: boolean;
+  /** A class of its own, for a section that dresses the page differently. */
+  name?: string;
   children: ReactNode;
 }) {
   const board = useRef<HTMLDivElement>(null),
     zone = useRef<HTMLElement>(null),
     bar = useRef<HTMLDivElement>(null),
     solo = !hero,
-    sided = useRoomy() && !solo;
+    sided = useRoomy() && !solo && !full;
   useLayoutEffect(() => {
     if (solo) root.dataset.solo = "";
     else delete root.dataset.solo;
@@ -77,7 +83,7 @@ export function Page({
     };
   }, [solo]);
   return (
-    <div className={"page" + (solo ? " solo" : sided ? " sided" : "")}>
+    <div className={"page" + (solo ? " solo" : sided ? " sided" : "") + (name ? " " + name : "")}>
       <div className="bar" ref={bar}>
         <div className="bar-left">
           {left}

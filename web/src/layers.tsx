@@ -309,7 +309,8 @@ export function Sheet({ title, head, card, above, lift = false, tall = false, on
       aria-labelledby={id}
       onCancel={e => {
         e.preventDefault();
-        onClose();
+        // A sheet opened from this one is a portal, so its Escape bubbles up to here too.
+        if (e.target === ref.current) onClose();
       }}
       onClose={forced}
       onPointerDown={e => {

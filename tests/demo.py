@@ -171,6 +171,29 @@ if DB:
     # Today's row follows the values above.
     call("PUT", f"/api/accounts/{daily}", {"name": "Cuenta diaria", "group": "daily", "quote": None})
 
+# The house: two pots read today, so only December's bills come out of them, and a year of bills to compare.
+home = call("POST", "/api/house/pots", {"name": "Cuenta de casa", "monthly_cents": 90000, "day": 1, "cents": 124000})["id"]
+loan = call("POST", "/api/house/pots", {"name": "Cuenta de la hipoteca", "monthly_cents": 70000, "day": 28, "cents": 71500})["id"]
+PAID = {"mortgage": loan, "food": home, "community": home, "power": home, "gas": home, "internet": home, "water": home}
+EVERY = {"water": 3, "insurance": 12, "property_tax": 12, "waste": 12}
+LAG = {"power": 1, "gas": 1, "water": 1}
+call("PUT", "/api/house/items", [{"key": k, "pot_id": PAID.get(k), "every": EVERY.get(k, 1), "lag_months": LAG.get(k, 0)}
+                                 for k in ("mortgage", "food", "instalments", "community", "power", "gas", "internet",
+                                           "gym", "water", "insurance", "property_tax", "waste")])
+for n, month in enumerate(["2025-12"] + [f"2026-{m:02}" for m in range(1, 13)]):
+    cold = abs(n % 12 - 6)  # most in winter, least in summer
+    bills = {"mortgage": 64000, "food": 31000 + 900 * (n % 4), "community": 5500, "power": 4100 + 420 * cold,
+             "gas": 1800 + 900 * cold, "internet": 3900}
+    if n % 3 == 0:
+        bills["water"] = 5200 + 150 * n
+    if month.endswith("-03"):
+        bills["insurance"] = 21000
+    if month.endswith("-10"):
+        bills["property_tax"] = 38000
+        bills["waste"] = 9000
+    for item, cents in bills.items():
+        call("PUT", f"/api/house/bills/{month}/{item}", {"cents": cents})
+
 month = call("GET", f"/api/month/{NOW}")
 waiting = sorted({issue for p in call("GET", "/api/review") for issue in p["issues"]})
 if waiting != ["amount", "card", "category", "duplicate", "fx", "share"]:
