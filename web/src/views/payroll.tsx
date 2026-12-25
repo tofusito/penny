@@ -33,6 +33,11 @@ const toSave = (w: Written): Payroll | null => {
 
 /** One save after another, also when the person leaves and comes back in between. */
 let saving: Promise<unknown> = Promise.resolve();
+function send(body: Payroll) {
+  const sent = saving.catch(() => {}).then(() => api("PUT", "/payroll", body, true));
+  saving = sent;
+  return sent;
+}
 
 /** What came in less what is set aside. It saves itself and changes nothing else in the app. */
 export function PayrollCalculator({ ctx }: { ctx: Ctx }) {
@@ -56,7 +61,6 @@ export function PayrollCalculator({ ctx }: { ctx: Ctx }) {
     const mine = live.current && toSave(live.current);
     if (mine && JSON.stringify(mine) === JSON.stringify(load.data.payroll)) return;
     live.current = written(load.data.payroll);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the fields start from what the server had
     setNow(live.current);
   }, [load.data]);
 
@@ -68,10 +72,8 @@ export function PayrollCalculator({ ctx }: { ctx: Ctx }) {
     const mine = ++turn.current;
     setState("saving");
     setError("");
-    const sent = saving.catch(() => {}).then(() => api("PUT", "/payroll", body, true));
-    saving = sent;
     try {
-      await sent;
+      await send(body);
       if (mine === turn.current) setState("saved");
     } catch (e) {
       unsaved.current = true;
