@@ -233,8 +233,10 @@ function route(s, method, url, body) {
       saved: from === month, from: from === month ? null : from, months: months.map(x => ({ month: x, received_cents: kept[x].received_cents, left_cents: left(kept[x]) })),
     }];
   }
-  if (path === "/settings") return [200, { cards: s.cards, rules: s.rules, password: true }];
-  if (path === "/settings/cards") { s.cards = body.map(c => ({ account_id: s.cards.find(x => x.last4 === c.last4)?.account_id ?? null, by_bill: false, ...c })); return [204]; }
+  if (path === "/settings") return [200, { cards: s.cards.map((c, i) => ({ ...c, default: s.usual === undefined ? !i : c.last4 === s.usual })), rules: s.rules, password: true }];
+  if (path === "/settings/cards") {
+    if (!body.length) delete s.usual; else if (body.some(c => "default" in c)) s.usual = body.find(c => c.default)?.last4 ?? null;
+    s.cards = body.map(c => ({ account_id: s.cards.find(x => x.last4 === c.last4)?.account_id ?? null, by_bill: false, ...c })); return [204]; }
   if (path === "/rules" && method === "PUT") { rule(s, body.merchant, body.category); return [204]; }
   if ((m = path.match(/^\/rules\/(\d+)$/))) { s.rules = s.rules.filter(r => r.id !== +m[1]); return [204]; }
   return [404, { error: "No existe." }];

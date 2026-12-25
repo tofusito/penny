@@ -1,4 +1,4 @@
-import type { Category, Kind, Payment, Source } from "./contract";
+import type { Card, Category, Kind, Payment, Source } from "./contract";
 
 export const CATEGORIES: Category[] = [
   "casa",
@@ -176,6 +176,15 @@ export const merchantName = (p: { merchant: string; kind?: Kind; category?: Cate
         : "Comercio sin leer");
 /** Money that came in and is not a refund: no card, no category, never part of the spending. */
 export const received = (p: { kind: Kind }) => p.kind === "payback" || p.kind === "income";
+/** The card already chosen, or null for cash. */
+export const usualCard = (cards: Card[]) => cards.find(c => c.default)?.last4 ?? null;
+/** Spent without a card, once nobody has to say which one it was. */
+export const inCash = (p: Payment) =>
+  !p.card_last4 &&
+  !p.excluded &&
+  (p.kind === "purchase" || p.kind === "refund") &&
+  p.category !== "credito" &&
+  !p.issues.includes("card");
 /** Which drawing and colour a payment wears. */
 export const look = (p: Payment) => (received(p) ? "in" : (p.category ?? p.proposal?.category ?? "none"));
 /** Why a payment is left out of the totals. The server decides `counts`; this only words it. */

@@ -16,6 +16,10 @@ pub struct Card {
     /// Its monthly bill counts instead of each purchase. Absent keeps what was chosen.
     #[serde(default)]
     pub by_bill: Option<bool>,
+    /// Already chosen when the person writes a payment down or reviews one. Sent on no card, it is cash.
+    /// Absent on every card keeps what was chosen.
+    #[serde(default, rename = "default")]
+    pub is_default: Option<bool>,
 }
 
 /// Tells a field sent as `null` from one that was not sent.
@@ -34,7 +38,7 @@ pub(super) fn cards(c: &Connection) -> Res<Vec<Card>> {
     let mut q = c.prepare(
         "SELECT last4,name,type,account_id,last4 IN (SELECT last4 FROM card_bills) FROM cards LEFT JOIN card_accounts USING(last4) ORDER BY cards.rowid",
     )?;
-    let all = q
+    let mut all = q
         .query_map([], |r| {
             Ok(Card {
                 last4: r.get(0)?,
@@ -42,9 +46,20 @@ pub(super) fn cards(c: &Connection) -> Res<Vec<Card>> {
                 kind: r.get(2)?,
                 account_id: Some(r.get(3)?),
                 by_bill: Some(r.get(4)?),
+                is_default: Some(false),
             })
         })?
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<Vec<Card>, _>>()?;
+    let chosen: Option<Option<String>> = c
+        .query_row("SELECT last4 FROM default_card", [], |r| r.get(0))
+        .optional()?;
+    let usual = match chosen {
+        Some(last4) => all.iter_mut().find(|k| Some(&k.last4) == last4.as_ref()),
+        None => all.first_mut(),
+    };
+    if let Some(card) = usual {
+        card.is_default = Some(true);
+    }
     Ok(all)
 }
 

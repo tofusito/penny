@@ -1,4 +1,6 @@
-# Contract v10
+# Contract v11
+
+v11 (2026-12-25): `Card.default`, the card already chosen in a new payment and in review (see "The default card"). New table `default_card`; the database stays at version 5.
 
 v10 (2026-12-24): twentieth category, `credito`, the monthly bill of a credit card. A credit card may count by that bill instead of by each purchase: `Card.by_bill`, `Payment.on_bill` and `Entry.on_bill`. New table `card_bills`; the database stays at version 5 (see "Credit cards by their bill").
 
@@ -49,6 +51,10 @@ A credit card counts in one of two ways, chosen in Settings:
 - By its monthly bill (`by_bill: true`). Its purchases and refunds are `on_bill`: seen under the card, but they never count, do not touch any balance and ask neither category nor share. The bill is a `purchase` with category `credito`, entered by the person and paid from another card or account. A payment with that category always counts, whatever card it says.
 
 With at least one card by its bill, an automatic notice that would be a `settlement` becomes that purchase. `by_bill` absent in `PUT /api/settings/cards` keeps what was chosen; a debit card never has it. `card_bills` is only an added table: an older server ignores it and counts each purchase again.
+
+### The default card
+
+`Card.default` is true on one card at most; on none, the default is cash. Until something is chosen it is the first card. In `PUT /api/settings/cards`, `default` absent on every card keeps what was chosen, false on all of them chooses cash, and true on two is an error. It only fills in the screens: the server never gives a card to a notice that came without one. `default_card` is only an added table: an older server ignores it.
 
 ### Money received
 

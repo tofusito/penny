@@ -283,8 +283,9 @@ with sync_playwright() as p:
             return coin
         ctx, page, case = review()
         check("card and pocket are asked together", page.locator("#ask").inner_text() == "¿Cómo lo apunto?")
-        check("the usual card is chosen and the usual pocket marked", case.locator(".pay[aria-pressed=true]").inner_text().count("Virtual") == 1 and "Última vez" in pocket(case, "Súper").inner_text(), case.inner_text())
+        check("the default card is chosen, the last one and the usual pocket marked", "1111" in case.locator(".pay[aria-pressed=true]").inner_text() and "Última vez" in case.locator(".pay", has_text="Virtual").inner_text() and "Última vez" in pocket(case, "Súper").inner_text(), case.inner_text())
         check("the rest is listed, folded", page.locator(".waiting .row").count() == 5 and page.get_by_role("button", name="Ver los 7").count() == 1, page.inner_text(".waiting"))
+        case.locator(".pay", has_text="Virtual").click(); check("another card can be chosen", page.posts == [] and "2222" in case.locator(".pay[aria-pressed=true]").inner_text())
         pocket(case, "Súper").click(); settle(page)
         check("one tap saves card, then pocket", bodies(page) == [{"issue": "card", "card_last4": "2222"}, {"issue": "category", "category": "super", "remember": False}], page.posts)
         check("what was stored stays in sight", "21,35 € en Súper, con Virtual" in page.inner_text(".last").replace("\xa0", " "), page.inner_text(".last"))
@@ -298,7 +299,7 @@ with sync_playwright() as p:
         check("'Cambiar' corrects it and the strip follows", "en Casa" in page.inner_text(".last"), page.inner_text(".last"))
         # A shop without history: the first card is chosen and one tap is enough
         chosen = case.locator(".pay[aria-pressed=true]")
-        check("no history: the first card, without a hint", case.locator(".usual").count() == 0 and case.locator(".pay").count() == 3 and chosen.count() == 1 and "1111" in chosen.inner_text(), case.inner_text())
+        check("no history: the first card, without a hint", case.locator(".usual").count() == 0 and case.locator(".pay").count() == 4 and chosen.count() == 1 and "1111" in chosen.inner_text(), case.inner_text())
         pocket(case, "Ocio").click(); settle(page)
         check("one tap saves both", bodies(page)[-2:] == [{"issue": "card", "card_last4": "1111"}, {"issue": "category", "category": "ocio", "remember": False}], page.posts)
         page.locator(".waiting .row").nth(2).click(); settle(page)
@@ -311,9 +312,9 @@ with sync_playwright() as p:
             r.continue_()
         page.route("**/resolve", drop)
         pocket(case, "Súper").click(); settle(page)
-        check("a half save is told and the card is locked", "No hay conexión" in case.inner_text() and case.locator(".pay[aria-disabled=true]").count() == 3, case.inner_text())
+        check("a half save is told and the card is locked", "No hay conexión" in case.inner_text() and case.locator(".pay[aria-disabled=true]").count() == 4, case.inner_text())
         pocket(case, "Otros").click(); settle(page)
-        check("the retry sends only the pocket", [b["issue"] for b in bodies(page)] == ["card", "category", "category"] and "en Otros, con Virtual" in page.inner_text(".last"), page.posts)
+        check("the retry sends only the pocket", [b["issue"] for b in bodies(page)] == ["card", "category", "category"] and "en Otros, con Diario" in page.inner_text(".last"), page.posts)
         ctx.close()
         # The same half save, but then it turns out not to be ours
         ctx, page, case = review(); lost.clear(); page.route("**/resolve", drop)
@@ -382,6 +383,8 @@ with sync_playwright() as p:
         check("short card ending is refused", "4 últimas cifras" in d.inner_text())
         d.get_by_label("Últimas 4 cifras").fill("2222"); d.get_by_role("button", name="Guardar tarjeta").click(); settle(page)
         check("card is added", page.get_by_role("button", name=re.compile("Quitar la tarjeta Pruebas")).count() == 1)
+        usual = page.get_by_label("Por defecto", exact=False).first
+        check("the first card added is the default", usual.input_value() == "2222")
         page.get_by_role("button", name="Quitar la tarjeta Pruebas").click(); settle(page)
         check("focus stays after removing a card", focused(page) != "BODY", focused(page))
         check("card is removed", page.get_by_role("button", name="Quitar la tarjeta Pruebas").count() == 0)
@@ -498,6 +501,33 @@ with sync_playwright() as p:
                     fixed = "casa super fuera transporte moto suscripciones ocio compras ropa tecnologia salud deporte cuidado regalos formacion mascota seguros viajes credito otros sin".split()
                     check(f"hidden, fixed order on {view} ({name})", ids == sorted(ids, key=fixed.index), ids)
             ctx.close()
+
+    def default():
+        # The default card is chosen in Settings, and it is there when writing a payment down and in review
+        ctx, page = open_page("/?s=normal#/ajustes"); d = page.locator("dialog"); usual = page.locator("#s-cards ~ label select")
+        def new():
+            page.goto(base + "/#/mes"); settle(page); page.get_by_role("button", name="Añadir pago").first.click(); settle(page)
+            v = d.locator("select[name=card]"); seen = v.is_visible(), v.input_value(); page.keyboard.press("Escape"); settle(page); return seen
+        def asked():
+            page.goto(base + "/#/revisar"); settle(page); page.locator(".waiting .row", has_text="Farmacia Olmo").or_(page.locator(".case", has_text="Farmacia Olmo")).first.click(); settle(page)
+            return page.locator(".case .proposal").inner_text()
+        check("until chosen, the first card", usual.input_value() == "1111")
+        usual.select_option("2222"); settle(page)
+        check("the choice is told and marked", "Virtual, por defecto" in toast(page) and "Por defecto" in page.locator("button.item", has_text="Virtual").inner_text(), toast(page))
+        check("a new payment has it in sight", new() == (True, "2222"))
+        check("review has it ready", "Virtual" in asked() and page.locator(".case .pay").count() == 3, page.inner_text(".case"))
+        page.goto(base + "/#/ajustes"); settle(page); page.locator("button.item", has_text="Viajes").click(); settle(page)
+        d.get_by_label("Usarla por defecto").check(); d.get_by_label("Últimas 4 cifras").fill("4444"); d.get_by_role("button", name="Guardar tarjeta").click(); settle(page)
+        check("the card form sets it, with its new ending", usual.input_value() == "4444", usual.input_value())
+        usual.select_option(""); settle(page)
+        check("none is cash", "Efectivo por defecto" in toast(page) and usual.input_value() == "")
+        page.get_by_role("button", name="Deshacer").click(); settle(page); check("the choice can be undone", usual.input_value() == "4444")
+        usual.select_option(""); settle(page); page.reload(); settle(page); check("cash is kept", usual.input_value() == "")
+        check("a new payment is cash", new() == (True, ""))
+        check("review offers cash first", "Efectivo" in asked(), page.inner_text(".case"))
+        page.locator(".case .proposal").click(); settle(page)
+        check("one tap saves it as cash", "en efectivo" in page.inner_text(".last"), page.inner_text(".last"))
+        ctx.close()
 
     def bill():
         # A credit card may count by its monthly bill: its purchases are seen under it and add nothing
@@ -817,7 +847,7 @@ with sync_playwright() as p:
         check("reduced motion: reels do not roll", page.evaluate("() => getComputedStyle(document.querySelector('.reel>span')).transitionDuration === '0s'"))
         ctx.close()
 
-    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll}
+    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll, "default": default}
     for name in sys.argv[2:] or parts: parts[name]()
     browser.close()
 

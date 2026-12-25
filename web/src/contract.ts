@@ -180,6 +180,8 @@ export interface Card {
   account_id: number | null;
   /** Credit only: its monthly bill counts, instead of each purchase. */
   by_bill: boolean;
+  /** Already chosen in a new payment and in review. On no card: cash. */
+  default: boolean;
 }
 export interface Settings {
   cards: Card[];

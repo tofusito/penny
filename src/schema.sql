@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS cards(
 ) STRICT;
 -- Credit cards whose monthly bill counts, instead of each purchase. Additive: an older server ignores it.
 CREATE TABLE IF NOT EXISTS card_bills(last4 TEXT PRIMARY KEY) STRICT;
+-- The card already chosen in a new payment and in review; null is cash. No row: the first card.
+-- Additive: an older server ignores it.
+CREATE TABLE IF NOT EXISTS default_card(id INTEGER PRIMARY KEY CHECK(id=1), last4 TEXT) STRICT;
 CREATE TABLE IF NOT EXISTS rules(
   id INTEGER PRIMARY KEY, merchant TEXT NOT NULL, normalized TEXT NOT NULL UNIQUE, category TEXT NOT NULL
 ) STRICT;

@@ -1,7 +1,7 @@
 import { api } from "../api";
 import { Art } from "../art";
 import type { Payment } from "../contract";
-import { dayTitle, eur, masked, merchantName, money, NAME, received, SOURCE, time, whyNot } from "../format";
+import { dayTitle, eur, inCash, masked, merchantName, money, NAME, received, SOURCE, time, whyNot } from "../format";
 import { Sheet } from "../layers";
 import { useOnce, type Ctx } from "../ui";
 import { AccountName } from "./received";
@@ -25,9 +25,11 @@ export function Row({ p, onOpen, date }: { p: Payment; onOpen: (p: Payment) => v
       ? ""
       : p.card_last4
         ? `Tarjeta ${p.card_last4}`
-        : p.receipts.some(r => r.source === "manual")
-          ? "Sin tarjeta"
-          : "",
+        : inCash(p)
+          ? "Efectivo"
+          : p.receipts.some(r => r.source === "manual")
+            ? "Sin tarjeta"
+            : "",
     p.purchase ? `Su parte de ${merchantName(p.purchase)}` : label(p),
   ].filter(Boolean);
   return (
@@ -172,7 +174,7 @@ export function PaymentSheet({
         {!received(p) && (
           <>
             <dt>Tarjeta</dt>
-            <dd>{p.card_last4 ? `Acabada en ${p.card_last4}` : "Sin tarjeta"}</dd>
+            <dd>{p.card_last4 ? `Acabada en ${p.card_last4}` : inCash(p) ? "Ninguna, en efectivo" : "Sin tarjeta"}</dd>
           </>
         )}
         {p.account_id !== null && (

@@ -36,7 +36,17 @@ pub fn save_cards(c: &mut Connection, list: &[Card]) -> Res<()> {
             "Revisa las tarjetas: cuatro cifras sin repetir, un nombre y débito o crédito.",
         ));
     }
+    let mut usual = list.iter().filter(|k| k.is_default == Some(true));
+    let default = usual.next().map(|k| &k.last4);
+    if usual.next().is_some() {
+        return Err(Error::bad("Solo una tarjeta puede ser la de por defecto."));
+    }
     let tx = write(c)?;
+    if list.is_empty() {
+        tx.execute("DELETE FROM default_card", [])?;
+    } else if list.iter().any(|k| k.is_default.is_some()) {
+        tx.execute("INSERT OR REPLACE INTO default_card VALUES(1,?)", [default])?;
+    }
     tx.execute("DELETE FROM cards", [])?;
     for k in list {
         tx.execute(

@@ -101,7 +101,7 @@ Penny comes with no cards. Add yours in **Ajustes** (settings): the last four di
 - A notice of a payment with one of your cards is recorded.
 - With any other card, it is ignored and nothing about it is kept.
 - Until you add the first card, everything waits in the review list.
-- The first card in Settings is already chosen when you write a payment down or review one without a known card.
+- Mark one as the default, or none for cash: it is already chosen when you write a payment down or review one without a known card. Until you choose, it is the first one.
 
 Outside your network, put it behind an HTTPS proxy or tunnel that sends `X-Forwarded-Proto: https`.
 

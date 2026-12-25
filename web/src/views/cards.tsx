@@ -14,6 +14,16 @@ export const MiniCard = ({ c }: { c: Card }) => (
   </span>
 );
 
+export const MiniCash = () => (
+  <span className="plastic cash" aria-hidden="true">
+    <svg viewBox="0 0 32 20" focusable="false">
+      <rect x="1" y="1" width="30" height="18" rx="3" />
+      <circle cx="16" cy="10" r="4" />
+      <path d="M6 10h.01M26 10h.01" />
+    </svg>
+  </span>
+);
+
 /** What the card has paid. With a bill at the end of the month it adds up here, though not yet in the month. */
 const adds = (p: Payment) => p.counts || (p.on_bill && !p.excluded && !p.issues.length);
 const net = (of: Payment[]) =>

@@ -207,3 +207,50 @@ async fn what_the_person_writes_by_hand_stays() {
         );
     }
 }
+
+#[tokio::test]
+async fn the_default_card_is_the_first_until_one_or_none_is_chosen() {
+    let t = no_cards().await;
+    let card =
+        |last4: &str| json!({"last4": last4, "name": format!("Tarjeta {last4}"), "type": "debit"});
+    let with = |last4: &str, on: bool| {
+        let mut c = card(last4);
+        c["default"] = json!(on);
+        c
+    };
+    async fn usual(t: &T) -> Vec<bool> {
+        let s = t.get("/api/settings").await;
+        let cards = s["cards"].as_array().unwrap();
+        cards
+            .iter()
+            .map(|c| c["default"].as_bool().unwrap())
+            .collect()
+    }
+    let put = |list: Value| t.ok("PUT", "/api/settings/cards", list);
+    put(json!([card("1111"), card("2222")])).await;
+    assert_eq!(usual(&t).await, [true, false], "nothing chosen");
+    put(json!([with("1111", false), with("2222", true)])).await;
+    assert_eq!(usual(&t).await, [false, true]);
+    put(json!([card("1111"), card("2222")])).await;
+    assert_eq!(usual(&t).await, [false, true], "not sent: keeps it");
+
+    let two = json!([with("1111", true), with("2222", true)]);
+    let (code, _) = t.call("PUT", "/api/settings/cards", two).await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    assert_eq!(usual(&t).await, [false, true]);
+
+    put(json!([with("1111", false), with("2222", false)])).await;
+    assert_eq!(usual(&t).await, [false, false], "none is cash");
+    // The default never answers for the person: a notice without a card still asks.
+    put(json!([with("1111", true)])).await;
+    let mut unknown = mail("m9", SHOP, "15,00 €", AT);
+    unknown["card_last4"] = Value::Null;
+    t.register(FINO, unknown).await;
+    let waiting = t.get("/api/review").await;
+    assert_eq!(waiting[0]["card_last4"], Value::Null);
+    assert!(issues(&waiting[0]).contains(&"card"));
+
+    put(json!([])).await;
+    put(json!([card("3333")])).await;
+    assert_eq!(usual(&t).await, [true], "starting again");
+}

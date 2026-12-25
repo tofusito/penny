@@ -113,6 +113,20 @@ dl:not(.legend) dd {
   background: linear-gradient(135deg, #fff, #dadce3);
   color: #182338;
 }
+.plastic.cash {
+  align-items: center;
+  padding: 0;
+  background: var(--card);
+  color: var(--fg);
+}
+.plastic.cash svg {
+  width: 32px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
 .plastic {
   box-shadow: inset 0 0 0 1px rgb(128 128 140/0.45);
 }

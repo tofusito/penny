@@ -2,6 +2,14 @@
 
 Versions follow [Semantic Versioning](https://semver.org). A new major version means that upgrading needs something from you.
 
+## 1.3.0 - 2026-12-25
+
+- Choose your default card in Settings, or none for cash. It is already chosen when you write a payment down and in the review list, where a notice that does not say its card takes one tap. Until you choose, it is the first card, as before.
+- Cash can be chosen in review, and payments without a card say so.
+- The card shows in the new payment form without opening the details.
+
+Database format: 5, with one new table that 1.2.0 ignores.
+
 ## 1.2.0 - 2026-12-25
 
 - The payroll calculator has its own page, with one payroll per month. It saves itself, earlier months stay as you left them, and a new month starts from the parts of the last one. On the phone it opens from the month; on a computer, from the side menu.

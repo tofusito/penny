@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { Art, Icon } from "../art";
 import type { Card, Category, Kind, Payment, PaymentEdit, Settings, Year } from "../contract";
-import { asText, CATEGORIES, cents, hidden, NAME, received, time, today } from "../format";
+import { asText, CATEGORIES, cents, hidden, NAME, received, time, today, usualCard } from "../format";
 import { fly } from "../flights";
 import { Sheet } from "../layers";
 import { Failure, Form, Loading, useLoad, Revealed, type Ctx } from "../ui";
@@ -186,8 +186,8 @@ function Fields({
   const [out, setOut] = useState<Kind>(p && !came(p) ? p.kind : "purchase");
   const [into, setInto] = useState<Kind | null>(purchase ? "payback" : p && came(p) ? p.kind : null);
   const [of, setOf] = useState<Paid>(purchase ?? p?.purchase ?? null);
-  // The first card in Settings is the usual one.
-  const [card, setCard] = useState((p ? p.card_last4 : cards[0]?.last4) ?? "");
+  // Also the usual one while a notice still asks which card it was.
+  const [card, setCard] = useState((p && !p.issues.includes("card") ? p.card_last4 : usualCard(cards)) ?? "");
   const [at, setAt] = useState(p ? time(p.occurred_at) : purchase ? now() : "");
   const kind = arrives ? into : out,
     arrived = kind !== null && received({ kind });
@@ -294,22 +294,24 @@ function Fields({
       Recordar la categoría para este comercio
     </label>
   );
+  const paidWith = !arrived && (
+    <label>
+      Tarjeta
+      <select name="card" value={card} onChange={e => setCard(e.target.value)}>
+        {cards.map(c => (
+          <option key={c.last4} value={c.last4}>
+            {c.name}, {c.last4}
+          </option>
+        ))}
+        {unknownCard && <option value={p.card_last4!}>No seguida, {p.card_last4}</option>}
+        <option value="">Ninguna, efectivo</option>
+      </select>
+    </label>
+  );
   const rest: ReactNode = (
     <>
       {!arrived && (
         <>
-          <label>
-            Tarjeta
-            <select name="card" value={card} onChange={e => setCard(e.target.value)}>
-              <option value="">Sin tarjeta</option>
-              {cards.map(c => (
-                <option key={c.last4} value={c.last4}>
-                  {c.name}, {c.last4}
-                </option>
-              ))}
-              {unknownCard && <option value={p.card_last4!}>No seguida, {p.card_last4}</option>}
-            </select>
-          </label>
           {!arrives && (
             <label>
               Tipo
@@ -375,6 +377,7 @@ function Fields({
           <Categories ctx={ctx} />
           <Keys setAmount={setAmount} />
           {name}
+          {paidWith}
           <details open={more} onToggle={e => setMore(e.currentTarget.open)}>
             <summary>Más detalles</summary>
             <div className="stack">
@@ -432,6 +435,7 @@ function Fields({
                 {remember}
               </>
             )}
+            {paidWith}
             {rest}
           </>
         )

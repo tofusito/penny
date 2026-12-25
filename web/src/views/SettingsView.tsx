@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Icon } from "../art";
 import type { Card, Category, Month, NetWorth, Settings } from "../contract";
-import { CATEGORIES, monthName, NAME, today } from "../format";
+import { CATEGORIES, monthName, NAME, today, usualCard } from "../format";
 import { Page } from "../frame";
 import { Sheet } from "../layers";
 import { Failure, Form, Loading, useLoad, useOnce, Revealed, type Ctx } from "../ui";
@@ -11,6 +11,8 @@ import { MonthPicker } from "./MonthView";
 import { budgeted, PlanForm } from "./plan";
 
 type Rule = Settings["rules"][number];
+
+const withDefault = (cards: Card[], last4: string) => cards.map(c => ({ ...c, default: c.last4 === last4 }));
 
 export function SettingsView({
   ctx,
@@ -32,6 +34,25 @@ export function SettingsView({
   const [rule, setRule] = useState<Rule | "new" | null>(null);
   const [busy, once] = useOnce();
   const s = settings.data;
+  // What was just chosen, until the saved settings arrive.
+  const [chosen, setChosen] = useState<{ of?: Settings; last4: string }>();
+  const usual = s ? (usualCard(s.cards) ?? "") : "";
+  const choose = (last4: string) => {
+    if (!s || busy) return;
+    setChosen({ of: s, last4 });
+    once(async () => {
+      try {
+        await api("PUT", "/settings/cards", withDefault(s.cards, last4));
+        ctx.changed({
+          text: last4 ? `${s.cards.find(c => c.last4 === last4)!.name}, por defecto` : "Efectivo por defecto",
+          undo: () => api("PUT", "/settings/cards", s.cards),
+        });
+      } catch (e) {
+        setChosen(undefined);
+        ctx.say({ text: ctx.fail(e), bad: true });
+      }
+    });
+  };
 
   const act = (run: () => Promise<unknown>, text: string, undo: () => Promise<unknown>) =>
     once(async () => {
@@ -74,7 +95,7 @@ export function SettingsView({
                 <h2 id="s-cards">Tarjetas</h2>
                 <p>
                   {s.cards.length
-                    ? "Solo entran los avisos de pagos hechos con estas tarjetas. Al apuntar tú un pago, sale puesta la primera."
+                    ? "Solo entran los avisos de pagos hechos con estas tarjetas."
                     : "Sin tarjetas todavía. Lo que llegue espera en «Por revisar» hasta que añadas las tuyas."}
                 </p>
                 <ul className="list">
@@ -89,6 +110,7 @@ export function SettingsView({
                             {", "}
                             {c.by_bill ? "crédito, cuenta el pago del mes" : c.type === "credit" ? "crédito" : "débito"}
                             {linked(c) ? `. Sale de ${linked(c)}` : ""}
+                            {c.default ? ". Por defecto" : ""}
                           </span>
                         </span>
                       </button>
@@ -114,6 +136,22 @@ export function SettingsView({
                     </li>
                   ))}
                 </ul>
+                {s.cards.length > 0 && (
+                  <label>
+                    Por defecto
+                    <select value={chosen?.of === s ? chosen.last4 : usual} onChange={e => choose(e.target.value)}>
+                      {s.cards.map(c => (
+                        <option key={c.last4} value={c.last4}>
+                          {c.name}, {c.last4}
+                        </option>
+                      ))}
+                      <option value="">Ninguna, efectivo</option>
+                    </select>
+                    <span className="meta">
+                      Sale ya puesta al apuntar un pago y en «Por revisar». Puedes cambiarla allí.
+                    </span>
+                  </label>
+                )}
                 <button className="btn" onClick={() => setCard("new")}>
                   Añadir tarjeta
                 </button>
@@ -182,12 +220,10 @@ export function SettingsView({
                 type: f.get("type") === "debit" ? "debit" : "credit",
                 by_bill: f.get("type") === "bill",
                 ...(account === null ? {} : { account_id: account ? +account : null }),
+                default: f.has("default"),
               } as Card;
-              await api(
-                "PUT",
-                "/settings/cards",
-                editing === null ? [...others, saved] : s.cards.map(c => (c.last4 === editing ? saved : c)),
-              );
+              const all = editing === null ? [...others, saved] : s.cards.map(c => (c.last4 === editing ? saved : c));
+              await api("PUT", "/settings/cards", saved.default ? withDefault(all, last4) : all);
               setCard(null);
               ctx.changed({ text: "Tarjeta guardada" });
             }}
@@ -240,6 +276,10 @@ export function SettingsView({
             ) : (
               <Loading />
             )}
+            <label className="check">
+              <input type="checkbox" name="default" defaultChecked={card === "new" ? !s.cards.length : card.default} />
+              Usarla por defecto
+            </label>
           </Form>
         </Sheet>
       )}

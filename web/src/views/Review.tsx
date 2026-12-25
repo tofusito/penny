@@ -3,6 +3,8 @@ import { api, ApiError } from "../api";
 import { Art, Coin } from "../art";
 import type { Category, Issue, Payment, Resolution, Settings, Year } from "../contract";
 import {
+  inCash,
+  usualCard,
   asText,
   CATEGORIES,
   cents,
@@ -24,7 +26,7 @@ import {
 import { Page } from "../frame";
 import { toss } from "../flights";
 import { Empty, Failure, Form, Loading, useLoad, useOnce, type Ctx } from "../ui";
-import { MiniCard } from "./cards";
+import { MiniCard, MiniCash } from "./cards";
 import { CURRENCIES } from "./editor";
 import { type Opened } from "./payments";
 import { Picker } from "./Picker";
@@ -256,7 +258,8 @@ function Last({
     );
   const rule = p?.merchant ? settings?.rules.find(r => plain(r.merchant) === plain(p.merchant)) : undefined;
   const always = !!p?.category && rule?.category === p.category;
-  const card = p?.card_last4 ? settings?.cards.find(c => c.last4 === p.card_last4)?.name : "";
+  const card = p && settings?.cards.find(c => c.last4 === p.card_last4)?.name;
+  const how = card ? `, con ${card}` : p && inCash(p) ? ", en efectivo" : "";
   return (
     <div className={`last c-${p ? look(p) : "none"}`} role="status">
       {p && (
@@ -265,7 +268,7 @@ function Last({
             <b>{merchantName(p)}</b>
             <span>
               {p.counts
-                ? `${p.kind === "refund" ? "Devolución de " : ""}${eur(p.own_cents ?? 0)} en ${p.category ? NAME[p.category] : NAME.none}${card ? `, con ${card}` : ""}`
+                ? `${p.kind === "refund" ? "Devolución de " : ""}${eur(p.own_cents ?? 0)} en ${p.category ? NAME[p.category] : NAME.none}${how}`
                 : whyNot(p) ||
                   (p.purchase
                     ? `Te pagan ${eur(p.eur_cents ?? 0)} de ${merchantName(p.purchase)}`
@@ -342,10 +345,9 @@ function Answer({
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fresh data reopens the card
   useEffect(() => setDone(false), [p]);
 
-  // Card and pocket together. `card` undefined: still to choose.
+  // Card and pocket together. The usual card is already chosen; null is cash.
   const both = together(p, settings);
-  const [picked, setPicked] = useState<string>();
-  const [pocket, setPocket] = useState<Category>();
+  const [picked, setPicked] = useState<string | null>();
   // The card is already stored and only the pocket failed: a retry must not touch it.
   const [cardSaved, setCardSaved] = useState(false);
   const asksHistory = !!p.merchant && !received(p) && (issue === "card" || issue === "category");
@@ -356,11 +358,10 @@ function Answer({
           x => x.id !== p.id && !x.excluded && !x.issues.length && plain(x.merchant) === plain(p.merchant),
         ),
   );
-  const usualCard = before?.find(x => settings?.cards.some(c => c.last4 === x.card_last4))?.card_last4 ?? undefined;
+  const lastCard = before?.find(x => settings?.cards.some(c => c.last4 === x.card_last4))?.card_last4 ?? undefined;
   const usualPocket = before?.find(x => x.category)?.category ?? undefined;
-  // A pocket chosen first waits for a real tap on the card, not for a late hint.
-  // Without a hint, the first card in Settings, once it is known that there is none.
-  const card = picked ?? (pocket ? undefined : (usualCard ?? (before && settings?.cards[0]?.last4)));
+  const usual = usualCard(settings?.cards ?? []);
+  const card = picked === undefined ? usual : picked;
 
   const shut = busy || done;
   const already = () => ctx.changed({ text: "Ya estaba resuelto" });
@@ -393,7 +394,7 @@ function Answer({
       });
   };
   const tap = (body: Resolution) => guarded(() => send(body));
-  const saveBoth = (last4: string, category: Category) =>
+  const saveBoth = (last4: string | null, category: Category) =>
     guarded(async () => {
       try {
         if (!cardSaved) {
@@ -408,17 +409,15 @@ function Answer({
       }
       finish();
     });
-  const pickCard = (last4: string) => {
+  const pickCard = (last4: string | null) => {
     if (shut || cardSaved) return;
     if (!both) return tap({ issue: "card", card_last4: last4 });
     setPicked(last4);
-    if (pocket) saveBoth(last4, pocket);
   };
   const pickPocket = (category: Category) => {
     if (shut) return;
     if (!both) return tap({ issue: "category", category, remember: false });
-    if (card === undefined) setPocket(category);
-    else saveBoth(card, category);
+    saveBoth(card, category);
   };
   const choice = (label: ReactNode, body: Resolution, cls = "") => (
     <button className={"btn " + cls} aria-disabled={shut} onClick={() => tap(body)}>
@@ -433,26 +432,32 @@ function Answer({
   const texts = p.receipts.filter(r => r.text);
 
   const proposed = p.proposal?.category;
-  const usual = <span className="usual">Última vez</span>;
   const pressed = (on: boolean) => (both ? { "aria-pressed": on } : {});
-  const wallet = settings && (
+  const ways = [
+    ...(settings?.cards ?? []).map(c => ({ last4: c.last4 as string | null, name: c.name, face: <MiniCard c={c} /> })),
+    { last4: null, name: "Efectivo", face: <MiniCash /> },
+  ];
+  const main = ways.find(w => w.last4 === usual)!;
+  const wallet = (
     <div className="wallet" role="group" aria-label="Con qué pagaste">
-      {settings.cards.map(c => (
-        <button
-          key={c.last4}
-          className="pay"
-          {...pressed(card === c.last4)}
-          aria-disabled={shut || cardSaved}
-          onClick={() => pickCard(c.last4)}
-        >
-          <MiniCard c={c} />
-          <span>
-            {c.name}
-            <span className="sr"> {c.last4}</span>
-            {usualCard === c.last4 && usual}
-          </span>
-        </button>
-      ))}
+      {ways
+        .filter(w => both || w !== main)
+        .map(w => (
+          <button
+            key={w.last4 ?? "cash"}
+            className="pay"
+            {...pressed(card === w.last4)}
+            aria-disabled={shut || cardSaved}
+            onClick={() => pickCard(w.last4)}
+          >
+            {w.face}
+            <span>
+              {w.name}
+              {w.last4 && <span className="sr"> {w.last4}</span>}
+              {w.last4 && lastCard === w.last4 && <span className="usual">Última vez</span>}
+            </span>
+          </button>
+        ))}
     </div>
   );
   const pockets = (
@@ -470,7 +475,6 @@ function Answer({
         order={order.filter(c => c !== proposed)}
         usual={usualPocket}
         pressed={pressed}
-        selected={pocket}
         shut={shut}
         pick={pickPocket}
       />
@@ -549,16 +553,25 @@ function Answer({
         <Loading />
       )
     ) : !both ? (
-      wallet
+      <>
+        <button className="btn pri proposal" aria-disabled={shut} onClick={() => pickCard(main.last4)}>
+          {main.face}
+          <span>
+            <b>{main.name}</b>
+            <span>
+              {main.last4 && <span className="sr">{main.last4}, </span>}
+              Por defecto
+            </span>
+          </span>
+        </button>
+        {wallet}
+      </>
     ) : (
       <>
         <h3 id="wallet">Tarjeta</h3>
         {wallet}
         <h3 id="pockets">Categoría</h3>
         {pockets}
-        <p className="meta" role="status">
-          {pocket && card === undefined ? `${NAME[pocket]}, vale. Toca con qué pagaste y queda apuntado.` : ""}
-        </p>
       </>
     );
   } else if (issue === "share") {
