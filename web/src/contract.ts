@@ -83,6 +83,14 @@ export interface Payroll {
   received_cents: number | null;
   parts: { name: string; cents: number | null }[];
 }
+export interface PayrollMonth extends Payroll {
+  /** False: nothing is saved for this month and what comes is a proposal. */
+  saved: boolean;
+  /** The month a proposal takes its parts from. */
+  from: string | null;
+  /** Every saved month, newest first. */
+  months: { month: string; received_cents: number | null; left_cents: number | null }[];
+}
 export interface Month {
   month: string;
   today: string;

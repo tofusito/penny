@@ -76,7 +76,7 @@ with sync_playwright() as p:
         # Ad blockers hide elements by class name: these are generic rules of their public lists
         named = re.compile(r"^(share|social|sponsor|promo|advert|ads?|banner|cookie|newsletter|popup)([-_]|$)")
         ctx, page = open_page("/?s=normal#/mes")
-        for view in ("mes", "bolsillos", "bolsillos/super", "historial", "ano", "inversiones", "ahorro", "revisar", "ajustes"):
+        for view in ("mes", "bolsillos", "bolsillos/super", "historial", "ano", "inversiones", "ahorro", "revisar", "nomina", "ajustes"):
             page.goto(base + "/#/" + view); page.reload(); settle(page)
             names = page.evaluate("[...new Set([...document.querySelectorAll('[class],[id]')].flatMap(e => [...e.classList, e.id]))]")
             check(f"no name that a blocker hides on {view}", not [n for n in names if named.match(n)], [n for n in names if named.match(n)])
@@ -370,7 +370,7 @@ with sync_playwright() as p:
         ctx, page = open_page("/?s=vacio#/mes")
         text = page.inner_text("main")
         check("without a salary the month still shows what is spent", "Llevas gastado" in text and "de tu paga" not in text, text[:200])
-        check("and nothing asks for one", "nómina" not in text.lower())
+        check("and nothing asks for one", "nómina" not in text.lower().replace("tu nómina\nreparte lo que cobras cada mes", ""))
         page.goto(base + "/#/ajustes"); settle(page)
         check("settings offer caps, not a salary budget", page.locator("input[name=salary]").count() == 0)
         page.get_by_text("Elegir los topes").click(); page.get_by_label("Súper", exact=True).fill("250"); page.get_by_role("button", name=re.compile("Guardar desde")).click(); settle(page)
@@ -395,42 +395,90 @@ with sync_playwright() as p:
         ctx.close()
 
     def payroll():
-        # What came in less what is set aside: worked out while typing, kept by itself, and nothing else moves
+        # One payroll per month: it saves itself, the next one starts from the last, and nothing else moves
+        dates = "(n => { const d = new Date(); return new Date(Date.UTC(d.getFullYear(), d.getMonth() + n, 1)).toISOString().slice(0, 7) })"
+        names = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()
+        put = "([m, b]) => fetch('/api/payroll/' + m, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.status)"
         for width in (390, 1280):
-            ctx, page = open_page("/?s=normal#/ajustes", width=width, expected=True)
-            box = page.locator(".payroll"); mine = lambda: box.locator(".mine").inner_text().replace("\xa0", " ")
-            others = lambda: page.evaluate("async () => JSON.stringify(await Promise.all(['/month/' + new Date().toISOString().slice(0, 7), '/networth?days=1', '/payments', '/review'].map(p => fetch('/api' + p).then(r => r.json()))))")
-            saved = lambda: page.evaluate("() => fetch('/api/payroll').then(r => r.json())")
-            before = others(); amount = lambda n: box.locator(".parts li").nth(n).locator("input").nth(1); name = lambda n: box.locator(".parts li").nth(n).locator("input").nth(0)
-            check(f"it starts empty at {width}", box.locator(".parts li").count() == 1 and "Escribe lo que has cobrado" in mine(), mine())
-            box.get_by_label("Cobrado, en euros").fill("2.000,00"); check("nothing set aside: all of it", "2.000,00 €" in mine(), mine())
-            name(0).fill("Piso inventado"); amount(0).fill("700,50"); check("it is worked out at once", "1.299,50 €" in mine() and "Apartas 700,50 €" in mine(), mine())
-            amount(0).fill("700,"); check("a comma on its way is not an error", "1.300,00 €" in mine(), mine())
-            amount(0).fill("7x"); check("what cannot be read says so and is not saved", "no se entiende" in mine() and "€" not in mine().split("Hay")[0], mine())
-            amount(0).fill("700,50"); box.get_by_role("button", name="Añadir apartado").click(); page.wait_for_timeout(100)
+            ctx, page = open_page("/?s=normal#/nomina", width=width, expected=True); page.wait_for_timeout(700)
+            now, later, past = [page.evaluate(f"{dates}({n})") for n in (0, 1, -1)]; month, coming, gone = [names[int(m[5:]) - 1] for m in (now, later, past)]
+            front = lambda: " ".join(page.locator(".front").inner_text().split()).replace("\xa0", " ")
+            others = lambda: page.evaluate(f"async () => JSON.stringify(await Promise.all(['/month/' + {dates}(0), '/networth?days=1', '/payments', '/review'].map(p => fetch('/api' + p).then(r => r.json()))))")
+            saved = lambda m=now: page.evaluate("m => fetch('/api/payroll/' + m).then(r => r.json())", m)
+            held = lambda m=now: [saved(m)["received_cents"]] + [(x["name"], x["cents"]) for x in saved(m)["parts"]]
+            left = lambda: " ".join(page.locator("output.sr").inner_text().split())
+            status = lambda: page.locator(".payslip [role=status]").inner_text()
+            row = lambda n: page.locator(".pay-parts li").nth(n); name = lambda n: row(n).locator("input").nth(0); amount = lambda n: row(n).locator("input").nth(1)
+            pay = page.get_by_label("Cobrado, en euros"); before = others()
+            check(f"it starts empty at {width}", page.locator(".pay-parts li").count() == 1 and pay.input_value() == "" and "Escribe lo que has cobrado" in front() and status() == "Aún sin guardar", front())
+            page.wait_for_timeout(700); check("looking saves nothing", saved()["months"] == [], saved())
+            pay.fill("2.000,00"); check("nothing set aside: all of it", left() == "Para tus gastos: 2.000,00 €", left())
+            name(0).fill("Piso inventado"); amount(0).fill("700,50"); pay.fill("20"); check("half an amount is not a shortfall", "Te faltan" not in front() and left() == "", front())
+            pay.fill("20"); amount(0).focus(); check("once written it is", "Te faltan: 680,50 €" in left(), left()); pay.fill("2.000,00"); check("it is worked out at once", "1.299,50 €" in left() and "Apartas 700,50 €" in front(), (left(), front()))
+            amount(0).fill("700,"); check("a comma on its way is not an error", "1.300,00 €" in left(), left())
+            page.wait_for_timeout(800); amount(0).fill("7x"); check("what cannot be read says so and is not saved", "no se entiende" in front() and status() == "Sin guardar" and left() == "", front())
+            page.wait_for_timeout(800); check("and what was saved stays", held()[1] == ("Piso inventado", 70000), held())
+            amount(0).fill("700,50"); page.get_by_role("button", name="Añadir apartado").click(); page.wait_for_timeout(100)
             page.keyboard.type("Viaje inventado"); page.keyboard.press("Tab"); page.keyboard.type("1500")
-            check("below zero it says it plainly", "\u2212200,50 €" in mine() and "No llega" in mine() and box.locator(".below").count() == 1, mine())
-            page.wait_for_timeout(700); settle(page)
-            check("it saves itself", saved() == {"received_cents": 200000, "parts": [{"name": "Piso inventado", "cents": 70050}, {"name": "Viaje inventado", "cents": 150000}]}, saved())
+            check("below zero it says it plainly", "Te faltan: 200,50 €" in left() and "Apartas más de lo que cobras" in front(), (left(), front()))
+            page.wait_for_timeout(900); settle(page)
+            check("it saves itself and says so", held() == [200000, ("Piso inventado", 70050), ("Viaje inventado", 150000)] and status() == "Guardado", (held(), status()))
             amount(1).fill("300"); page.goto(base + "/#/mes"); settle(page)
-            check("leaving at once keeps the last figure", saved()["parts"][1]["cents"] == 30000, saved())
+            check("leaving at once keeps the last figure", held()[2][1] == 30000, held())
             check("the month still shows what it showed", others() == before)
-            page.goto(base + "/#/ajustes"); page.reload(); settle(page)
-            check("and it is there on coming back", "999,50 €" in mine() and amount(1).input_value() == "300,00", mine())
-            page.evaluate("() => fetch('/api/payroll', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ received_cents: 100000, parts: [{ name: 'Piso inventado', cents: 70050 }, { name: 'Viaje inventado', cents: 30000 }] }) })")
+            page.goto(base + "/#/nomina"); page.reload(); settle(page); page.wait_for_timeout(1500)
+            check("and it is there on coming back", "999,50 €" in left() and amount(1).input_value() == "300,00", left())
+            # The next month
+            kept = saved(); page.get_by_role("button", name="Mes siguiente").click(); settle(page)
+            check("the next month brings the parts, not the pay", pay.input_value() == "" and [name(0).input_value(), amount(1).input_value()] == ["Piso inventado", "300,00"] and f"Los mismos que en {month}" in page.inner_text("main") and f"Nómina de {coming}" in page.inner_text("main"), page.inner_text("main"))
+            check("a proposal is not saved", not saved(later)["saved"] and status() == "Aún sin guardar", status())
+            page.get_by_role("button", name=re.compile(f"^Igual que en {month}")).click(); amount(0).fill("800"); page.wait_for_timeout(900); settle(page)
+            check("it is saved on its own", held(later) == [200000, ("Piso inventado", 80000), ("Viaje inventado", 30000)], held(later))
+            check("the one before does not change", saved()["parts"] == kept["parts"] and saved()["received_cents"] == kept["received_cents"], held())
+            check("both are listed", page.locator(".pay-months .row").count() == 2, page.locator(".pay-months").count())
+            page.locator(".pay-months .row").nth(1).click(); settle(page)
+            check("going back shows it as it was left", amount(0).input_value() == "700,50" and pay.input_value() == "2.000,00" and page.evaluate("location.hash") == "#/nomina/" + now, amount(0).input_value())
+            # What another device saved
+            page.evaluate(put, [now, {"received_cents": 100000, "parts": [{"name": "Piso inventado", "cents": 70050}, {"name": "Viaje inventado", "cents": 30000}]}])
             page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))"); settle(page)
-            check("what another device saved shows on return", "No llega" in mine() and "0,50 €" in mine(), mine())
-            box.get_by_role("button", name="Quitar Viaje inventado").click(); check("without it, more is left", "299,50 €" in mine() and focused(page).startswith("BUTTON:Añadir apartado"), (mine(), focused(page)))
+            check("what another device saved shows on return", "Te faltan: 0,50 €" in left(), left())
+            page.get_by_role("button", name="Quitar Viaje inventado").click(); check("without it, more is left", "299,50 €" in left() and focused(page).startswith("BUTTON:Añadir apartado"), (left(), focused(page)))
             page.get_by_role("button", name="Deshacer").click(); settle(page)
-            check("removing can be undone", box.locator(".parts li").count() == 2 and saved()["parts"][1]["cents"] == 30000, saved())
-            page.route("**/api/payroll", lambda r: r.fulfill(status=500, body="{}") if r.request.method == "PUT" else r.continue_())
-            amount(1).fill("100"); page.wait_for_timeout(900)
-            check("a failed save says so and keeps what was written", box.get_by_role("alert").count() == 1 and amount(1).input_value() == "100", box.inner_text())
-            page.unroute("**/api/payroll"); box.get_by_role("button", name="Reintentar").click(); settle(page)
-            check("trying again saves it", saved()["parts"][1]["cents"] == 10000 and "Guardado" in box.inner_text(), saved())
+            check("removing can be undone", page.locator(".pay-parts li").count() == 2 and held()[2][1] == 30000, held())
+            # A save that fails
+            fail = lambda r: r.fulfill(status=500, body="{}") if r.request.method == "PUT" else r.continue_()
+            page.route("**/api/payroll/*", fail); amount(1).fill("100"); page.wait_for_timeout(900)
+            check("a failed save says so and keeps what was written", page.locator("main").get_by_role("alert").count() == 1 and amount(1).input_value() == "100" and status() == "Sin guardar", status())
+            page.goto(base + "/#/mes"); settle(page); page.goto(base + "/#/nomina"); settle(page)
+            check("also after leaving and coming back", amount(1).input_value() in ("100", "100,00") and status() == "Sin guardar", (amount(1).input_value(), status()))
+            page.unroute("**/api/payroll/*"); page.locator("main").get_by_role("button", name="Reintentar").click(); settle(page)
+            check("trying again saves it", held()[2][1] == 10000 and status() == "Guardado", (held(), status()))
+            page.route("**/api/payroll/*", fail); amount(1).fill("120"); page.goto(base + "/#/mes"); settle(page)
+            check("a save that fails after leaving is told", f"No se ha guardado la nómina de {month}" in toast(page), toast(page))
+            page.unroute("**/api/payroll/*"); page.locator(".dock").get_by_role("button", name="Reintentar").click(); settle(page)
+            check("and can be tried from there", held()[2][1] == 12000, held())
+            # A past month is only corrected on purpose
+            page.evaluate(put, [past, {"received_cents": 90000, "parts": [{"name": "Piso inventado", "cents": 50000}]}])
+            page.goto(base + "/#/nomina/" + past); page.reload(); settle(page)
+            check("a past month is read only", pay.get_attribute("readonly") is not None and page.get_by_role("button", name="Añadir apartado").count() == 0)
+            page.get_by_role("button", name=f"Corregir {gone}").click(); amount(0).fill("400"); page.wait_for_timeout(900); settle(page)
+            check("correcting it changes that one only", held(past)[1][1] == 40000 and held()[1][1] == 70050, (held(past), held()))
+            check("payments and balances are as they were", others() == before)
             check(f"it fits at {width}", page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
             page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
-            check("hidden figures hide it", box.count() == 0 and "299" not in page.inner_text("main"))
+            check("hidden figures hide it", page.locator(".payslip, .pay-parts, output.sr").count() == 0 or left() == "", page.inner_text("main"))
+            check("in every place", not re.search(r"\d+,\d\d", page.inner_text("body")), page.inner_text("main"))
+            ctx.close()
+        # The deal: one flight that leaves nothing behind, cut short by a scroll, and none with reduced motion
+        for motion in ("no-preference", "reduce"):
+            ctx, page = open_page("/?s=normal#/mes", reduced_motion=motion)
+            now = page.evaluate(f"{dates}(0)"); page.evaluate(put, [now, {"received_cents": 100000, "parts": [{"name": "Piso inventado", "cents": 40000}]}])
+            page.evaluate("window.flew = 0; new MutationObserver(l => l.forEach(m => m.addedNodes.forEach(n => { if (n.className === 'dealing') window.flew++ }))).observe(document.body, { childList: true, subtree: true })")
+            page.evaluate("location.hash = '#/nomina'"); settle(page); page.wait_for_timeout(1700)
+            whole = lambda: page.locator(".dealing").count() == 0 and "600,00" in page.locator(".front .sr, .front").first.inner_text().replace("\xa0", " ") and not page.evaluate("document.documentElement.classList.contains('paying')")
+            check(f"the pay is dealt on opening ({motion})", (page.evaluate("window.flew") == 1) == (motion == "no-preference") and whole(), page.evaluate("window.flew"))
+            page.get_by_label("Cobrado, en euros").fill("1100"); page.keyboard.press("Enter"); page.wait_for_timeout(200); page.evaluate("scrollTo(0, 200)"); page.wait_for_timeout(150)
+            check(f"a scroll ends it at once ({motion})", page.locator(".dealing").count() == 0 and "700,00" in page.locator("output.sr").inner_text() and not page.evaluate("document.documentElement.classList.contains('paying')"))
             ctx.close()
 
     def hidden():
@@ -438,7 +486,7 @@ with sync_playwright() as p:
         for name in ("largo", "negativo", "reparto", "devuelto", "corto", "normal"):
             ctx, page = open_page(f"/?s={name}#/mes")
             page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
-            for view in ("mes", "bolsillos", "bolsillos/super", "bolsillos/compras", "ano", "ano/compras", "inversiones", "ahorro"):
+            for view in ("mes", "bolsillos", "bolsillos/super", "bolsillos/compras", "ano", "ano/compras", "inversiones", "ahorro", "nomina"):
                 page.goto(base + "/#/" + view); page.reload(); settle(page)
                 marks = page.evaluate("[...document.querySelectorAll('main .spend-bar, .over, .is-over, .flag, .over-note, .below, .seam span')].map(e => e.className)")
                 said = re.findall(r"(?i)pasa del tope|te has pasado|supera tu nómina|te han devuelto|en descubierto|al mes\b|conseguido|faltan|no cubre", page.evaluate("document.querySelector('main').textContent"))
@@ -736,7 +784,7 @@ with sync_playwright() as p:
         # Hidden figures: remembered, and nothing readable in text, labels or charts
         ctx, page = open_page("/?s=normal#/ahorro")
         page.get_by_role("button", name="Ocultar cifras").focus(); page.keyboard.press("Enter"); settle(page)
-        for view in ("mes", "bolsillos", "historial", "ano", "ano/super", "inversiones", "ahorro", "revisar", "ajustes"):
+        for view in ("mes", "bolsillos", "historial", "ano", "ano/super", "inversiones", "ahorro", "revisar", "nomina", "ajustes"):
             page.goto(base + "/#/" + view); page.reload(); settle(page)
             spoken = page.evaluate("""() => [document.body.innerText, ...[...document.querySelectorAll('.sr')].map(e => e.textContent),
               ...[...document.querySelectorAll('[aria-label],[aria-valuetext],[title],input,select option')].flatMap(e => [e.getAttribute('aria-label'), e.getAttribute('aria-valuetext'), e.title, e.value, e.tagName === 'OPTION' ? e.textContent : ''])].join(' ')""")

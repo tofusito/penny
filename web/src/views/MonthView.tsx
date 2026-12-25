@@ -15,8 +15,15 @@ import { PocketSheet, Pockets, asPocket } from "./Pockets";
 /** "Diciembre", or "Dic 2025" when it is not this year. */
 const short = (m: string) =>
   m.slice(0, 4) === today().slice(0, 4) ? cap(monthName(m)) : `${cap(monthName(m)).slice(0, 3)} ${m.slice(0, 4)}`;
-export function MonthPicker({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {
-  const last = today().slice(0, 7);
+export function MonthPicker({
+  month,
+  setMonth,
+  last = today().slice(0, 7),
+}: {
+  month: string;
+  setMonth: (m: string) => void;
+  last?: string;
+}) {
   return (
     <div className="months">
       <button className="icon-btn" aria-label="Mes anterior" onClick={() => setMonth(shiftMonth(month, -1))}>
@@ -350,6 +357,20 @@ function Overview({
         </div>
       )}
       {used.length > 0 && <Where used={used} />}
+      <ul className="rows to-pay">
+        <li>
+          <a className="row" href={`#/nomina/${m.month}`}>
+            <span className="chip">
+              <Icon of="pay" />
+            </span>
+            <span className="row-main">
+              <b>Tu nómina</b>
+              <span className="meta">Reparte lo que cobras cada mes</span>
+            </span>
+            <Icon of="right" />
+          </a>
+        </li>
+      </ul>
       {!roomy ? (
         <Latest m={m} setOpen={setOpen} see={see} />
       ) : (

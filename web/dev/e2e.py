@@ -68,7 +68,7 @@ with sync_playwright() as p:
             if part.startswith("shots-") and not part.endswith(theme):
                 continue
             ctx, page = new(width, theme)
-            for view in ("mes", "bolsillos", "bolsillos/ocio", "historial", "ano", "ano/super", "inversiones", "ahorro", "revisar", "ajustes"):
+            for view in ("mes", "bolsillos", "bolsillos/ocio", "historial", "ano", "ano/super", "inversiones", "ahorro", "revisar", "nomina", "ajustes"):
                 go(page, view)
                 wide = page.evaluate("document.documentElement.scrollWidth - innerWidth")
                 check(f"{width} {theme} {view} fits", wide <= 0, wide)
@@ -361,7 +361,7 @@ with sync_playwright() as p:
         go(page, "ahorro")
         button("Ocultar cifras").click()
         figure = re.compile(r"\d[\d.]*,\d\d")
-        for view in ("mes", "ano", "inversiones", "ahorro", "ajustes"):
+        for view in ("mes", "ano", "inversiones", "ahorro", "nomina", "ajustes"):
             go(page, view)
             spoken = page.evaluate("() => document.body.innerText + ' ' + [...document.querySelectorAll('[aria-label],[aria-valuetext]')].map(e => (e.getAttribute('aria-label') || '') + (e.getAttribute('aria-valuetext') || '')).join(' ') + ' ' + [...document.querySelectorAll('.sr')].map(e => e.textContent).join(' ')")
             check(f"hidden on {view}, after a reload", not figure.search(spoken), figure.findall(spoken))

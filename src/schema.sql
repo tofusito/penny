@@ -44,8 +44,11 @@ CREATE TABLE IF NOT EXISTS rules(
 ) STRICT;
 -- A plan applies from its month until the next saved one.
 CREATE TABLE IF NOT EXISTS plans(month TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT;
--- The payroll calculator. Additive: an older server ignores it.
+-- The payroll calculator of 1.1.0, only one. It is read once, below, and left as it was for a way back.
 CREATE TABLE IF NOT EXISTS payroll(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL) STRICT;
+-- One payroll a month. Additive: an older server ignores it. The one from 1.1.0 becomes the month of the upgrade.
+CREATE TABLE IF NOT EXISTS payrolls(month TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT;
+INSERT INTO payrolls SELECT strftime('%Y-%m','now'), body FROM payroll WHERE NOT EXISTS(SELECT 1 FROM payrolls);
 -- Signs the passes for password sign-in. Each installation creates its own.
 CREATE TABLE IF NOT EXISTS session_key(id INTEGER PRIMARY KEY CHECK(id=1), secret BLOB NOT NULL) STRICT;
 INSERT OR IGNORE INTO session_key VALUES(1, randomblob(32));

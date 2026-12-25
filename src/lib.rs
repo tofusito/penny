@@ -182,11 +182,15 @@ async fn plan(State(a): S, Path(m): Path<String>, Data(p): Data<Plan>) -> Res<St
     store::save_plan(&mut a.db(), &m, &p)?;
     Ok(StatusCode::NO_CONTENT)
 }
-async fn payroll(State(a): S) -> Res<Response> {
-    Ok(Json(store::payroll(&a.db())?).into_response())
+async fn payroll(State(a): S, Path(m): Path<String>) -> Res<Response> {
+    Ok(Json(store::payroll(&a.db(), &m)?).into_response())
 }
-async fn save_payroll(State(a): S, Data(p): Data<store::Payroll>) -> Res<StatusCode> {
-    store::save_payroll(&a.db(), &p)?;
+async fn save_payroll(
+    State(a): S,
+    Path(m): Path<String>,
+    Data(p): Data<store::Payroll>,
+) -> Res<StatusCode> {
+    store::save_payroll(&a.db(), &m, &p)?;
     Ok(StatusCode::NO_CONTENT)
 }
 async fn settings(State(a): S) -> Res<Json<Value>> {
@@ -343,7 +347,7 @@ pub fn router(app: Arc<App>, web_dir: &str) -> Router {
         .route("/payments/{id}/resolve", post(resolve))
         .route("/review", get(review))
         .route("/plan/{month}", put(plan))
-        .route("/payroll", get(payroll).put(save_payroll))
+        .route("/payroll/{month}", get(payroll).put(save_payroll))
         .route("/settings", get(settings))
         .route("/settings/cards", put(cards))
         .route("/rules", put(save_rule))

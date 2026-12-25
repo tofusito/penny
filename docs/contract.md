@@ -136,7 +136,8 @@ Dot and FINO may read the same mailbox, so the key belongs to the message, never
 | `GET /api/review` | → `Payment[]` with open issues, newest first |
 | `POST /api/payments/{id}/resolve` | `Resolution` → 204; 409 if already resolved |
 | `PUT /api/plan/{YYYY-MM}` | `Plan` → 204. Applies from that month until the next saved plan; earlier months do not change |
-| `GET /api/payroll`, `PUT /api/payroll` | `{received_cents, parts: [{name, cents}]}`, empty until saved; → 204. The calculator in Settings. Only the web app reads it: never `/mcp`, and it changes no other answer |
+| `GET /api/payroll/{YYYY-MM}` | → `PayrollMonth`: `{received_cents, parts: [{name, cents}], saved, from, months: [{month, received_cents, left_cents}]}`. A month that is not saved proposes the parts of the last one saved before it (`from`), with `received_cents` null; reading saves nothing. Only the web app reads it: never `/mcp` |
+| `PUT /api/payroll/{YYYY-MM}` | `{received_cents, parts}` → 204. Changes that month only, and no other answer |
 | `GET /api/settings` | → `Settings` |
 | `PUT /api/settings/cards` | `Card[]` → 204 |
 | `PUT /api/rules`, `DELETE /api/rules/{id}` | `{merchant, category}` → 204 |

@@ -2,6 +2,14 @@
 
 Versions follow [Semantic Versioning](https://semver.org). A new major version means that upgrading needs something from you.
 
+## 1.2.0 - 2026-12-25
+
+- The payroll calculator has its own page, with one payroll per month. It saves itself, earlier months stay as you left them, and a new month starts from the parts of the last one. On the phone it opens from the month; on a computer, from the side menu.
+- Writing what came in deals it out: every part goes to its row and what is left goes into the wallet.
+- The calculator is no longer in Settings. What it held in 1.1.0 becomes the payroll of the month in which you upgrade.
+
+Database format: 5, with one new table that 1.1.0 ignores.
+
 ## 1.1.0 - 2026-12-25
 
 - Payroll calculator in Settings: what came in, what you set aside for each thing and what is left for your own spending, worked out as you type. It saves itself, starts empty and only adds up: it writes down no payment, moves no balance and no assistant can read it.

@@ -14,7 +14,7 @@ Payments arrive from your iPhone and from your assistants; you see what you have
 - **Money that comes in:** a friend paying their part of a dinner lowers that dinner. A sale or a present shows apart and never hides what you spent.
 - **Nothing is lost:** a notice that cannot be read is kept for you to complete.
 - **Month and year:** by category and by shop, against the month before.
-- **Payroll calculator:** what came in, less what you set aside, is what is left for you. It only adds up, and no assistant can read it.
+- **A payroll for each month:** what came in is dealt out into what you set aside and what is left for you. Each month saves itself and stays as you left it, and the next one starts from it. It only adds up, and no assistant can read it.
 - **Savings and investments, apart:** your accounts and holdings, what your card payments have taken from each account since you last read its balance, and how each evolves. Holdings are split into funds, stocks and gold, and well-known companies carry their logo.
 - **Your cards:** what each one has spent this month, and its payments. The wallet also says what the account linked to your first debit card holds.
 

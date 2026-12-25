@@ -8,7 +8,6 @@ import { Sheet } from "../layers";
 import { Failure, Form, Loading, useLoad, useOnce, Revealed, type Ctx } from "../ui";
 import { MiniCard } from "./cards";
 import { MonthPicker } from "./MonthView";
-import { PayrollCalculator } from "./payroll";
 import { budgeted, PlanForm } from "./plan";
 
 type Rule = Settings["rules"][number];
@@ -51,11 +50,6 @@ export function SettingsView({
     <Page ctx={ctx} left={<h1 tabIndex={-1}>Ajustes</h1>}>
       <div className="settings">
         <div className="settings-side">
-          <section aria-labelledby="s-pay" className="panel">
-            <h2 id="s-pay">Calculadora de nómina</h2>
-            <p className="meta">Lo que cobras menos lo que apartas. Solo calcula: no apunta pagos ni mueve saldos.</p>
-            <PayrollCalculator ctx={ctx} />
-          </section>
           <section aria-labelledby="s-plan" className="panel">
             <h2 id="s-plan">{plan.data && budgeted(plan.data.plan) ? "Presupuesto y topes" : "Topes por categoría"}</h2>
             <p className="meta">Lo que guardes vale desde el mes elegido. Los anteriores no cambian.</p>

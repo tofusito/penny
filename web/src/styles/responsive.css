@@ -262,6 +262,7 @@
   .tab {
     width: 80px;
   }
+  .tab-nomina,
   .tab-revisar,
   .tab-ajustes {
     display: grid;

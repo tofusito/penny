@@ -8,6 +8,7 @@ import { arrive, depart, type Left } from "./travel";
 import { Form, useLoad, type Ctx, type Toast } from "./ui";
 import { SPENDING, Spending, type SpendingView } from "./views/MonthView";
 import { PaymentSheet, type Opened } from "./views/payments";
+import { PayrollView } from "./views/payroll";
 import { Review } from "./views/Review";
 import { SettingsView } from "./views/SettingsView";
 import { Investments, Savings } from "./views/Wealth";
@@ -17,6 +18,7 @@ const VIEWS = {
   mes: "Tu mes",
   bolsillos: "Categorías",
   historial: "Pagos",
+  nomina: "Tu nómina",
   ano: "Tu año",
   inversiones: "Inversiones",
   ahorro: "Ahorro",
@@ -28,7 +30,7 @@ type View = keyof typeof VIEWS;
 const MOVED: Record<string, View> = { inicio: "mes", gastos: "mes", patrimonio: "ahorro" };
 const spending = (v: View): v is SpendingView => SPENDING.some(([x]) => x === v);
 /** Places in the menu: the three month views share one. */
-const PLACES: View[] = ["mes", "ano", "inversiones", "ahorro", "revisar", "ajustes"];
+const PLACES: View[] = ["mes", "nomina", "ano", "inversiones", "ahorro", "revisar", "ajustes"];
 const place = (v: View) => PLACES.indexOf(spending(v) ? "mes" : v);
 /** Views whose second part is a layer over them, not another page. */
 const layered = (v: View) => v === "mes" || v === "bolsillos" || v === "ano";
@@ -154,8 +156,8 @@ export function App() {
     const from = shown.current;
     shown.current = at;
     document.title = `${VIEWS[at.view]} | ${BRAND}`;
-    // A layer that opens or closes looks after its own focus.
-    if (from === at || (from.view === at.view && layered(at.view))) return;
+    // A layer that opens or closes looks after its own focus, and another payroll month keeps its place.
+    if (from === at || (from.view === at.view && (layered(at.view) || at.view === "nomina"))) return;
     // The three month tabs share the wallet: it stays as far away as it was.
     const tabs = spending(from.view) && spending(at.view);
     scrollTo(0, tabs ? Math.min(scrollY, 328) : 0);
@@ -250,6 +252,7 @@ export function App() {
             setOpen={setOpen}
           />
         )}
+        {at.view === "nomina" && <PayrollView ctx={ctx} sub={at.sub} />}
         {at.view === "ano" && (
           <YearView ctx={ctx} year={year} setYear={setYear} setMonth={setMonth} open={at.sub} back={back} />
         )}
@@ -362,6 +365,7 @@ function Nav({
     <nav aria-label="Secciones" className="nav">
       <span ref={mark} className="nav-mark" aria-hidden="true" />
       {link("mes", "month", "Mes", spending(view))}
+      {link("nomina", "pay", "Nómina")}
       {link("ano", "year", "Año")}
       <button className="add" aria-label="Añadir pago" onClick={onAdd}>
         <Icon of="plus" />

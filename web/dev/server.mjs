@@ -223,7 +223,16 @@ function route(s, method, url, body) {
     if (method === "DELETE") s.goals.splice(i, 1); else s.goals[i] = { id: +m[1], ...body };
     return [204];
   }
-  if (path === "/payroll") { if (method === "GET") return [200, s.payroll ?? { received_cents: null, parts: [] }]; s.payroll = body; return [204]; }
+  if ((m = path.match(/^\/payroll\/(\d{4}-\d\d)$/))) {
+    const kept = (s.payrolls ??= {}), month = m[1];
+    if (method === "PUT") { kept[month] = body; return [204]; }
+    const months = Object.keys(kept).sort().reverse(), from = months.find(x => x <= month) ?? null;
+    const left = p => p.received_cents === null ? null : p.received_cents - p.parts.reduce((t, x) => t + (x.cents ?? 0), 0);
+    return [200, {
+      ...(from ? { received_cents: from === month ? kept[from].received_cents : null, parts: kept[from].parts } : { received_cents: null, parts: [] }),
+      saved: from === month, from: from === month ? null : from, months: months.map(x => ({ month: x, received_cents: kept[x].received_cents, left_cents: left(kept[x]) })),
+    }];
+  }
   if (path === "/settings") return [200, { cards: s.cards, rules: s.rules, password: true }];
   if (path === "/settings/cards") { s.cards = body.map(c => ({ account_id: s.cards.find(x => x.last4 === c.last4)?.account_id ?? null, by_bill: false, ...c })); return [204]; }
   if (path === "/rules" && method === "PUT") { rule(s, body.merchant, body.category); return [204]; }

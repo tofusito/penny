@@ -282,6 +282,7 @@ const PATH = {
   review: "M4 5h16v14H4zM8 12l3 3 5-6",
   month: "M4 7a2 2 0 012-2h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2zM4 10h16M8 3v4M16 3v4",
   settings: "M4 7h10M18 7h2M4 17h4M12 17h8M16 4v6M10 14v6",
+  pay: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9.500 8h5M9.500 12h5",
   year: "M4 20h16M7 20v-6M12 20V9M17 20V4",
   invest: "M4 17l5-5 4 3 7-8M15 7h5v5",
   safe: "M4 4h16v14H4zM7 18v3M17 18v3M12 8a3 3 0 100 6 3 3 0 000-6zM12 8V6.5M12 14v1.5",

@@ -1,0 +1,284 @@
+/* The payroll of each month: a paper that is dealt out into its parts */
+.payslip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 18px 20px 20px;
+  border-radius: 20px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 6px 18px -8px rgb(var(--sh) / 0.4);
+}
+.payslip-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+.payslip-head p {
+  font-size: 14px;
+  color: var(--ink-mut);
+}
+.payslip-head p.unsure {
+  color: #8a5a00;
+  font-weight: 600;
+}
+.came-in {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font:
+    700 40px/1.1 Gabarito,
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.02em;
+  border-bottom: 2px solid rgb(24 35 56 / 0.35);
+}
+.came-in:has(input:read-only) {
+  border-color: transparent;
+}
+.came-in:has([aria-invalid="true"]) {
+  border-color: #a81d3c;
+}
+/* The sign stays beside the figure where the box can grow with it. */
+@supports (field-sizing: content) {
+  .came-in input {
+    field-sizing: content;
+    width: auto;
+    min-width: 3ch;
+    max-width: calc(100% - 36px);
+  }
+}
+.came-in input {
+  min-height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.came-in input::placeholder {
+  color: rgb(24 35 56 / 0.35);
+}
+.came-in input:focus-visible {
+  outline: none;
+}
+.came-in:has(input:focus-visible) {
+  border-color: #2f62c9;
+  box-shadow: 0 2px 0 #2f62c9;
+}
+.payslip .link {
+  justify-self: start;
+  min-height: 44px;
+  margin-block: -8px;
+  color: inherit;
+}
+.payslip .link:focus-visible {
+  outline-color: #2f62c9;
+}
+/* Widths are only drawing: every figure is written beside its name. */
+.strip-pay {
+  display: flex;
+  gap: 3px;
+  height: 30px;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.strip-pay > i {
+  flex: 1 1 0;
+  min-width: 4px;
+  background: var(--c);
+}
+.strip-pay > .seg-rest {
+  background: var(--coin);
+}
+.strip-pay.bare {
+  background: rgb(24 35 56 / 0.07);
+}
+/* On paper the colours stay the light ones, also at night. */
+.payslip,
+.part-chip,
+.ticket-piece {
+  --p0: #c3dbff;
+  --p1: #ffd5ae;
+  --p2: #cdebc0;
+  --p3: #e2cfff;
+  --p4: #ffc9da;
+  --p5: #c3edf2;
+  --p6: #f1dcc4;
+  --p7: #cfd6ff;
+}
+.p0 {
+  --c: var(--p0);
+}
+.p1 {
+  --c: var(--p1);
+}
+.p2 {
+  --c: var(--p2);
+}
+.p3 {
+  --c: var(--p3);
+}
+.p4 {
+  --c: var(--p4);
+}
+.p5 {
+  --c: var(--p5);
+}
+.p6 {
+  --c: var(--p6);
+}
+.p7 {
+  --c: var(--p7);
+}
+.pay-parts {
+  gap: 12px;
+}
+.pay-parts legend {
+  margin: 0 0 12px;
+  font:
+    600 20px/1.15 Gabarito,
+    system-ui,
+    sans-serif;
+}
+.pay-parts > .meta {
+  margin-top: -6px;
+}
+.pay-parts ul {
+  display: grid;
+  gap: 8px;
+}
+.pay-parts li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) minmax(0, 94px) 40px;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 2px 6px 6px;
+  border-radius: 18px;
+  background: var(--card);
+}
+.pay-parts.fixed li {
+  grid-template-columns: 44px minmax(0, 1fr) minmax(0, 124px);
+  padding-right: 10px;
+}
+.pay-parts li input {
+  min-height: 44px;
+  padding: 8px;
+  border-color: transparent;
+  background: none;
+  text-overflow: ellipsis;
+}
+.pay-parts li input:first-of-type {
+  padding-inline: 6px 2px;
+  font-weight: 600;
+}
+.pay-parts li input:last-of-type {
+  text-align: right;
+  background: var(--soft);
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.fixed li input:last-of-type {
+  background: none;
+}
+.pay-parts li input[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+.pay-parts .icon-btn {
+  width: 40px;
+  color: var(--mut);
+}
+.part-chip {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: var(--c);
+  color: #182338;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.pay-total {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 16px 0 6px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.paying .slip.here > * {
+  opacity: 0;
+}
+.slip.here > * {
+  background: var(--coin);
+  color: #182338;
+}
+.pay-months .row[aria-current] {
+  background: var(--card);
+}
+.to-pay .chip {
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--coin) 80%, transparent);
+  color: #182338;
+}
+/* What passes by while it is dealt */
+.dealing {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ticket-way {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.ticket-piece {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  background: var(--c);
+  box-shadow: 0 8px 16px -6px rgb(var(--sh) / 0.45);
+  will-change: transform;
+}
+.rest-slip {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  height: 136px;
+  padding: 12px 18px;
+  border-radius: 16px;
+  background: var(--coin);
+  color: #182338;
+  font-weight: 600;
+  line-height: 22px;
+  box-shadow: 0 10px 24px -8px rgb(var(--sh) / 0.5);
+}
+@media (min-width: 900px) {
+  .pay-parts li {
+    grid-template-columns: 44px minmax(0, 1fr) minmax(0, 124px) 44px;
+  }
+  .to-pay {
+    display: none;
+  }
+}
+@media (max-width: 359px) {
+  .pay-parts li {
+    grid-template-columns: 40px minmax(0, 1fr) minmax(0, 92px) 36px;
+  }
+  .part-chip {
+    width: 40px;
+    height: 40px;
+  }
+}
