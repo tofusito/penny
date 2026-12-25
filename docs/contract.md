@@ -1,4 +1,6 @@
-# Contract v13
+# Contract v14
+
+v14 (2026-12-25): fixed house bills, which note themselves each month: `fixed` in `House` and `PUT /api/house/fixed`. One new table; the database stays at version 5.
 
 v13 (2026-12-25): "The house", the shared bills of a home (see its section). New tables only; the database stays at version 5.
 
@@ -314,8 +316,11 @@ Shared household money, apart from everything else: like the payroll, no payment
 | `POST /api/house/pots/{id}/reading` | `{cents}`, may be 0 or negative | 204 |
 | `DELETE /api/house/pots/{id}` | | 204. 409 when an item or a bill uses it |
 | `PUT /api/house/items` | `HouseItem[]`, all twelve | 204 |
+| `PUT /api/house/fixed` | `HouseFixed[]`, the whole list | 204 |
 
-Refused with 400: a future month, an unknown item, amounts over the usual limit, an empty name or one over 40 characters, a repeated name, a seventh pot, `every` other than 1, 2, 3, 6 or 12, `lag_months` outside 0 to 12, an unknown `pot_id`.
+Refused with 400: a future month, an unknown item, amounts over the usual limit, an empty name or one over 40 characters, a repeated name, a seventh pot, `every` other than 1, 2, 3, 6 or 12, `lag_months` outside 0 to 12, an unknown `pot_id`, a repeated fixed item or one that does not come every month.
+
+A fixed bill is noted by the server when a month begins, on the first request to the house in it, also for the months nobody opened it. From then on it is a bill like any other: it comes out of its pot and can be changed or removed for that month, and it does not come back. A bill noted by hand is never replaced. Saving the list counts from next month. An item that stops coming every month stops being fixed.
 
 What a pot holds:
 

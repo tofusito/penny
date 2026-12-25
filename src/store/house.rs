@@ -87,6 +87,13 @@ pub struct HouseItem {
     lag_months: i64,
 }
 
+/// An amount that notes itself every month.
+#[derive(Serialize, Deserialize)]
+pub struct HouseFixed {
+    key: HouseKey,
+    cents: i64,
+}
+
 #[derive(Serialize)]
 pub struct HouseBill {
     key: HouseKey,
@@ -100,6 +107,7 @@ pub struct House {
     pots: Vec<HousePot>,
     total_cents: i64,
     items: Vec<HouseItem>,
+    fixed: Vec<HouseFixed>,
     bills: Vec<HouseBill>,
 }
 
@@ -217,7 +225,67 @@ fn bills(c: &Connection) -> Res<Vec<HouseBill>> {
     Ok(all.into_iter().map(|(_, bill)| bill).collect())
 }
 
-pub fn house(c: &Connection, today: Date) -> Res<House> {
+fn fixed(c: &Connection) -> Res<Vec<HouseFixed>> {
+    let mut q = c.prepare("SELECT cents FROM house_fixed WHERE item=?")?;
+    let mut all = vec![];
+    for (key, name) in HouseKey::ALL {
+        if let Some(cents) = q.query_row([name], |r| r.get(0)).optional()? {
+            all.push(HouseFixed { key, cents });
+        }
+    }
+    Ok(all)
+}
+
+/// The pot an item is paid from now.
+fn payer(c: &Connection, item: &str) -> Res<Option<i64>> {
+    Ok(
+        c.query_row("SELECT pot_id FROM house_items WHERE item=?", [item], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .flatten(),
+    )
+}
+
+/// Notes the fixed bills of every month that has begun since the last time, unless the person noted
+/// one first. Every write calls it before anything else, so that what follows finds them noted.
+fn settle(c: &Connection, today: Date) -> Res<()> {
+    let now = month_number(today);
+    let due: Vec<(String, i64, i64)> = c
+        .prepare("SELECT item, cents, through FROM house_fixed WHERE through<?")?
+        .query_map([now], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    for (item, cents, through) in due {
+        let pot_id = payer(c, &item)?;
+        for n in through + 1..=now {
+            let month = format!("{:04}-{:02}", n / 12, n % 12 + 1);
+            let new = c.execute(
+                "INSERT INTO house_bills VALUES(?,?,?,?) ON CONFLICT(month,item) DO NOTHING",
+                params![month, item, cents, pot_id],
+            )?;
+            if new == 1 {
+                take(c, pot_id, &month, cents)?;
+            }
+        }
+        c.execute(
+            "UPDATE house_fixed SET through=? WHERE item=?",
+            params![now, item],
+        )?;
+    }
+    Ok(())
+}
+
+pub fn house(c: &mut Connection, today: Date) -> Res<House> {
+    let due: bool = c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM house_fixed WHERE through<?)",
+        [month_number(today)],
+        |r| r.get(0),
+    )?;
+    if due {
+        let tx = write(c)?;
+        settle(&tx, today)?;
+        tx.commit()?;
+    }
     let pots: Vec<HousePot> = pots(c)?
         .into_iter()
         .map(|p| HousePot {
@@ -233,6 +301,7 @@ pub fn house(c: &Connection, today: Date) -> Res<House> {
         total_cents: pots.iter().map(|p| p.cents).sum(),
         pots,
         items: items(c)?,
+        fixed: fixed(c)?,
         bills: bills(c)?,
     })
 }
@@ -286,17 +355,10 @@ pub fn save_bill(c: &mut Connection, today: Date, month: &str, item: &str, cents
         return Err(Error::bad("Ese importe no vale."));
     }
     let tx = write(c)?;
+    settle(&tx, today)?;
     let (was, pot_id) = match noted(&tx, month, item)? {
-        Some((was, pot_id)) => (was, pot_id),
-        None => {
-            let pot_id: Option<i64> = tx
-                .query_row("SELECT pot_id FROM house_items WHERE item=?", [item], |r| {
-                    r.get(0)
-                })
-                .optional()?
-                .flatten();
-            (0, pot_id)
-        }
+        Some(bill) => bill,
+        None => (0, payer(&tx, item)?),
     };
     tx.execute(
         "INSERT INTO house_bills VALUES(?,?,?,?) ON CONFLICT(month,item) DO UPDATE SET cents=excluded.cents",
@@ -310,6 +372,7 @@ pub fn save_bill(c: &mut Connection, today: Date, month: &str, item: &str, cents
 pub fn delete_bill(c: &mut Connection, today: Date, month: &str, item: &str) -> Res<()> {
     check_bill(today, month, item)?;
     let tx = write(c)?;
+    settle(&tx, today)?;
     if let Some((was, pot_id)) = noted(&tx, month, item)? {
         tx.execute(
             "DELETE FROM house_bills WHERE month=? AND item=?",
@@ -379,6 +442,7 @@ pub fn create_pot(c: &mut Connection, today: Date, p: &PotNew) -> Res<i64> {
 /// and a month settled once is never counted again.
 pub fn edit_pot(c: &mut Connection, today: Date, id: i64, e: &PotEdit) -> Res<()> {
     let tx = write(c)?;
+    settle(&tx, today)?;
     let old = pot(&tx, id)?;
     let name = check_pot(&tx, Some(id), e)?;
     let through = if old.due(today) > 0 {
@@ -398,6 +462,7 @@ pub fn edit_pot(c: &mut Connection, today: Date, id: i64, e: &PotEdit) -> Res<()
 pub fn read_pot(c: &mut Connection, today: Date, id: i64, cents: i64) -> Res<()> {
     check_balance(cents)?;
     let tx = write(c)?;
+    settle(&tx, today)?;
     let old = pot(&tx, id)?;
     tx.execute(
         "UPDATE house_pots SET cents=?, read_on=?, through=? WHERE id=?",
@@ -431,8 +496,9 @@ pub fn delete_pot(c: &mut Connection, id: i64) -> Res<()> {
     Ok(())
 }
 
-/// All twelve at once. Bills already noted stay with their pot.
-pub fn save_house_items(c: &mut Connection, list: &[HouseItem]) -> Res<()> {
+/// All twelve at once. Bills already noted stay with their pot. What no longer comes every month
+/// stops being fixed.
+pub fn save_house_items(c: &mut Connection, today: Date, list: &[HouseItem]) -> Res<()> {
     let all = list.len() == HouseKey::ALL.len()
         && HouseKey::ALL
             .iter()
@@ -441,6 +507,7 @@ pub fn save_house_items(c: &mut Connection, list: &[HouseItem]) -> Res<()> {
         return Err(Error::bad("Faltan gastos o hay alguno repetido."));
     }
     let tx = write(c)?;
+    settle(&tx, today)?;
     let known = pots(&tx)?;
     for i in list {
         if !matches!(i.every, 1 | 2 | 3 | 6 | 12) || !(0..=12).contains(&i.lag_months) {
@@ -456,6 +523,37 @@ pub fn save_house_items(c: &mut Connection, list: &[HouseItem]) -> Res<()> {
                 "INSERT INTO house_items VALUES(?,?,?,?) ON CONFLICT(item) DO UPDATE SET
                  pot_id=excluded.pot_id, every=excluded.every, lag_months=excluded.lag_months",
                 params![name, i.pot_id, i.every, i.lag_months],
+            )?;
+            if i.every != 1 {
+                tx.execute("DELETE FROM house_fixed WHERE item=?", [name])?;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// The whole list: what is not in it is no longer fixed. It counts from next month, and the bills
+/// already noted stay as they are.
+pub fn save_house_fixed(c: &mut Connection, today: Date, list: &[HouseFixed]) -> Res<()> {
+    let tx = write(c)?;
+    settle(&tx, today)?;
+    let monthly = items(&tx)?;
+    tx.execute("DELETE FROM house_fixed", [])?;
+    for (at, f) in list.iter().enumerate() {
+        if !(1..=MAX_CENTS).contains(&f.cents) {
+            return Err(Error::bad("Ese importe no vale."));
+        }
+        if list[..at].iter().any(|o| o.key == f.key) {
+            return Err(Error::bad("Hay un gasto repetido."));
+        }
+        if monthly.iter().any(|i| i.key == f.key && i.every != 1) {
+            return Err(Error::bad("Solo puede ser fijo lo que llega cada mes."));
+        }
+        for (_, name) in HouseKey::ALL.iter().filter(|(key, _)| *key == f.key) {
+            tx.execute(
+                "INSERT INTO house_fixed VALUES(?,?,?)",
+                params![name, f.cents, month_number(today)],
             )?;
         }
     }

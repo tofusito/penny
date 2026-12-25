@@ -185,7 +185,7 @@ export function house(name) {
     ];
   const every = { water: 3, insurance: 12, property_tax: 12, waste: 12 };
   const items = keys.map(key => ({ key, pot_id: null, every: every[key] ?? 1, lag_months: key === "gas" ? 2 : 0 }));
-  if (name === "vacio") return { pots: [], items, bills: [] };
+  if (name === "vacio") return { pots: [], items, fixed: [], bills: [] };
   const pot = (id, name, monthly_cents, day, cents) => ({ id, name, monthly_cents, day, cents });
   const pots = [
     pot(1, "Cuenta común", 90000, 1, 79500),
@@ -230,5 +230,10 @@ export function house(name) {
     pots[0].cents = 123456789;
     for (const b of bills) if (b.month === now) b.cents = 99999999;
   }
-  return { pots, items, bills };
+  const fixed = [
+    ["mortgage", 62000],
+    ["community", 6500],
+    ["internet", 3500],
+  ].map(([key, cents]) => ({ key, cents }));
+  return { pots, items, fixed, bills };
 }

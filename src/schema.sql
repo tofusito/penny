@@ -124,3 +124,8 @@ CREATE TABLE IF NOT EXISTS house_bills(
   month TEXT NOT NULL, item TEXT NOT NULL, cents INTEGER NOT NULL CHECK(cents > 0),
   pot_id INTEGER REFERENCES house_pots(id), PRIMARY KEY(month, item)
 ) STRICT;
+-- What costs the same every month and notes itself. `through` is the last month (as in house_pots)
+-- already dealt with: a bill removed from it does not come back.
+CREATE TABLE IF NOT EXISTS house_fixed(
+  item TEXT PRIMARY KEY, cents INTEGER NOT NULL CHECK(cents > 0), through INTEGER NOT NULL
+) STRICT;

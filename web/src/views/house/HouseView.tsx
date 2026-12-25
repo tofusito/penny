@@ -133,7 +133,7 @@ export function HouseView({ ctx, month, setMonth }: { ctx: Ctx; month: string; s
           }}
         />
       )}
-      {pot && <BalanceSheet ctx={ctx} pot={pot} onClose={() => setLayer(null)} />}
+      {pot && <BalanceSheet ctx={ctx} data={data!} pot={pot} onClose={() => setLayer(null)} />}
       {data && layer === "settings" && <SettingsSheet ctx={ctx} data={data} onClose={() => setLayer(null)} />}
       {layer === "first" && (
         <PotSheet ctx={ctx} pot={null} onClose={() => setLayer(null)} onSaved={() => setLayer("settings")} />
@@ -160,7 +160,7 @@ function Month({
       v = bills.get(k)?.get(month),
       was = prev(bills, k, month);
     if (v !== undefined) {
-      if (!was) return "Primer recibo apuntado";
+      if (!was) return data.fixed.some(f => f.key === k && f.cents === v) ? "Fijo cada mes" : "Primer recibo apuntado";
       return <span className={tone(v - was.cents)}>{words(v - was.cents, was.month, month)}</span>;
     }
     const from = used(month, set.lag_months);
@@ -174,7 +174,8 @@ function Month({
       <div>
         <h2>{any ? `${money(sum)} apuntados` : "Aún no has apuntado nada"}</h2>
         <p className="h-mut">
-          {data.pots.length ? "Apunta solo lo que llegue. Se resta de su cuenta." : "Apunta solo lo que llegue."}
+          Apunta solo lo que llegue.{data.pots.length ? " Se resta de su cuenta." : ""}
+          {data.fixed.length ? " Los fijos se apuntan solos cada mes." : ""}
         </p>
       </div>
       <ul className="h-rows">

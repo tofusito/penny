@@ -6,7 +6,7 @@ import { asText, cents, monthName, monthTitle, shiftMonth, signedCents } from ".
 import { Sheet } from "../../layers";
 import { Form, Revealed, useOnce, type Ctx } from "../../ui";
 import { ITEM, KEYS, Tile } from "./art";
-import { EVERY, money, named, prev, tone, used, words, type Bills } from "./rules";
+import { EVERY, list, money, named, prev, tone, used, words, type Bills } from "./rules";
 
 const text = (f: FormData, name: string) => String(f.get(name) ?? "").trim();
 const MAX_POTS = 6;
@@ -164,7 +164,23 @@ function Remove({
   );
 }
 
-export function BalanceSheet({ ctx, pot, onClose }: { ctx: Ctx; pot: HousePot; onClose: () => void }) {
+export function BalanceSheet({
+  ctx,
+  data,
+  pot,
+  onClose,
+}: {
+  ctx: Ctx;
+  data: House;
+  pot: HousePot;
+  onClose: () => void;
+}) {
+  const now = data.today.slice(0, 7);
+  // Fixed bills are taken off when the month begins, maybe before the bank charges them.
+  const taken = data.fixed
+    .filter(f => data.items.some(i => i.key === f.key && i.pot_id === pot.id))
+    .filter(f => data.bills.some(b => b.key === f.key && b.month === now))
+    .map(f => ITEM[f.key].name.toLowerCase());
   return (
     <Sheet
       title={pot.name}
@@ -198,6 +214,12 @@ export function BalanceSheet({ ctx, pot, onClose }: { ctx: Ctx; pot: HousePot; o
           <input name="cents" inputMode="text" autoComplete="off" placeholder="0,00" />
         </label>
         <p className="h-hint">Si no cuadra con el banco, escribe el saldo real. Ahora pone {money(pot.cents)}.</p>
+        {taken.length > 0 && (
+          <p className="h-hint">
+            Ya está restado lo fijo de {monthName(now)}: {list(taken)}. Si el banco aún no ha cobrado algo, réstalo del
+            saldo que escribas.
+          </p>
+        )}
       </Form>
     </Sheet>
   );
@@ -388,6 +410,7 @@ function RemovePot({ ctx, pot, done }: { ctx: Ctx; pot: HousePot; done: () => vo
 
 function ItemSheet({ ctx, data, item, onClose }: { ctx: Ctx; data: House; item: HouseKey; onClose: () => void }) {
   const now = data.items.find(i => i.key === item)!;
+  const fixed = data.fixed.find(f => f.key === item);
   return (
     <Sheet title={ITEM[item].name} onClose={onClose}>
       <Form
@@ -423,7 +446,7 @@ function ItemSheet({ ctx, data, item, onClose }: { ctx: Ctx; data: House; item: 
         </label>
         <label>
           Cada cuánto llega
-          <select name="every" defaultValue={now.every}>
+          <select name="every" defaultValue={now.every} aria-describedby={fixed ? "h-was-fixed" : undefined}>
             {Object.entries(EVERY).map(([v, label]) => (
               <option key={v} value={v}>
                 {label}
@@ -441,6 +464,11 @@ function ItemSheet({ ctx, data, item, onClose }: { ctx: Ctx; data: House; item: 
             ))}
           </select>
         </label>
+        {fixed && (
+          <p className="h-hint" id="h-was-fixed">
+            Es fijo, {money(fixed.cents)} al mes. Si deja de llegar cada mes, dejará de apuntarse solo.
+          </p>
+        )}
         <p className="h-hint">
           Con retraso 2, el recibo de {monthName(data.today)} se muestra como consumo de{" "}
           {monthName(shiftMonth(data.today.slice(0, 7), -2))}.

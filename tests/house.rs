@@ -138,7 +138,7 @@ async fn it_starts_with_the_twelve_and_their_defaults() {
         .collect();
     assert_eq!(
         v,
-        json!({"today": "2026-12-22", "pots": [], "total_cents": 0, "items": expected, "bills": []})
+        json!({"today": "2026-12-22", "pots": [], "total_cents": 0, "items": expected, "fixed": [], "bills": []})
     );
 }
 
@@ -476,6 +476,7 @@ async fn without_a_session_it_is_refused() {
         ("POST", "/api/house/pots/1/reading"),
         ("DELETE", "/api/house/pots/1"),
         ("PUT", "/api/house/items"),
+        ("PUT", "/api/house/fixed"),
     ] {
         let (s, _) = t.call(method, path, json!({"cents": 1})).await;
         assert_eq!(s, StatusCode::UNAUTHORIZED, "{method} {path}");
@@ -539,7 +540,7 @@ async fn a_database_from_before_keeps_its_rows() {
     // As the version before left it.
     t.app
         .db()
-        .execute_batch("DROP TABLE house_bills; DROP TABLE house_items; DROP TABLE house_pots;")
+        .execute_batch("DROP TABLE house_fixed; DROP TABLE house_bills; DROP TABLE house_items; DROP TABLE house_pots;")
         .unwrap();
     drop(t);
     let t = home.on("2026-12-22");
@@ -557,4 +558,153 @@ async fn a_database_from_before_keeps_its_rows() {
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .unwrap();
     assert_eq!(version, 5);
+}
+
+fn fixed(list: &[(&str, i64)]) -> Value {
+    list.iter()
+        .map(|(k, cents)| json!({"key": k, "cents": cents}))
+        .collect()
+}
+
+async fn fix(t: &T, list: &[(&str, i64)]) {
+    t.ok("PUT", "/api/house/fixed", fixed(list)).await;
+}
+
+/// Every bill, as month, item and cents.
+async fn noted(t: &T) -> Vec<(String, String, i64)> {
+    let v = t.get(HOUSE).await;
+    let text = |b: &Value, k: &str| b[k].as_str().unwrap().to_string();
+    let bills = v["bills"].as_array().unwrap().iter();
+    bills
+        .map(|b| {
+            (
+                text(b, "month"),
+                text(b, "key"),
+                b["cents"].as_i64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn row(month: &str, item: &str, cents: i64) -> (String, String, i64) {
+    (month.into(), item.into(), cents)
+}
+
+#[tokio::test]
+async fn a_fixed_bill_notes_itself_from_next_month() {
+    let home = Home::new("fixed");
+    let t = home.on("2026-12-25");
+    let id = pot(&t, "Casa", 10000, 1, 50000).await;
+    pay(&t, &[("mortgage", id)]).await;
+    fix(&t, &[("mortgage", 7000), ("gym", 3000)]).await;
+    assert_eq!(
+        t.get(HOUSE).await["fixed"],
+        fixed(&[("mortgage", 7000), ("gym", 3000)])
+    );
+    assert_eq!(noted(&t).await, [], "nothing this month");
+    assert_eq!(held(&t).await, [50000]);
+    // Next month: its money and its bills, once, however often it is opened or restarted.
+    for day in ["2027-01-01", "2027-01-01", "2027-01-31"] {
+        let t = home.on(day);
+        assert_eq!(held(&t).await, [53000], "{day}");
+        assert_eq!(held(&t).await, [53000], "{day}, again");
+        assert_eq!(
+            noted(&t).await,
+            [
+                row("2027-01", "mortgage", 7000),
+                row("2027-01", "gym", 3000)
+            ]
+        );
+    }
+    // Nobody opened it in February: it is noted all the same.
+    let t = home.on("2027-03-02");
+    assert_eq!(held(&t).await, [59000]);
+    assert_eq!(noted(&t).await.len(), 6);
+}
+
+#[tokio::test]
+async fn a_fixed_bill_changes_or_goes_for_one_month() {
+    let home = Home::new("fixed-one");
+    let t = home.on("2026-12-25");
+    let id = pot(&t, "Casa", 0, 1, 50000).await;
+    pay(&t, &[("mortgage", id), ("gym", id)]).await;
+    fix(&t, &[("mortgage", 7000), ("gym", 3000)]).await;
+    // The first thing the month sees is a write.
+    let t = home.on("2027-01-05");
+    unbill(&t, "2027-01", "gym").await;
+    bill(&t, "2027-01", "mortgage", 7500).await;
+    let t = home.on("2027-01-20");
+    assert_eq!(noted(&t).await, [row("2027-01", "mortgage", 7500)]);
+    assert_eq!(held(&t).await, [42500]);
+    let t = home.on("2027-02-01");
+    assert_eq!(held(&t).await, [32500], "the usual amounts again");
+}
+
+#[tokio::test]
+async fn a_new_fixed_amount_leaves_the_past_alone() {
+    let home = Home::new("fixed-new");
+    let t = home.on("2026-12-25");
+    let id = pot(&t, "Casa", 0, 1, 50000).await;
+    pay(&t, &[("mortgage", id), ("gym", id)]).await;
+    fix(&t, &[("mortgage", 7000), ("gym", 3000)]).await;
+    // January was not opened before the change: it still has the old amounts.
+    let t = home.on("2027-01-10");
+    fix(&t, &[("mortgage", 8000)]).await;
+    assert_eq!(
+        noted(&t).await,
+        [
+            row("2027-01", "mortgage", 7000),
+            row("2027-01", "gym", 3000)
+        ]
+    );
+    let t = home.on("2027-02-01");
+    assert_eq!(held(&t).await, [32000]);
+    assert_eq!(
+        noted(&t).await.last(),
+        Some(&row("2027-02", "mortgage", 8000))
+    );
+    // Once it comes every three months it is not fixed any more.
+    let mut list = items(&[("mortgage", id)]);
+    list[0]["every"] = json!(3);
+    t.ok("PUT", "/api/house/items", list).await;
+    assert_eq!(t.get(HOUSE).await["fixed"], json!([]));
+}
+
+#[tokio::test]
+async fn a_reading_already_has_the_fixed_bills() {
+    let home = Home::new("fixed-reading");
+    let t = home.on("2026-12-25");
+    let id = pot(&t, "Casa", 0, 1, 50000).await;
+    pay(&t, &[("mortgage", id)]).await;
+    fix(&t, &[("mortgage", 7000)]).await;
+    let t = home.on("2027-01-10");
+    read(&t, id, 41000).await;
+    assert_eq!(held(&t).await, [41000]);
+    // Paid from another pot from now on; January stays with the first.
+    let other = pot(&t, "Otra", 0, 1, 9000).await;
+    pay(&t, &[("mortgage", other)]).await;
+    let t = home.on("2027-02-01");
+    assert_eq!(held(&t).await, [41000, 2000]);
+}
+
+#[tokio::test]
+async fn a_fixed_list_that_is_refused_changes_nothing() {
+    let t = ready().await;
+    fix(&t, &[("gym", 3000)]).await;
+    for bad in [
+        fixed(&[("mortgage", 0)]),
+        fixed(&[("mortgage", -1)]),
+        fixed(&[("mortgage", i64::MAX)]),
+        fixed(&[("mortgage", 1), ("mortgage", 2)]),
+        fixed(&[("internet", 100), ("water", 100)]),
+        fixed(&[("rent", 100)]),
+    ] {
+        let (s, v) = t.call("PUT", "/api/house/fixed", bad.clone()).await;
+        assert!(s.is_client_error(), "{bad} {s} {v}");
+        assert_eq!(
+            t.get(HOUSE).await["fixed"],
+            fixed(&[("gym", 3000)]),
+            "{bad}"
+        );
+    }
 }

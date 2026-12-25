@@ -226,7 +226,7 @@ async fn show_due(State(a): S, Path(k): Path<String>) -> Res<StatusCode> {
     Ok(StatusCode::NO_CONTENT)
 }
 async fn house(State(a): S) -> Res<Response> {
-    Ok(Json(store::house(&a.db(), a.now().today)?).into_response())
+    Ok(Json(store::house(&mut a.db(), a.now().today)?).into_response())
 }
 async fn save_bill(
     State(a): S,
@@ -257,7 +257,11 @@ async fn delete_pot(State(a): S, Id(id): Id) -> Res<StatusCode> {
     Ok(StatusCode::NO_CONTENT)
 }
 async fn house_items(State(a): S, Data(list): Data<Vec<store::HouseItem>>) -> Res<StatusCode> {
-    store::save_house_items(&mut a.db(), &list)?;
+    store::save_house_items(&mut a.db(), a.now().today, &list)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn house_fixed(State(a): S, Data(list): Data<Vec<store::HouseFixed>>) -> Res<StatusCode> {
+    store::save_house_fixed(&mut a.db(), a.now().today, &list)?;
     Ok(StatusCode::NO_CONTENT)
 }
 async fn settings(State(a): S) -> Res<Json<Value>> {
@@ -433,6 +437,7 @@ pub fn router(app: Arc<App>, web_dir: &str) -> Router {
         .route("/house/pots/{id}", put(edit_pot).delete(delete_pot))
         .route("/house/pots/{id}/reading", post(read_pot))
         .route("/house/items", put(house_items))
+        .route("/house/fixed", put(house_fixed))
         .route("/settings", get(settings))
         .route("/settings/cards", put(cards))
         .route("/rules", put(save_rule))

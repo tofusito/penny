@@ -33,4 +33,4 @@ python3 -I web/dev/flows.py http://127.0.0.1:4300
 
 ## Releasing
 
-Penny is in beta. Match the version in `Cargo.toml`, `Cargo.lock` and `CHANGELOG.md`. After checks pass on `main`, tag that commit with the same version prefixed by `v`, such as `v1.5.0-beta`. GitHub publishes the image and marks the release as a prerelease.
+Penny is in beta. Match the version in `Cargo.toml`, `Cargo.lock` and `CHANGELOG.md`. After checks pass on `main`, tag that commit with the same version prefixed by `v`, such as `v1.6.0-beta`. GitHub publishes the image and marks the release as a prerelease.

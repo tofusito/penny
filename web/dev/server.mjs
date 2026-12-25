@@ -173,6 +173,7 @@ function homeRoute(h, method, path, body) {
         pots: h.pots,
         total_cents: h.pots.reduce((t, p) => t + p.cents, 0),
         items: h.items,
+        fixed: h.fixed,
         bills: [...h.bills]
           .sort((a, b) => a.month.localeCompare(b.month))
           .map(({ key, month, cents }) => ({ key, month, cents })),
@@ -228,6 +229,12 @@ function homeRoute(h, method, path, body) {
   }
   if (path === "/items") {
     h.items = body;
+    h.fixed = h.fixed.filter(f => body.find(i => i.key === f.key).every === 1);
+    return [204];
+  }
+  // The clock here never reaches next month, so nothing notes itself.
+  if (path === "/fixed") {
+    h.fixed = body;
     return [204];
   }
   return [404, { error: "No existe." }];

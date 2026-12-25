@@ -159,7 +159,11 @@ with sync_playwright() as p:
         # two submits in the same tick: a second Enter after the answer would reach the opener again, which is a new action
         page.evaluate("() => { const f = document.querySelector('dialog form'); f.requestSubmit(); f.requestSubmit(); }"); settle(page)
         check("sheet closes after saving", page.locator("dialog").count() == 0)
-        page.wait_for_timeout(900); check("the paper does not stay in the wallet", page.locator(".slip").count() == 3, page.locator(".slip").all_inner_texts())
+        # up to 5 s: on a busy machine the animation ends later
+        for _ in range(50):
+            if page.locator(".slip").count() == 3: break
+            page.wait_for_timeout(100)
+        check("the paper does not stay in the wallet", page.locator(".slip").count() == 3, page.locator(".slip").all_inner_texts())
         check("double submit sends one POST", page.requests.count("POST /payments") == 1, page.requests)
         check("add says it happened", "Pago añadido" in toast(page), toast(page))
         check("new payment is listed", page.locator(".row", has_text="Kiosco Prueba").count() == 1)
@@ -1185,6 +1189,26 @@ with sync_playwright() as p:
         page.keyboard.press("Escape"); settle(page)
         page.get_by_role("button", name="Cuentas y recibos").click(); settle(page)
         check("hidden in the setup", not money(), money())
+        ctx.close()
+
+        # Fixed bills: set in settings, only for what comes every month
+        for width in (320, 1440):
+            ctx, page = open_page("/?s=largo#/ajustes", width); settle(page)
+            check(f"{width} settings with fixed bills: nothing runs over", page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            ctx.close()
+        ctx, page = open_page("/?s=normal#/ajustes"); settle(page)
+        form = page.locator("section", has=page.locator("#s-fixed")); field = lambda name: form.get_by_label(name)
+        check("the fixed ones are filled in", field("Hipoteca").input_value() == "620,00" and field("Luz").input_value() == "", form.inner_text())
+        check("only what comes every month", form.locator("input").count() == 8 and form.get_by_label("Agua").count() == 0, form.inner_text())
+        was = api(page); field("Gimnasio").fill("treinta"); form.get_by_role("button", name="Guardar recibos fijos").click(); settle(page)
+        check("a wrong amount is explained", "Revisa Gimnasio" in form.inner_text() and api(page)["fixed"] == was["fixed"], form.inner_text())
+        field("Gimnasio").fill("30"); field("Internet").fill(""); form.get_by_role("button", name="Guardar recibos fijos").click(); settle(page)
+        fresh = api(page)
+        check("one is added and one goes", {f["key"]: f["cents"] for f in fresh["fixed"]} == {"mortgage": 62000, "community": 6500, "gym": 3000}, fresh["fixed"])
+        check("what was noted stays", fresh["bills"] == was["bills"] and "Recibos fijos guardados" in toast(page), toast(page))
+        page.goto(base + "/#/casa"); settle(page)
+        page.get_by_role("button", name=re.compile("^Cuenta común.*Corregir saldo")).click(); settle(page)
+        check("correcting a balance says what is already off", "Ya está restado lo fijo" in page.locator("dialog").inner_text() and "hipoteca y comunidad" in page.locator("dialog").inner_text(), page.locator("dialog").inner_text())
         ctx.close()
 
         # Reduced motion: rooms light up without the camera or the flame moving

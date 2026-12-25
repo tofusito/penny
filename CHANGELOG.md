@@ -2,6 +2,13 @@
 
 Penny is in beta. Earlier tags from v1.0.0 through v1.3.0 also refer to beta builds. Their original names still work.
 
+## 1.6.0-beta - 2026-12-25
+
+- House bills that never change note themselves when each month begins and come out of their account. Set the amounts in Settings; they count from next month.
+- One month can still be different: change or remove that bill in the house and it stays that way.
+
+Database format: 5, with one new table that 1.5.0-beta ignores.
+
 ## 1.5.0-beta - 2026-12-25
 
 - The house, a new section for the money of a shared home: a drawing where every bill is a room that lights up once you note it. Noting is never mandatory.

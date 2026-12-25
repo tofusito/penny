@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { api } from "../api";
 import { Icon } from "../art";
-import type { Card, Category, Month, NetWorth, Settings } from "../contract";
+import type { Card, Category, House, Month, NetWorth, Settings } from "../contract";
 import { CATEGORIES, monthName, NAME, today, usualCard } from "../format";
 import { Page } from "../frame";
 import { Sheet } from "../layers";
 import { Failure, Form, Loading, useLoad, useOnce, Revealed, type Ctx } from "../ui";
 import { MiniCard } from "./cards";
+import { FixedForm } from "./house/FixedForm";
 import { MonthPicker } from "./MonthView";
 import { budgeted, PlanForm } from "./plan";
 
@@ -27,6 +28,7 @@ export function SettingsView({
 }) {
   const plan = useLoad(ctx, month, () => api<Month>("GET", `/month/${month}`));
   const settings = useLoad(ctx, "settings", () => api<Settings>("GET", "/settings"));
+  const house = useLoad(ctx, "house", () => api<House>("GET", "/house"));
   const worth = useLoad(ctx, "networth-cards", () => api<NetWorth>("GET", "/networth?days=1"));
   const accounts = worth.data?.accounts.filter(a => a.money) ?? [];
   const linked = (c: Card) => accounts.find(a => a.id === c.account_id)?.name;
@@ -82,6 +84,21 @@ export function SettingsView({
               </Revealed>
             ) : (
               !plan.error && <Loading />
+            )}
+          </section>
+          <section aria-labelledby="s-fixed" className="panel">
+            <h2 id="s-fixed">Recibos fijos de casa</h2>
+            <p className="meta">
+              Se apuntan solos al empezar cada mes y se restan de su cuenta. En Casa puedes cambiar o quitar el de un
+              mes suelto. Lo que guardes vale desde el mes que viene.
+            </p>
+            {house.error && <Failure text={house.error} retry={house.reload} />}
+            {house.data ? (
+              <Revealed show={ctx.reveal}>
+                <FixedForm ctx={ctx} data={house.data} />
+              </Revealed>
+            ) : (
+              !house.error && <Loading />
             )}
           </section>
         </div>

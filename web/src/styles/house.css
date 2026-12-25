@@ -445,6 +445,20 @@ dialog {
   background: var(--c);
   color: #182338;
 }
+.h-fixed {
+  display: grid;
+  gap: 8px;
+}
+.h-fixed label {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) minmax(0, 132px);
+  align-items: center;
+  gap: 14px;
+}
+.h-fixed input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 .h-tile .h-icon {
   width: 30px;
   height: 30px;

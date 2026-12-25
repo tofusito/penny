@@ -1,4 +1,4 @@
-// Shared contract, v13. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
+// Shared contract, v14. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
 export type Category =
   | "casa"
   | "super"
@@ -348,6 +348,11 @@ export interface HouseItem {
   /** The bill is for consumption this many months earlier. */
   lag_months: number;
 }
+/** Notes itself when each month begins. */
+export interface HouseFixed {
+  key: HouseKey;
+  cents: number;
+}
 export interface HouseBill {
   key: HouseKey;
   /** YYYY-MM, when it was charged. */
@@ -362,6 +367,8 @@ export interface House {
   total_cents: number;
   /** All twelve, always in the same order. */
   items: HouseItem[];
+  /** Only what is fixed, in the order of the items. */
+  fixed: HouseFixed[];
   /** Oldest month first. */
   bills: HouseBill[];
 }
