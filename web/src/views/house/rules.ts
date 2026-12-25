@@ -18,6 +18,22 @@ export function byItem(house: House | undefined): Bills {
   }
   return all;
 }
+/** The fixed bills as they will be noted when next month begins. */
+export function coming(house: House | undefined): Bills {
+  const month = house ? shiftMonth(house.today.slice(0, 7), 1) : "";
+  return new Map(house?.fixed.map(f => [f.key, new Map([[month, f.cents]])]));
+}
+/** What a month's money leaves once its fixed bills are paid, in all and in each account. */
+export function leftOver(house: House) {
+  const pots = house.pots.map(p => ({
+    ...p,
+    cents: house.fixed.reduce(
+      (left, f) => left - (house.items.find(i => i.key === f.key)!.pot_id === p.id ? f.cents : 0),
+      p.monthly_cents,
+    ),
+  }));
+  return { pots, cents: pots.reduce((a, p) => a + p.cents, 0) };
+}
 /** Bills of one thing before a month, oldest first. */
 export const earlier = (bills: Bills, key: HouseKey, month: string) =>
   [...(bills.get(key) ?? [])].filter(([m]) => m < month).sort(([a], [b]) => a.localeCompare(b));

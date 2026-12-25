@@ -1034,6 +1034,8 @@ with sync_playwright() as p:
                 check(f"{width} {name}: nothing runs over", fits(page) == [True, []], fits(page))
                 page.get_by_role("button", name="Tendencias").click(); settle(page)
                 check(f"{width} {name}: nor in trends", fits(page)[0])
+                page.locator(".h-tabs button").first.click(); page.get_by_role("button", name="Mes siguiente").click(); settle(page)
+                check(f"{width} {name}: nor next month", fits(page) == [True, []], fits(page))
                 ctx.close()
         # Every destination of the phone bar stays, with room for a finger
         for width in (320, 390):
@@ -1083,8 +1085,30 @@ with sync_playwright() as p:
         page.keyboard.press("Escape"); settle(page); page.wait_for_timeout(500)
         check("Escape returns to the room", "Gas" in focused(page) and not page.locator("dialog").count(), focused(page))
 
-        # Past months, never future ones
-        check("no month after this one", page.get_by_role("button", name="Mes siguiente").is_disabled() or page.get_by_role("button", name="Mes siguiente").get_attribute("aria-disabled") == "true")
+        # Past months, and only one ahead
+        # Next month, before it begins: the fixed bills and what they leave, with nothing noted
+        after = page.get_by_role("button", name="Mes siguiente"); before = api(page); writes = len([r for r in page.requests if not r.startswith("GET")])
+        after.click(); settle(page)
+        fixed = sum(f["cents"] for f in before["fixed"]); stage = flat(page.inner_text(".h-stage")); main = flat(page.inner_text("main"))
+        euros = lambda c: f"{c // 100:,}".replace(",", ".")
+        check("next month says what is fixed", f"{euros(fixed)} € fijos en enero" in main and "Es una previsión" in main, main[:400])
+        check("and what it leaves in all and in each account", "Queda tras los fijos" in stage and euros(sum(p["monthly_cents"] for p in before["pots"]) - fixed) in stage and "215 €" in stage and "120 €" in stage, stage)
+        check("only the fixed rooms are lit", page.locator(".h-room.on").evaluate_all("e => e.map(x => x.dataset.item).sort()") == ["community", "internet", "mortgage"])
+        check("a room says it is a forecast", "previsto" in room(page, "mortgage").get_attribute("aria-label") and "sin importe fijo" in room(page, "power").get_attribute("aria-label"))
+        check("there is only one month ahead", after.get_attribute("aria-disabled") == "true")
+        check("balances cannot be corrected there", page.get_by_role("button", name=re.compile("Corregir saldo")).count() == 0)
+        page.get_by_role("button", name="Tendencias").click(); settle(page)
+        check("trends stay in the present", "Diciembre" in page.inner_text("main .h-lead") or "diciembre" in page.inner_text("main .h-lead"), page.inner_text("main .h-lead"))
+        page.locator(".h-tabs button").first.click(); settle(page)
+        room(page, "gym").focus(); page.keyboard.press("Enter"); settle(page)
+        check("a room opens the fixed ones", page.get_by_role("dialog", name="Recibos fijos").count() == 1 and page.locator(".h-stage.zoomed").count() == 0)
+        check("looking writes nothing", len([r for r in page.requests if not r.startswith("GET")]) == writes and api(page) == before)
+        d.get_by_label("Gimnasio").fill("30"); d.get_by_role("button", name="Guardar recibos fijos").click(); settle(page)
+        fresh = api(page)
+        check("a new fixed one shows at once and changes no balance", room(page, "gym").evaluate("e => e.classList.contains('on')") and "90 €" in flat(page.inner_text(".h-stage")) and fresh["pots"] == before["pots"] and fresh["bills"] == before["bills"], flat(page.inner_text(".h-stage")))
+        page.goto(base + "/?s=normal#/mes"); settle(page)
+        check("the other sections stay in this month", "Diciembre" in page.inner_text(".months") and after.get_attribute("aria-disabled") == "true", page.inner_text(".months"))
+        page.goto(base + "/?s=normal#/casa"); settle(page)
         page.get_by_role("button", name="Mes anterior").click(); settle(page)
         month = page.evaluate("() => [...document.querySelectorAll('.h-tabs button')][0].textContent")
         check("the past month is the one shown", month == "Noviembre", month)
@@ -1189,6 +1213,9 @@ with sync_playwright() as p:
         page.keyboard.press("Escape"); settle(page)
         page.get_by_role("button", name="Cuentas y recibos").click(); settle(page)
         check("hidden in the setup", not money(), money())
+        page.keyboard.press("Escape"); settle(page)
+        page.get_by_role("button", name="Mes siguiente").click(); settle(page)
+        check("hidden next month", not money(), money())
         ctx.close()
 
         # Fixed bills: set in settings, only for what comes every month

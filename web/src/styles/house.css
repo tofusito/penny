@@ -88,7 +88,7 @@ dialog {
   gap: 4px 12px;
   margin-top: 8px;
 }
-.h-pots button {
+.h-pots > * {
   display: grid;
   align-content: start;
   justify-items: start;

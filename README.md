@@ -17,7 +17,7 @@ Payments arrive from your iPhone and from your assistants; you see what you have
 - **Nothing is lost:** a notice that cannot be read is kept for you to complete.
 - **Month and year:** by category and by shop, against the month before.
 - **A payroll for each month:** what came in is dealt out into what you set aside and what is left for you. Each month saves itself and stays as you left it, and the next one starts from it. Say that it has arrived and each part goes into the balance of its account. No assistant can read it.
-- **The house, apart:** the accounts that pay for a shared home, what goes into them each month and what each bill cost against the last one. Tap a room to note a bill; nothing has to be noted, and what never changes notes itself each month. It touches neither your month nor your savings, and no assistant can read it.
+- **The house, apart:** the accounts that pay for a shared home, what goes into them each month and what each bill cost against the last one. Tap a room to note a bill; nothing has to be noted, and what never changes notes itself each month. Next month is there before it begins, with its fixed bills and what they will leave. It touches neither your month nor your savings, and no assistant can read it.
 - **Savings and investments, apart:** your accounts and holdings, what your card payments have taken from each account since you last read its balance, and how each evolves. Holdings are split into funds, stocks and gold, and well-known companies carry their logo.
 - **Your cards:** what each one has spent this month, and its payments. The wallet also says what the account linked to your first debit card holds.
 
@@ -95,7 +95,7 @@ docker compose up -d --build
 
 Open `http://<your-server>:8080`. The build runs the tests: if they fail, there is no image.
 
-To pin a beta, run `git checkout v1.6.0-beta` before the last line. The `latest` image follows `main` and is also a beta.
+To pin a beta, run `git checkout v1.7.0-beta` before the last line. The `latest` image follows `main` and is also a beta.
 
 ### Your cards
 

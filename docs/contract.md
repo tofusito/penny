@@ -322,6 +322,8 @@ Refused with 400: a future month, an unknown item, amounts over the usual limit,
 
 A fixed bill is noted by the server when a month begins, on the first request to the house in it, also for the months nobody opened it. From then on it is a bill like any other: it comes out of its pot and can be changed or removed for that month, and it does not come back. A bill noted by hand is never replaced. Saving the list counts from next month. An item that stops coming every month stops being fixed.
 
+The web app shows next month, and no later one, from `fixed`, `items` and `pots`: what each pot takes in that month less the fixed bills it pays. It asks the server for nothing more, and no bill can be noted there.
+
 What a pot holds:
 
 1. A reading is the truth at that moment.

@@ -2,6 +2,13 @@
 
 Penny is in beta. Earlier tags from v1.0.0 through v1.3.0 also refer to beta builds. Their original names still work.
 
+## 1.7.0-beta - 2026-12-25
+
+- The house shows next month before it begins: its fixed bills, and what the monthly money of each account leaves after them. It is a forecast. Nothing is noted or taken from a balance until the month begins.
+- The fixed bills can also be changed there.
+
+Database format: 5, unchanged.
+
 ## 1.6.0-beta - 2026-12-25
 
 - House bills that never change note themselves when each month begins and come out of their account. Set the amounts in Settings; they count from next month.

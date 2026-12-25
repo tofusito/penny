@@ -4,7 +4,7 @@ import type { House, HouseKey, HousePot } from "../../contract";
 import { eur } from "../../format";
 import { Amount } from "../../ui";
 import { HouseIcon, ITEM, tint } from "./art";
-import { money, prev, words, type Bills } from "./rules";
+import { leftOver, money, prev, words, type Bills } from "./rules";
 
 const ROOF: HouseKey[] = ["internet", "insurance"];
 const FLOORS: HouseKey[] = ["water", "power", "food", "community", "gas", "instalments", "mortgage"];
@@ -16,6 +16,7 @@ export function Stage({
   data,
   bills,
   month,
+  ahead,
   onRoom,
   onPot,
   onFirst,
@@ -27,6 +28,8 @@ export function Stage({
   data: House | undefined;
   bills: Bills;
   month: string;
+  /** The month has not begun: what is on show is what it will bring. */
+  ahead: boolean;
   onRoom: (key: HouseKey) => void;
   onPot: (pot: HousePot) => void;
   onFirst: () => void;
@@ -38,8 +41,8 @@ export function Stage({
       was = on ? prev(bills, key, month) : null,
       d = was ? v! - was.cents : null;
     const said = on
-      ? `${ITEM[key].name}, ${eur(v)}${was ? ", " + words(d!, was.month, month) : ""}`
-      : `${ITEM[key].name}, sin apuntar`;
+      ? `${ITEM[key].name}, ${eur(v)}${ahead ? ", previsto" : was ? ", " + words(d!, was.month, month) : ""}`
+      : `${ITEM[key].name}, ${ahead ? "sin importe fijo" : "sin apuntar"}`;
     return (
       <button
         key={key}
@@ -70,6 +73,7 @@ export function Stage({
       </button>
     );
   };
+  const left = data && ahead ? leftOver(data) : null;
   return (
     <div className="h-stage" ref={stage}>
       <div className="h-total">
@@ -92,14 +96,22 @@ export function Stage({
         ) : (
           <>
             <div className="h-total-line">
-              <p>Queda para la casa</p>
+              <p>{left ? "Queda tras los fijos" : "Queda para la casa"}</p>
               <button type="button" className="h-ghost" onClick={onSettings} disabled={!data}>
                 Cuentas y recibos
               </button>
             </div>
-            <p className="h-big">{data ? <Amount cents={data.total_cents} /> : <span aria-hidden="true">···</span>}</p>
+            <p className="h-big">
+              {data ? <Amount cents={left?.cents ?? data.total_cents} /> : <span aria-hidden="true">···</span>}
+            </p>
             <div className="h-pots">
-              {data?.pots.map(p => (
+              {left?.pots.map(p => (
+                <div key={p.id}>
+                  <span>{p.name}</span>
+                  <b>{money(p.cents)}</b>
+                </div>
+              ))}
+              {(left ? [] : data?.pots)?.map(p => (
                 <button
                   key={p.id}
                   type="button"

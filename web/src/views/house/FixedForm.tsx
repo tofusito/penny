@@ -5,7 +5,7 @@ import { asText, cents, monthName, shiftMonth } from "../../format";
 import { Form, type Ctx } from "../../ui";
 import { ITEM, KEYS, Tile } from "./art";
 
-export function FixedForm({ ctx, data }: { ctx: Ctx; data: House }) {
+export function FixedForm({ ctx, data, onSaved }: { ctx: Ctx; data: House; onSaved?: () => void }) {
   const from = monthName(shiftMonth(data.today.slice(0, 7), 1));
   const monthly = KEYS.filter(k => data.items.find(i => i.key === k)?.every === 1);
   return (
@@ -21,6 +21,7 @@ export function FixedForm({ ctx, data }: { ctx: Ctx; data: House }) {
           return [{ key, cents: amount }];
         });
         await api("PUT", "/house/fixed", fixed);
+        onSaved?.();
         ctx.changed({ text: `Recibos fijos guardados desde ${from}` });
       }}
     >

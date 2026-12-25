@@ -6,10 +6,26 @@ import { asText, cents, monthName, monthTitle, shiftMonth, signedCents } from ".
 import { Sheet } from "../../layers";
 import { Form, Revealed, useOnce, type Ctx } from "../../ui";
 import { ITEM, KEYS, Tile } from "./art";
+import { FixedForm } from "./FixedForm";
 import { EVERY, list, money, named, prev, tone, used, words, type Bills } from "./rules";
 
 const text = (f: FormData, name: string) => String(f.get(name) ?? "").trim();
 const MAX_POTS = 6;
+
+/** The same list as in Settings, at hand while looking at next month. */
+export function FixedSheet({ ctx, data, onClose }: { ctx: Ctx; data: House; onClose: () => void }) {
+  return (
+    <Sheet title="Recibos fijos" onClose={onClose}>
+      <p className="h-hint">
+        Valen desde {monthName(shiftMonth(data.today.slice(0, 7), 1))}, todos los meses. Lo que dejes vacío lo apuntas a
+        mano cuando llegue.
+      </p>
+      <Revealed show={ctx.reveal}>
+        <FixedForm ctx={ctx} data={data} onSaved={onClose} />
+      </Revealed>
+    </Sheet>
+  );
+}
 
 export function BillSheet({
   ctx,
