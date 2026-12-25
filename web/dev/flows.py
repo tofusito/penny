@@ -1,5 +1,5 @@
 """Keyboard walkthrough and user flows against dev/server.mjs, made-up data only.
-Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|questions|review|hidden|rest|received|payroll]
+Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|questions|review|hidden|rest|received|payroll|cobro]
 The parts can run at the same time, each with its own server."""
 import sys, re
 from playwright.sync_api import sync_playwright
@@ -406,7 +406,7 @@ with sync_playwright() as p:
             ctx, page = open_page("/?s=normal#/nomina", width=width, expected=True); page.wait_for_timeout(700)
             now, later, past = [page.evaluate(f"{dates}({n})") for n in (0, 1, -1)]; month, coming, gone = [names[int(m[5:]) - 1] for m in (now, later, past)]
             front = lambda: " ".join(page.locator(".front").inner_text().split()).replace("\xa0", " ")
-            others = lambda: page.evaluate(f"async () => JSON.stringify(await Promise.all(['/month/' + {dates}(0), '/networth?days=1', '/payments', '/review'].map(p => fetch('/api' + p).then(r => r.json()))))")
+            others = lambda: page.evaluate(f"async () => JSON.stringify(await Promise.all(['/month/' + {dates}(0), '/networth?days=1', '/payments', '/review'].map(p => fetch('/api' + p).then(r => r.json()))), (k, v) => k === 'due' ? undefined : v)")  # a saved month may bring the payday notice
             saved = lambda m=now: page.evaluate("m => fetch('/api/payroll/' + m).then(r => r.json())", m)
             held = lambda m=now: [saved(m)["received_cents"]] + [(x["name"], x["cents"]) for x in saved(m)["parts"]]
             left = lambda: " ".join(page.locator("output.sr").inner_text().split())
@@ -847,7 +847,174 @@ with sync_playwright() as p:
         check("reduced motion: reels do not roll", page.evaluate("() => getComputedStyle(document.querySelector('.reel>span')).transitionDuration === '0s'"))
         ctx.close()
 
-    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll, "default": default}
+    def cobro():
+        # Penny 1.4.0: the pay reaches the accounts when the person says so, money moves between them, and the month says what is missing
+        dates = "(n => { const d = new Date(); return new Date(Date.UTC(d.getFullYear(), d.getMonth() + n, 1)).toISOString().slice(0, 7) })"
+        names = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()
+        flat = lambda t: " ".join(t.split()).replace("\xa0", " ")
+        holds = lambda page: page.evaluate("() => fetch('/api/networth?days=1').then(r => r.json()).then(n => Object.fromEntries(n.accounts.map(a => [a.id, a.value_cents])))")
+        moved = lambda page, was: {int(k): v - was[k] for k, v in holds(page).items() if v != was[k]}
+        saved = lambda page, m: page.evaluate("m => fetch('/api/payroll/' + m).then(r => r.json())", m)
+        fits = lambda page: page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        def bodies(page, path):
+            seen = []
+            page.on("request", lambda r: r.url.split("/api")[-1].startswith(path) and r.method in ("POST", "PUT") and seen.append(r.post_data_json))
+            return seen
+        for width in (390, 1280):
+            ctx, page = open_page("/?s=normal#/nomina", width=width, expected=True)
+            now, later, third = [page.evaluate(f"{dates}({n})") for n in (0, 1, 2)]
+            sent = bodies(page, "/payroll/"); was = holds(page)
+            pay = page.get_by_label("Cobrado, en euros"); ready = page.get_by_role("button", name="Ya he cobrado")
+            check(f"{width} nothing came in, nothing to mark", ready.count() == 0)
+            pay.fill("2000"); page.locator(".pay-parts li input").nth(0).fill("Ahorro inventado"); page.locator(".pay-parts li input").nth(1).fill("300")
+            chip = page.get_by_role("button", name="Destino y final de Ahorro inventado")
+            check(f"{width} the details come folded", chip.get_attribute("aria-expanded") == "false" and page.locator(".part-more").count() == 0)
+            chip.focus(); page.keyboard.press("Enter")
+            page.locator(".part-more select").nth(0).select_option(label="Ahorro para el verano"); page.locator(".part-more select").nth(1).select_option(later)
+            chip.click()
+            line = flat(page.locator(".part-set").inner_text())
+            check(f"{width} what is set is told in one line", line == f"A Ahorro para el verano · hasta {names[int(later[5:]) - 1]} {later[:4]}", line)
+            preview = flat(page.locator(".payday-to").inner_text())
+            check(f"{width} where it goes and how much, before marking", "A Banco del día a día 1.700,00 €" in preview and "A Ahorro para el verano 300,00 €" in preview, preview)
+            # Marked at once: what is written is saved first
+            del page.requests[:]; del sent[:]
+            pay.fill("2100"); ready.dblclick(); settle(page)
+            writes = [r for r in page.requests if r.startswith("PUT")]
+            check(f"{width} pending figures are saved, then marked, once", writes == [f"PUT /payroll/{now}", f"PUT /payroll/{now}/payday"], writes)
+            check(f"{width} with the account offered and no date", sent[-1] == {"account_id": 1, "on": None}, sent)
+            check(f"{width} the part keeps its account and end", [(x["account_id"], x["until"]) for x in saved(page, now)["parts"]] == [(2, later)], saved(page, now))
+            check(f"{width} the accounts hold it", moved(page, was) == {1: 180000, 2: 30000}, moved(page, was))
+            paid = lambda: flat(page.locator(".paid-line").inner_text())
+            check(f"{width} it says when and where", "Cobrado El " in paid() and "en Banco del día a día" in paid(), paid())
+            check(f"{width} the keyboard lands on it", "Cobrado" in focused(page), focused(page))
+            check(f"{width} a correction is said to reach the balances", "los saldos se ajustan solos" in page.inner_text(".pay-parts"))
+            pay.fill("2200"); page.wait_for_timeout(900); settle(page)
+            check(f"{width} and it does", moved(page, was) == {1: 190000, 2: 30000}, moved(page, was))
+            # Undone from the toast, then marked again and undone later
+            page.get_by_role("button", name="Deshacer cobro").click(); settle(page)
+            check(f"{width} undone", moved(page, was) == {} and ready.count() == 1 and focused(page) == "BUTTON:Ya he cobrado", (moved(page, was), focused(page)))
+            ready.click(); settle(page); page.locator(".dock").get_by_role("button", name="Deshacer").click(); settle(page)
+            check(f"{width} undone from the toast", moved(page, was) == {} and saved(page, now)["payday"] is None)
+            ready.click(); settle(page); page.goto(base + "/#/mes"); settle(page); page.goto(base + "/#/nomina"); page.reload(); settle(page)
+            # Another account and an earlier day
+            page.get_by_role("button", name="Cambiar cuenta o día").click()
+            page.locator(".payday select").select_option(label="Colchón"); del sent[:]
+            page.get_by_role("button", name="Guardar cambio").click(); settle(page)
+            check(f"{width} another account, same time", sent[-1] == {"account_id": 3, "on": None} and moved(page, was) == {3: 190000, 2: 30000}, (sent, moved(page, was)))
+            yesterday = page.evaluate("() => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid' }).format(new Date(Date.now() - 864e5))")
+            page.get_by_role("button", name="Cambiar cuenta o día").click(); page.locator(".payday input[type=date]").fill(yesterday); del sent[:]
+            page.get_by_role("button", name="Guardar cambio").click(); settle(page)
+            check(f"{width} an earlier day", sent[-1] == {"account_id": 3, "on": yesterday} and saved(page, now)["payday"]["at"] == yesterday, sent)
+            check(f"{width} saved months say which are in the balances", width < 900 or page.locator(".pay-months .row", has_text="en tus saldos").count() == 1)
+            page.get_by_role("button", name="Deshacer cobro").click(); settle(page)
+            check(f"{width} undone days later", moved(page, was) == {} and saved(page, now)["payday"] is None)
+            # More set aside than came in
+            pay.fill("100"); page.wait_for_timeout(900); settle(page)
+            check(f"{width} short of money, nothing to mark", page.locator(".payday").count() == 0)
+            # Until: proposed up to that month, not after
+            pay.fill("2000"); page.wait_for_timeout(900); settle(page)
+            check(f"{width} the last month still has it", [x["name"] for x in saved(page, later)["parts"]] == ["Ahorro inventado"] and saved(page, third)["parts"] == [], (saved(page, later)["parts"], saved(page, third)["parts"]))
+            # A failed mark is told and tried again
+            fail = lambda r: r.fulfill(status=500, content_type="application/json", body='{"error":"No se ha podido guardar."}')
+            page.route("**/api/payroll/*/payday", fail); ready.click(); settle(page)
+            check(f"{width} a failed mark is told", "No se ha podido guardar." in page.inner_text(".payday") and ready.count() == 1)
+            page.unroute("**/api/payroll/*/payday"); ready.click(); settle(page)
+            check(f"{width} and marking again works", moved(page, was) == {1: 170000, 2: 30000}, moved(page, was))
+            check(f"{width} it fits", fits(page))
+            page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
+            check(f"{width} hidden figures hide it", page.locator(".payday").count() == 0)
+            ctx.close()
+        # A past month is there to mark, without asking for it
+        ctx, page = open_page("/?s=normal#/mes")
+        past = page.evaluate(f"{dates}(-1)")
+        page.evaluate("m => fetch('/api/payroll/' + m, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ received_cents: 90000, parts: [] }) })", past)
+        page.goto(base + "/#/nomina/" + past); settle(page)
+        quiet = page.get_by_role("button", name="Marcar como cobrado")
+        check("a past month offers it quietly", quiet.count() == 1 and "pri" not in quiet.get_attribute("class"))
+        ctx.close()
+        # Without any money account
+        ctx, page = open_page("/?s=vacio#/nomina")
+        page.get_by_label("Cobrado, en euros").fill("1500"); page.wait_for_timeout(900); settle(page)
+        check("without an account it says what is missing", "Falta una cuenta de dinero" in page.inner_text("main") and page.get_by_role("button", name="Ya he cobrado").count() == 0)
+        page.get_by_role("button", name="Crear cuenta").click(); d = page.locator("dialog")
+        d.get_by_label("Nombre").fill("Banco inventado"); d.locator("input[name=cents]").fill("10"); d.get_by_role("button", name="Añadir cuenta").click(); settle(page)
+        page.get_by_role("button", name="Ya he cobrado").click(); settle(page)
+        check("with it, marked", "en Banco inventado" in page.inner_text(".paid-line"))
+        ctx.close()
+        # A transfer that reaches the server but whose answer is lost
+        for width in (390, 1280):
+            ctx, page = open_page("/?s=normal#/ahorro", width=width, expected=True); d = page.locator("dialog")
+            sent = bodies(page, "/transfers"); was = holds(page)
+            def lost(route):
+                route.fetch(); route.fulfill(status=500, content_type="application/json", body='{"error":"Se ha cortado la conexión."}')
+            page.get_by_role("button", name="Pasar dinero").click(); settle(page)
+            check(f"{width} from day to day to savings, today", [d.locator("select").nth(0).input_value(), d.locator("select").nth(1).input_value()] == ["1", "2"] and d.get_by_label("Fecha").input_value() == page.evaluate("() => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid' }).format(new Date())"))
+            d.locator("select").nth(0).select_option("2")
+            check(f"{width} never twice the same account", d.locator("select").nth(1).input_value() == "1")
+            d.locator("select").nth(0).select_option("1")
+            d.get_by_role("button", name="Pasar dinero").click(); settle(page)
+            check(f"{width} an amount is asked for", "Escribe cuánto pasas" in d.inner_text() and sent == [])
+            d.get_by_label("Cuánto, en euros").fill("200")
+            page.route("**/api/transfers", lost); d.get_by_role("button", name="Pasar dinero").click(); settle(page)
+            check(f"{width} the failure is told in the form", "Se ha cortado la conexión." in d.inner_text())
+            page.unroute("**/api/transfers"); d.get_by_role("button", name="Pasar dinero").click(); settle(page)
+            check(f"{width} the retry is the same transfer", len(sent) == 2 and sent[0] == sent[1] and len(sent[0]["key"]) == 32 and sent[0]["on"] is None, sent)
+            check(f"{width} moved once", moved(page, was) == {1: -20000, 2: 20000} and page.locator(".transfer").count() == 1, moved(page, was))
+            page.get_by_role("button", name=re.compile("^Borrar el traspaso")).click(); settle(page)
+            check(f"{width} deleted", moved(page, was) == {} and page.locator(".transfer").count() == 0)
+            page.locator(".dock").get_by_role("button", name="Deshacer").click(); settle(page)
+            check(f"{width} and back", moved(page, was) == {1: -20000, 2: 20000} and page.locator(".transfer").count() == 1)
+            # Same key with other data
+            del sent[:]; page.get_by_role("button", name="Pasar dinero").click(); d.get_by_label("Cuánto, en euros").fill("10")
+            page.route("**/api/transfers", lost); d.get_by_role("button", name="Pasar dinero").click(); settle(page); page.unroute("**/api/transfers")
+            d.get_by_label("Cuánto, en euros").fill("11"); d.get_by_role("button", name="Pasar dinero").click(); settle(page)
+            check(f"{width} changed after a lost answer, it says so and adds nothing", "ya se había apuntado" in d.inner_text() and sent[0]["key"] == sent[1]["key"] and page.locator(".transfer").count() == 2, d.inner_text())
+            page.keyboard.press("Escape"); settle(page)
+            check(f"{width} it fits with transfers", fits(page))
+            ctx.close()
+        # What the month is waiting for
+        for width in (390, 1280):
+            ctx, page = open_page("/?s=avisos#/mes", width=width); d = page.locator("dialog")
+            now = page.evaluate(f"{dates}(0)"); notices = page.locator(".due")
+            texts = flat(page.locator(".dues").inner_text())
+            check(f"{width} both notices", notices.count() == 2 and f"¿Ha llegado la nómina de {names[int(now[5:]) - 1]}?" in texts and "Falta el recibo de Viajes" in texts, texts)
+            page.locator(".due-go", has_text="recibo").click(); settle(page)
+            check(f"{width} the bill comes filled", d.get_by_role("button", name="Pago de crédito").get_attribute("aria-pressed") == "true" and d.locator("select[name=card]").input_value() == "3333")
+            d.locator("input[name=amount]").fill("55,00"); d.get_by_role("button", name="Añadir pago").click(); settle(page)
+            check(f"{width} written, its notice goes", notices.count() == 1 and "nómina" in notices.inner_text(), page.inner_text("main"))
+            page.get_by_role("button", name=re.compile("^Quitar aviso")).click(); settle(page)
+            check(f"{width} dismissed", notices.count() == 0)
+            page.locator(".dock").get_by_role("button", name="Deshacer").click(); settle(page)
+            check(f"{width} and back", notices.count() == 1)
+            page.get_by_role("button", name=re.compile("^Quitar aviso")).click(); settle(page); page.goto(base + "/#/mes"); page.reload(); settle(page)
+            check(f"{width} stays dismissed", notices.count() == 0)
+            ctx.close()
+            # A card without an account: the bill is paid with the debit one, and its account goes down
+            ctx, page = open_page("/?s=avisosin#/mes", width=width); d = page.locator("dialog"); was = holds(page)
+            page.locator(".due-go", has_text="recibo").click(); settle(page)
+            check(f"{width} a bill without its own account goes to the debit card", d.locator("select[name=card]").input_value() == "1111" and "Recibo de Viajes" in d.inner_text())
+            d.locator("input[name=amount]").fill("55,00"); d.get_by_role("button", name="Añadir pago").click(); settle(page)
+            check(f"{width} its account goes down and the notice goes", moved(page, was) == {1: -5500} and page.locator(".due", has_text="recibo").count() == 0, moved(page, was))
+            ctx.close()
+            ctx, page = open_page("/?s=avisos#/mes", width=width)
+            page.locator(".due-go", has_text="nómina").click(); settle(page)
+            check(f"{width} the payday notice leads to that month", page.evaluate("location.hash") == "#/nomina/" + now)
+            page.goto(base + "/#/mes"); settle(page); page.get_by_role("button", name="Mes anterior").click(); settle(page)
+            check(f"{width} a past month has none", page.locator(".due").count() == 0)
+            ctx.close()
+        # The narrowest phone, with names nobody shortens
+        ctx, page = open_page("/?s=largo#/nomina", width=320)
+        page.get_by_label("Cobrado, en euros").fill("9999999"); page.locator(".pay-parts li input").nth(0).fill("Apartado_sin_espacios_larguísimo_del_todo"); page.locator(".pay-parts li input").nth(1).fill("1234567")
+        page.locator(".part-chip").first.click(); page.locator(".part-more select").nth(0).select_option("2")
+        check("320 fits with the detail open", fits(page))
+        page.locator(".part-chip").first.click(); page.get_by_role("button", name="Ya he cobrado").click(); settle(page); page.get_by_role("button", name="Cambiar cuenta o día").click()
+        wide = page.evaluate("[...document.querySelectorAll('.payday, .part-more, .part-set')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => [e.className, e.scrollWidth, e.clientWidth, [...e.querySelectorAll('*')].filter(c => c.getBoundingClientRect().right > e.getBoundingClientRect().right + 1).map(c => c.tagName + '.' + c.className).slice(0, 5)])")
+        check("320 fits paid", fits(page) and not wide, (fits(page), wide))
+        page.goto(base + "/#/ahorro"); settle(page); page.get_by_role("button", name="Pasar dinero").click(); page.locator("dialog").get_by_label("Cuánto, en euros").fill("9999999"); page.locator("dialog").get_by_role("button", name="Pasar dinero").click(); settle(page)
+        check("320 fits with transfers", fits(page) and page.evaluate("[...document.querySelectorAll('.transfer')].every(e => e.scrollWidth <= e.clientWidth + 1)"))
+        ctx.close()
+
+    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll, "default": default, "cobro": cobro}
     for name in sys.argv[2:] or parts: parts[name]()
     browser.close()
 

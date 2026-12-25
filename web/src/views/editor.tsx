@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { Art, Icon } from "../art";
 import type { Card, Category, Kind, Payment, PaymentEdit, Settings, Year } from "../contract";
-import { asText, CATEGORIES, cents, hidden, NAME, received, time, today, usualCard } from "../format";
+import { asText, billCard, CATEGORIES, cents, hidden, NAME, received, time, today, usualCard } from "../format";
 import { fly } from "../flights";
 import { Sheet } from "../layers";
 import { Failure, Form, Loading, useLoad, Revealed, type Ctx } from "../ui";
@@ -35,11 +35,14 @@ export function Editor({
   ctx,
   p,
   purchase,
+  bill,
   onClose,
 }: {
   ctx: Ctx;
   p?: Payment;
   purchase?: Payment;
+  /** A credit card whose monthly bill is being written. */
+  bill?: { last4: string; name: string };
   onClose: () => void;
 }) {
   const settings = useLoad(ctx, "settings", () => api<Settings>("GET", "/settings"));
@@ -59,7 +62,8 @@ export function Editor({
         <Revealed show={ctx.reveal}>{null}</Revealed>
       ) : settings.data ? (
         <Fields
-          {...{ ctx, p, purchase, arrives, setArrives, amount, setAmount, currency, setCurrency, form, quick, onClose }}
+          {...{ ctx, p, purchase, bill, arrives, setArrives, amount, setAmount }}
+          {...{ currency, setCurrency, form, quick, onClose }}
           cards={settings.data.cards}
         />
       ) : settings.error ? (
@@ -128,11 +132,14 @@ const Keys = ({ setAmount }: Pick<Amounts, "setAmount">) => (
 );
 
 /** One tap for the category, the most used first. None is taken for granted. */
-function Categories({ ctx }: { ctx: Ctx }) {
-  const [chosen, setChosen] = useState<Category | "">("");
+function Categories({ ctx, first }: { ctx: Ctx; first?: Category }) {
+  const [chosen, setChosen] = useState<Category | "">(first ?? "");
   const use = useLoad(ctx, "use", () => api<Year>("GET", `/year/${today().slice(0, 4)}`));
   const count = (c: Category) => use.data?.categories.find(x => x.category === c)?.count ?? 0;
-  const order = use.data || use.error ? [...CATEGORIES].sort((a, b) => count(b) - count(a)) : [];
+  const order =
+    use.data || use.error
+      ? [...CATEGORIES].sort((a, b) => Number(b === first) - Number(a === first) || count(b) - count(a))
+      : [];
   return (
     <div className="strip-cats" role="group" aria-label="Categoría">
       <input type="hidden" name="category" value={chosen} />
@@ -158,6 +165,7 @@ type FieldsProps = Amounts & {
   ctx: Ctx;
   p?: Payment;
   purchase?: Payment;
+  bill?: { last4: string; name: string };
   arrives: boolean;
   setArrives: (v: boolean) => void;
   setCurrency: (c: string) => void;
@@ -170,6 +178,7 @@ function Fields({
   ctx,
   p,
   purchase,
+  bill,
   arrives,
   setArrives,
   amount,
@@ -187,8 +196,10 @@ function Fields({
   const [into, setInto] = useState<Kind | null>(purchase ? "payback" : p && came(p) ? p.kind : null);
   const [of, setOf] = useState<Paid>(purchase ?? p?.purchase ?? null);
   // Also the usual one while a notice still asks which card it was.
-  const [card, setCard] = useState((p && !p.issues.includes("card") ? p.card_last4 : usualCard(cards)) ?? "");
-  const [at, setAt] = useState(p ? time(p.occurred_at) : purchase ? now() : "");
+  const [card, setCard] = useState(
+    (bill ? billCard(cards, bill.last4) : p && !p.issues.includes("card") ? p.card_last4 : usualCard(cards)) ?? "",
+  );
+  const [at, setAt] = useState(p ? time(p.occurred_at) : purchase || bill ? now() : "");
   const kind = arrives ? into : out,
     arrived = kind !== null && received({ kind });
   const currencies = CURRENCIES.includes(currency) ? CURRENCIES : [...CURRENCIES, currency];
@@ -374,7 +385,8 @@ function Fields({
       )}
       {quick ? (
         <div className="quick">
-          <Categories ctx={ctx} />
+          {bill && !arrives && <p className="meta">Recibo de {bill.name}: pon lo que te han cobrado.</p>}
+          <Categories ctx={ctx} first={bill && "credito"} />
           <Keys setAmount={setAmount} />
           {name}
           {paidWith}

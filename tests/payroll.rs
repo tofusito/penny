@@ -8,7 +8,15 @@ const DEC: &str = "/api/payroll/2026-12";
 
 /// What is written, without what the server adds around it.
 fn body(v: &Value) -> Value {
-    json!({"received_cents": v["received_cents"], "parts": v["parts"]})
+    let mut parts = v["parts"].clone();
+    for part in parts.as_array_mut().into_iter().flatten() {
+        let part = part.as_object_mut().unwrap();
+        // Not sent in these tests: the server answers them as null.
+        for key in ["account_id", "until"] {
+            assert!(part.remove(key).is_none_or(|v| v.is_null()));
+        }
+    }
+    json!({"received_cents": v["received_cents"], "parts": parts})
 }
 
 #[tokio::test]
@@ -17,7 +25,8 @@ async fn it_starts_empty_and_keeps_the_last_one() {
     let empty = json!({"received_cents": null, "parts": []});
     assert_eq!(
         t.get(DEC).await,
-        json!({"received_cents": null, "parts": [], "saved": false, "from": null, "months": []})
+        json!({"received_cents": null, "parts": [], "saved": false, "from": null, "months": [],
+            "payday": null, "suggested_account_id": null})
     );
     let half = json!({"received_cents": 200000, "parts": [{"name": "Piso inventado", "cents": 70050}, {"name": "", "cents": null}]});
     for p in [&half, &empty, &half] {
@@ -83,9 +92,9 @@ async fn a_new_month_starts_from_the_last_and_leaves_it_alone() {
     assert_eq!(
         t.get(DEC).await["months"],
         json!([
-            {"month": "2027-01", "received_cents": 210000, "left_cents": 120000},
-            {"month": "2026-12", "received_cents": 200000, "left_cents": 130000},
-            {"month": "2026-10", "received_cents": 180000, "left_cents": 120000},
+            {"month": "2027-01", "received_cents": 210000, "left_cents": 120000, "paid": false},
+            {"month": "2026-12", "received_cents": 200000, "left_cents": 130000, "paid": false},
+            {"month": "2026-10", "received_cents": 180000, "left_cents": 120000, "paid": false},
         ])
     );
     // And changing an earlier month does not reach a later saved one.

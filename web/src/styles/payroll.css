@@ -194,8 +194,10 @@
   color: var(--mut);
 }
 .part-chip {
+  position: relative;
   display: grid;
   place-items: center;
+  text-align: center;
   width: 44px;
   height: 44px;
   border-radius: 13px;
@@ -204,6 +206,107 @@
   font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.part-chip .ico {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 17px;
+  height: 17px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink);
+  stroke-width: 3;
+  transition: transform 0.16s var(--out);
+}
+.part-chip[aria-expanded="true"] .ico {
+  transform: rotate(90deg);
+}
+.part-set {
+  grid-column: 2 / -1;
+  padding: 0 6px 4px;
+  margin-top: -6px;
+  overflow-wrap: anywhere;
+}
+.part-more {
+  grid-column: 1 / -1;
+  padding: 6px 4px 4px 0;
+}
+.payday {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.payday > .meta {
+  text-align: center;
+  margin-block: -2px;
+}
+.payday > .link {
+  justify-self: center;
+}
+.payday-to {
+  display: grid;
+  gap: 4px;
+  padding-inline: 4px;
+  font-size: 15px;
+}
+.payday-to li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.payday-to span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.payday-to b {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.payday.paid {
+  padding: 12px 14px 6px;
+  border-radius: 18px;
+  background: var(--card);
+}
+.paid-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 12px;
+}
+.paid-line > span:last-child {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.paid-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--coin);
+  color: #182338;
+}
+.paid-mark .ico {
+  stroke-width: 2.6;
+}
+.payday.fresh .paid-mark {
+  animation: paid 0.36s var(--out) both;
+}
+@keyframes paid {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-20deg);
+  }
+}
+.payday-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 16px;
 }
 .pay-total {
   display: flex;
@@ -280,5 +383,19 @@
   .part-chip {
     width: 40px;
     height: 40px;
+  }
+}
+
+/* Los nombres de cuenta no caben a medias en el móvil. */
+@media (max-width: 479px) {
+  .payday .pair,
+  .part-more.pair {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .payday .pair > *,
+  .part-more.pair > * {
+    flex: none;
   }
 }

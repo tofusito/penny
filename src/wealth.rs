@@ -94,6 +94,29 @@ fn latest(c: &Connection, account: i64) -> Res<Option<Reading>> {
     .optional()?)
 }
 
+/// Whether something happened after the reading. With only a date, from the day after it.
+fn after(at: &str, at_utc: Option<i64>, reading: &Reading) -> bool {
+    match at_utc {
+        Some(utc) => utc > reading.at_utc,
+        None => at.get(..10) > reading.at.get(..10),
+    }
+}
+
+/// What transfers and paydays have put into the account since the reading, and whether there was anything.
+/// Worked out each time, so that correcting or undoing them leaves no trace.
+fn moved_since(c: &Connection, account: i64, reading: &Reading) -> Res<(i64, bool)> {
+    let mut all = store::transfer_shares(c, account)?;
+    all.extend(store::payday_shares(c, account)?);
+    let (mut total, mut any) = (0, false);
+    for s in all {
+        if after(&s.at, s.at_utc, reading) {
+            total += s.cents;
+            any = true;
+        }
+    }
+    Ok((total, any))
+}
+
 /// What has gone out of the account since the reading, less what came in, and whether there was anything.
 /// It goes out through the linked cards; received money says its account. A payment with only a date applies from the day after the reading.
 fn charged_since(c: &Connection, account: i64, reading: &Reading) -> Res<(i64, bool)> {
@@ -106,12 +129,8 @@ fn charged_since(c: &Connection, account: i64, reading: &Reading) -> Res<(i64, b
     )?;
     let (mut total, mut any) = (0, false);
     for p in payments {
-        let after = match p.at_utc {
-            Some(at) => at > reading.at_utc,
-            None => p.date().to_string().as_str() > day,
-        };
         let v = p.verdict();
-        if after && (v.counts || v.received > 0) {
+        if after(&p.occurred_at, p.at_utc, reading) && (v.counts || v.received > 0) {
             // The whole charge, even when only part of it is the person's: the bank took all of it.
             total += p.kind.sign() * p.eur_cents.unwrap_or(0) - v.received;
             any = true;
@@ -646,9 +665,10 @@ fn view(c: &Connection, today: Date, a: Row) -> Res<Account> {
             let reading = latest(c, a.id)?
                 .ok_or_else(|| Error::missing("A esa cuenta le falta el saldo."))?;
             let (charged, estimated) = charged_since(c, a.id, &reading)?;
-            let value = reading.cents - charged;
+            let (moved, any) = moved_since(c, a.id, &reading)?;
+            let value = reading.cents - charged + moved;
             let money = MoneyView {
-                estimated,
+                estimated: estimated || any,
                 can_undo: readings_of(c, a.id)? > 1,
                 reading: ReadingView {
                     cents: reading.cents,
@@ -760,6 +780,8 @@ pub struct NetWorth {
     accounts: Vec<Account>,
     history: Vec<Day>,
     goals: Vec<Goal>,
+    /// The last ones, newest first.
+    transfers: Vec<store::Transfer>,
     /// Savings without a goal.
     free_cents: i64,
     /// What the savings lack to cover the goals.
@@ -813,6 +835,7 @@ pub fn networth(c: &Connection, today: Date, days: u32) -> Res<NetWorth> {
         free_cents,
         short_cents,
         goals,
+        transfers: store::last_transfers(c)?,
         history: history(c, today, days)?,
         groups,
         accounts,

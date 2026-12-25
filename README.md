@@ -16,7 +16,7 @@ Payments arrive from your iPhone and from your assistants; you see what you have
 - **Money that comes in:** a friend paying their part of a dinner lowers that dinner. A sale or a present shows apart and never hides what you spent.
 - **Nothing is lost:** a notice that cannot be read is kept for you to complete.
 - **Month and year:** by category and by shop, against the month before.
-- **A payroll for each month:** what came in is dealt out into what you set aside and what is left for you. Each month saves itself and stays as you left it, and the next one starts from it. It only adds up, and no assistant can read it.
+- **A payroll for each month:** what came in is dealt out into what you set aside and what is left for you. Each month saves itself and stays as you left it, and the next one starts from it. Say that it has arrived and each part goes into the balance of its account. No assistant can read it.
 - **Savings and investments, apart:** your accounts and holdings, what your card payments have taken from each account since you last read its balance, and how each evolves. Holdings are split into funds, stocks and gold, and well-known companies carry their logo.
 - **Your cards:** what each one has spent this month, and its payments. The wallet also says what the account linked to your first debit card holds.
 
@@ -94,7 +94,7 @@ docker compose up -d --build
 
 Open `http://<your-server>:8080`. The build runs the tests: if they fail, there is no image.
 
-To pin a beta, run `git checkout v1.3.0-beta` before the last line. The `latest` image follows `main` and is also a beta.
+To pin a beta, run `git checkout v1.4.0-beta` before the last line. The `latest` image follows `main` and is also a beta.
 
 ### Your cards
 
@@ -127,7 +127,7 @@ Add `_FILE` to a secret's name to read it from a file, such as a Docker secret (
 
 ## Savings and investments
 
-Add your accounts and investments, each in its own section, and say which account each card is paid from. A balance is what you (or FINO) last read; payments made after that reading with a linked card are subtracted and the balance is marked as estimated. An investment is a number of units and a quote: an ISIN for a fund in euros, or a Yahoo Finance symbol.
+Add your accounts and investments, each in its own section, and say which account each card is paid from. A balance is what you (or FINO) last read; payments made after that reading with a linked card are subtracted, transfers and paydays you write down are applied, and the balance is marked as estimated. An investment is a number of units and a quote: an ISIN for a fund in euros, or a Yahoo Finance symbol.
 
 **Prices and privacy.** When at least one open investment exists, the server asks `markets.ft.com` (funds) and `query1.finance.yahoo.com` (everything else, and the dollar rate) for each quote, at most every 6 hours. The request carries the quote and nothing else: no amounts, units or names. Both are public pages with no guarantee: if one fails or changes, the last price stays and is shown as old. A change of 40 % or more waits for your approval.
 

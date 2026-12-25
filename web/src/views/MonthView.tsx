@@ -8,6 +8,7 @@ import { useRoomy } from "../layers";
 import { Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { isOver } from "./Bubbles";
 import { cardSlip, CardSheet } from "./cards";
+import { Dues } from "./due";
 import { History } from "./History";
 import { Row, type Opened } from "./payments";
 import { PocketSheet, Pockets, asPocket } from "./Pockets";
@@ -127,6 +128,7 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
             <div className={"month" + (stale ? " stale" : "")}>
               {view === "mes" ? (
                 <Overview
+                  ctx={ctx}
                   m={m}
                   than={balance || m.left_cents !== null ? compared(m) : null}
                   setOpen={setOpen}
@@ -317,12 +319,14 @@ function Latest({
 }
 
 function Overview({
+  ctx,
   m,
   than,
   setOpen,
   see,
   roomy,
 }: {
+  ctx: Ctx;
   m: Month;
   roomy: boolean;
   than: string | null;
@@ -332,6 +336,7 @@ function Overview({
   const used = byMoney(m.pockets.filter(p => p.count > 0));
   return (
     <>
+      <Dues ctx={ctx} due={m.due} setOpen={setOpen} />
       {m.review_count > 0 && (
         <ul className="rows">
           <li>

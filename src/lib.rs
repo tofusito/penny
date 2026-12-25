@@ -190,7 +190,39 @@ async fn save_payroll(
     Path(m): Path<String>,
     Data(p): Data<store::Payroll>,
 ) -> Res<StatusCode> {
-    store::save_payroll(&a.db(), &m, &p)?;
+    store::save_payroll(&mut a.db(), &m, &p)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn mark_payday(
+    State(a): S,
+    Path(m): Path<String>,
+    Data(e): Data<store::PaydayEdit>,
+) -> Res<StatusCode> {
+    store::mark_payday(&mut a.db(), a.now(), &m, &e)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn undo_payday(State(a): S, Path(m): Path<String>) -> Res<StatusCode> {
+    store::undo_payday(&a.db(), &m)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn new_transfer(State(a): S, Data(t): Data<store::TransferNew>) -> Res<Response> {
+    let id = store::transfer(&mut a.db(), a.now(), &t)?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": id }))).into_response())
+}
+async fn delete_transfer(State(a): S, Id(id): Id) -> Res<StatusCode> {
+    store::set_transfer_deleted(&a.db(), id, true)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn restore_transfer(State(a): S, Id(id): Id) -> Res<StatusCode> {
+    store::set_transfer_deleted(&a.db(), id, false)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn dismiss_due(State(a): S, Path(k): Path<String>) -> Res<StatusCode> {
+    store::dismiss_due(&a.db(), &k, true)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn show_due(State(a): S, Path(k): Path<String>) -> Res<StatusCode> {
+    store::dismiss_due(&a.db(), &k, false)?;
     Ok(StatusCode::NO_CONTENT)
 }
 async fn settings(State(a): S) -> Res<Json<Value>> {
@@ -348,6 +380,14 @@ pub fn router(app: Arc<App>, web_dir: &str) -> Router {
         .route("/review", get(review))
         .route("/plan/{month}", put(plan))
         .route("/payroll/{month}", get(payroll).put(save_payroll))
+        .route(
+            "/payroll/{month}/payday",
+            put(mark_payday).delete(undo_payday),
+        )
+        .route("/transfers", post(new_transfer))
+        .route("/transfers/{id}", delete(delete_transfer))
+        .route("/transfers/{id}/restore", post(restore_transfer))
+        .route("/due/{key}/dismissed", put(dismiss_due).delete(show_due))
         .route("/settings", get(settings))
         .route("/settings/cards", put(cards))
         .route("/rules", put(save_rule))

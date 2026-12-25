@@ -2,22 +2,23 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../art";
-import type { Payroll, PayrollMonth } from "../contract";
+import type { Account, NetWorth, Payroll, PayrollMonth } from "../contract";
 import { cents, eur, hidden, monthName, monthTitle, shiftMonth, today } from "../format";
 import { deal } from "../flights";
 import { Page, Wallet, type Slip } from "../frame";
 import { useRoomy } from "../layers";
 import { Failure, Loading, Revealed, useLoad, type Ctx } from "../ui";
 import { MonthPicker } from "./MonthView";
+import { PaydayBlock } from "./payday";
 
-type Part = { id: number; name: string; text: string };
+type Part = { id: number; name: string; text: string; account: number | null; until: string | null };
 type Written = { received: string; parts: Part[] };
 
 let ids = 0;
 const digits = new Intl.NumberFormat("es-ES", { minimumFractionDigits: 2, useGrouping: true });
 /** An amount as it is written in its box: "2.000,00". */
 const shown = (c: number | null) => (c === null ? "" : digits.format(c / 100));
-const blank = (): Part => ({ id: ++ids, name: "", text: "" });
+const blank = (): Part => ({ id: ++ids, name: "", text: "", account: null, until: null });
 /** Nothing written is zero and "12," is still being typed; null is not an amount. */
 const read = (text: string) => {
   const t = text.trim().replace(/[.,]$/, "");
@@ -29,7 +30,9 @@ const tidy = (text: string) => {
 };
 const written = (p: Payroll): Written => ({
   received: shown(p.received_cents),
-  parts: p.parts.length ? p.parts.map(x => ({ id: ++ids, name: x.name, text: shown(x.cents) })) : [blank()],
+  parts: p.parts.length
+    ? p.parts.map(x => ({ id: ++ids, name: x.name, text: shown(x.cents), account: x.account_id, until: x.until }))
+    : [blank()],
 });
 /** Null while an amount cannot be read. */
 const toSave = (w: Written): Payroll | null => {
@@ -39,12 +42,11 @@ const toSave = (w: Written): Payroll | null => {
     received_cents: value(w.received),
     parts: w.parts
       .filter(p => p.name.trim() || p.text.trim())
-      .map(p => ({ name: p.name.trim(), cents: value(p.text) })),
+      .map(p => ({ name: p.name.trim(), cents: value(p.text), account_id: p.account, until: p.until })),
   };
 };
-const same = (a: Payroll, b: Payroll) =>
-  a.received_cents === b.received_cents &&
-  JSON.stringify(a.parts.map(p => [p.name, p.cents])) === JSON.stringify(b.parts.map(p => [p.name, p.cents]));
+const written4 = (p: Payroll) => JSON.stringify(p.parts.map(x => [x.name, x.cents, x.account_id, x.until]));
+const same = (a: Payroll, b: Payroll) => a.received_cents === b.received_cents && written4(a) === written4(b);
 
 /** What each month still has to save. It outlives the page: a failed save is never thrown away. */
 const unsaved = new Map<string, Written>();
@@ -102,6 +104,10 @@ export function PayrollView({ ctx, sub }: { ctx: Ctx; sub: string | null }) {
     return { at, month, data: await api<PayrollMonth>("GET", `/payroll/${month}`) };
   });
   const reload = load.reload;
+  const worth = useLoad(ctx, "pay-accounts", () => api<NetWorth>("GET", "/networth?days=1"));
+  const accounts = (worth.data?.accounts ?? []).filter(a => a.money);
+  /** The part whose destination and end are on show. */
+  const [more, setMore] = useState<number | null>(null);
   const about = load.data?.month === month ? load.data.data : null;
   // The wallet keeps the months it holds while another one is read.
   const months = load.data?.data.months ?? [];
@@ -235,6 +241,15 @@ export function PayrollView({ ctx, sub }: { ctx: Ctx; sub: string | null }) {
     });
   }
 
+  /** Before marking: nothing written may be left behind. */
+  async function saveNow() {
+    await save(month);
+    await saving;
+  }
+  const sent = (w?.parts ?? []).flatMap((p, i) =>
+    p.account !== null && amounts[i] ? [{ id: p.account, cents: amounts[i]! }] : [],
+  );
+
   const go = (m: string) => location.replace("#/nomina/" + m);
   const before = about && !about.saved ? about.months.find(m => m.month === about.from) : null;
   // The paper of the month on show is the one at the front.
@@ -245,7 +260,7 @@ export function PayrollView({ ctx, sub }: { ctx: Ctx; sub: string | null }) {
     face: (
       <span className="slip-top">
         <span>{monthTitle(m.month)}</span>
-        <span className="slip-money">{m.left_cents === null ? "Sin cobrar" : eur(m.left_cents)}</span>
+        <span className="slip-money">{m.left_cents === null ? "Sin apuntar" : eur(m.left_cents)}</span>
       </span>
     ),
     open: months.length > 1 ? () => go(m.month) : undefined,
@@ -272,6 +287,7 @@ export function PayrollView({ ctx, sub }: { ctx: Ctx; sub: string | null }) {
                 <b>{monthTitle(m.month)}</b>
                 <span className="meta">
                   {m.received_cents === null ? "Sin apuntar lo cobrado" : `Cobraste ${eur(m.received_cents)}`}
+                  {m.paid && " · en tus saldos"}
                 </span>
               </span>
               {m.left_cents !== null && (
@@ -395,48 +411,44 @@ export function PayrollView({ ctx, sub }: { ctx: Ctx; sub: string | null }) {
           {state?.month === month && state.is === "failed" && (
             <Failure text={state.error!} retry={() => flush(month)} />
           )}
+          {worth.error && <Failure text={worth.error} retry={worth.reload} />}
+          {worth.data && (
+            <PaydayBlock
+              key={month}
+              ctx={ctx}
+              month={month}
+              payday={about.payday}
+              suggested={about.suggested_account_id}
+              accounts={accounts}
+              left={mine === null || mine < 0 || !received ? null : mine}
+              sent={sent}
+              quiet={month < current}
+              flush={saveNow}
+            />
+          )}
           <fieldset ref={list} className={"pay-parts" + (locked ? " fixed" : "")}>
             <legend>Lo que apartas</legend>
+            {about.payday && <p className="meta">Ya está cobrada: si la corriges, los saldos se ajustan solos.</p>}
             {about.from && !about.saved && (
               <p className="meta">Los mismos que en {monthName(about.from)}. Lo que cambies aquí no toca ese mes.</p>
             )}
             <ul>
               {w.parts.map((p, i) => (
-                <li key={p.id}>
-                  <span className={`part-chip p${i % COLOURS}`} data-part={p.id} aria-hidden="true">
-                    {received && amounts[i] ? share(amounts[i]!, received) : ""}
-                  </span>
-                  <input
-                    aria-label={`Nombre del apartado ${i + 1}`}
-                    placeholder="Nombre"
-                    maxLength={40}
-                    autoComplete="off"
-                    readOnly={locked}
-                    value={p.name}
-                    onChange={e => part(p.id, { name: e.target.value })}
-                  />
-                  <input
-                    aria-label={`Euros para ${p.name.trim() || `el apartado ${i + 1}`}`}
-                    inputMode="decimal"
-                    placeholder="0,00"
-                    autoComplete="off"
-                    readOnly={locked}
-                    value={p.text}
-                    aria-invalid={amounts[i] === null}
-                    onChange={e => part(p.id, { text: e.target.value })}
-                    onBlur={() => tidy(p.text) !== p.text && part(p.id, { text: tidy(p.text) })}
-                  />
-                  {!locked && (
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label={`Quitar ${p.name.trim() || `el apartado ${i + 1}`}`}
-                      onClick={() => remove(p)}
-                    >
-                      <Icon of="close" />
-                    </button>
-                  )}
-                </li>
+                <PartRow
+                  key={p.id}
+                  p={p}
+                  n={i + 1}
+                  colour={i % COLOURS}
+                  share={received && amounts[i] ? share(amounts[i]!, received) : ""}
+                  wrong={amounts[i] === null}
+                  locked={locked}
+                  month={month}
+                  accounts={accounts}
+                  open={more === p.id}
+                  toggle={() => setMore(more === p.id ? null : p.id)}
+                  change={of => part(p.id, of)}
+                  remove={() => remove(p)}
+                />
               ))}
             </ul>
             <p className="pay-total">
@@ -467,11 +479,128 @@ export function PayrollView({ ctx, sub }: { ctx: Ctx; sub: string | null }) {
           <output className="sr">
             {mine === null || early ? "" : `${short ? "Te faltan" : "Para tus gastos"}: ${eur(Math.abs(mine))}`}
           </output>
-          <p className="meta">Cada mes se guarda solo. Es una cuenta aparte: no apunta pagos ni mueve saldos.</p>
+          <p className="meta">
+            Cada mes se guarda solo. No apunta pagos: tus saldos se mueven cuando dices que has cobrado.
+          </p>
         </Revealed>
       )}
       {!roomy && months.length > 1 && saved}
     </Page>
+  );
+}
+
+/** One part: its name and euros in sight; where it goes and until when, folded behind its share. */
+function PartRow({
+  p,
+  n,
+  colour,
+  share,
+  wrong,
+  locked,
+  month,
+  accounts,
+  open,
+  toggle,
+  change,
+  remove,
+}: {
+  p: Part;
+  n: number;
+  colour: number;
+  share: string;
+  wrong: boolean;
+  locked: boolean;
+  month: string;
+  accounts: Account[];
+  open: boolean;
+  toggle: () => void;
+  change: (of: Partial<Part>) => void;
+  remove: () => void;
+}) {
+  const called = p.name.trim() || `el apartado ${n}`;
+  const going = accounts.find(a => a.id === p.account);
+  const set = [
+    p.account !== null && `A ${going ? going.name + (going.closed ? " (cerrada)" : "") : "una cuenta"}`,
+    p.until && `hasta ${monthTitle(p.until).toLowerCase()}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const ends = Array.from({ length: 36 }, (_, i) => shiftMonth(month, i));
+  if (p.until && !ends.includes(p.until)) ends.unshift(p.until);
+  const id = `part-more-${p.id}`;
+  return (
+    <li>
+      <button
+        type="button"
+        className={`part-chip p${colour}`}
+        data-part={p.id}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-label={`Destino y final de ${called}`}
+        onClick={toggle}
+      >
+        {share}
+        <Icon of="right" />
+      </button>
+      <input
+        aria-label={`Nombre del apartado ${n}`}
+        placeholder="Nombre"
+        maxLength={40}
+        autoComplete="off"
+        readOnly={locked}
+        value={p.name}
+        onChange={e => change({ name: e.target.value })}
+      />
+      <input
+        aria-label={`Euros para ${called}`}
+        inputMode="decimal"
+        placeholder="0,00"
+        autoComplete="off"
+        readOnly={locked}
+        value={p.text}
+        aria-invalid={wrong}
+        onChange={e => change({ text: e.target.value })}
+        onBlur={() => tidy(p.text) !== p.text && change({ text: tidy(p.text) })}
+      />
+      {!locked && (
+        <button type="button" className="icon-btn" aria-label={`Quitar ${called}`} onClick={remove}>
+          <Icon of="close" />
+        </button>
+      )}
+      {set && !open && <p className="part-set meta">{set}</p>}
+      {open && (
+        <div className="part-more pair" id={id}>
+          <label>
+            Va a
+            <select
+              value={p.account ?? ""}
+              disabled={locked}
+              onChange={e => change({ account: e.target.value ? +e.target.value : null })}
+            >
+              <option value="">Sale de mis cuentas</option>
+              {accounts
+                .filter(a => !a.closed || a.id === p.account)
+                .map(a => (
+                  <option key={a.id} value={a.id}>
+                    {a.name + (a.closed ? " (cerrada)" : "")}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            Hasta
+            <select value={p.until ?? ""} disabled={locked} onChange={e => change({ until: e.target.value || null })}>
+              <option value="">Sin final</option>
+              {ends.map(m => (
+                <option key={m} value={m}>
+                  {monthTitle(m)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+    </li>
   );
 }
 

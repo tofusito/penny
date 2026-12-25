@@ -178,6 +178,12 @@ export const merchantName = (p: { merchant: string; kind?: Kind; category?: Cate
 export const received = (p: { kind: Kind }) => p.kind === "payback" || p.kind === "income";
 /** The card already chosen, or null for cash. */
 export const usualCard = (cards: Card[]) => cards.find(c => c.default)?.last4 ?? null;
+/** What a credit card bill is paid with. Without an account of its own, a debit card, so that a balance goes down. */
+export const billCard = (cards: Card[], last4: string) => {
+  if (cards.some(c => c.last4 === last4 && c.account_id !== null)) return last4;
+  const debit = cards.filter(c => c.type === "debit");
+  return (debit.find(c => c.default) ?? debit.find(c => c.account_id !== null))?.last4 ?? last4;
+};
 /** Spent without a card, once nobody has to say which one it was. */
 export const inCash = (p: Payment) =>
   !p.card_last4 &&

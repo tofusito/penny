@@ -98,6 +98,16 @@ export function scenario(name) {
   }
   // A credit card that counts by its bill, and last month's one paid.
   if (name === "recibo") { s.cards[2].by_bill = true; s.payments.push(P(1, "10:00", "", 31250, "credito", { receipts: [{ source: "manual", by: "person", received_at: day(1, "10:00"), text: "" }] })); }
+  // Both notices are due whatever the day is: last month's pay, marked on the 1st, and a card paid by its bill.
+  // In "avisosin" that card has no account of its own.
+  if (name === "avisos" || name === "avisosin") {
+    s.cards[2].by_bill = true;
+    if (name === "avisosin") s.cards[2].account_id = null;
+    const last = shift(now, -1);
+    s.payrolls = { [last]: { received_cents: 215000, parts: [{ name: "Piso", cents: 70000, account_id: null, until: null }, { name: "Ahorro", cents: 20000, account_id: 2, until: null }] } };
+    s.paydays = { [last]: { at: `${last}-01`, account_id: 1 } };
+    s.payments.push(payment({ occurred_at: `${last}-12T12:00:00`, merchant: "Trenes del Valle", amount_cents: 4200, category: "viajes", card_last4: "3333" }));
+  }
   if (name === "devuelto") s.payments = [P(0, "09:14", "Librería Faro", 1500, "compras", { kind: "refund" })];
   if (name === "largo") {
     const long = "Cooperativa de consumo responsable y productos de proximidad de la Ribera Alta, sociedad limitada unipersonal";

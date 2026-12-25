@@ -355,3 +355,60 @@
   width: 38px;
   height: 38px;
 }
+/* Money between their accounts */
+.move {
+  justify-self: start;
+}
+.transfer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 8px 4px 8px 12px;
+}
+.transfer-money {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.transfer .icon-btn {
+  color: var(--mut);
+}
+/* What the month is waiting for: one line each, out of the way */
+.dues {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.due {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 16px;
+  background: var(--card);
+}
+.due-go {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 6px 8px 14px;
+  border-radius: 16px;
+  font-size: 15px;
+  text-align: left;
+  text-decoration: none;
+}
+.due-go > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.due-go .ico {
+  width: 18px;
+  height: 18px;
+  color: var(--mut);
+}
+.due .icon-btn {
+  color: var(--mut);
+}

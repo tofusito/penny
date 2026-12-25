@@ -207,7 +207,8 @@ export function AccountSheet({ ctx, a, onClose }: { ctx: Ctx; a: Account; onClos
             <AccountFacts a={a} />
             {m && m.estimated && (
               <p className="meta">
-                El saldo real fue de {eur(m.reading.cents)}. Se le han descontado los pagos posteriores de sus tarjetas.
+                El saldo real fue de {eur(m.reading.cents)}. Después cuentan los pagos de sus tarjetas, tus traspasos y
+                tu nómina.
               </p>
             )}
             {m && (

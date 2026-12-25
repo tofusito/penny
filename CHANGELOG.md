@@ -2,6 +2,16 @@
 
 Penny is in beta. Earlier tags from v1.0.0 through v1.3.0 also refer to beta builds. Their original names still work.
 
+## 1.4.0-beta - 2026-12-25
+
+- Say that your payroll has arrived and every part goes into the balance of the account you chose for it, with the rest in the account where it was paid. Undo it at any time.
+- Write down a transfer between two of your accounts. It is never spending or income.
+- A payroll part can have a last month. Later months no longer propose it.
+- The month reminds you when the payroll or a credit card bill is probably due. Each reminder can be dismissed.
+- FINO can record your part of a shared purchase.
+
+Database format: 5, with three new tables that 1.3.0-beta ignores. Copy the database before you upgrade: if you go back to 1.3.0-beta and save a payroll there, that payroll loses its accounts and last months.
+
 ## 1.3.0-beta - 2026-12-25
 
 - The month shows how many payments need review. Accept a suggested category once or save it for future payments at that shop. Focus moves to the next question.

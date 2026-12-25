@@ -298,6 +298,7 @@ const PATH = {
   right: "M9 5l7 7-7 7",
   close: "M6 6l12 12M18 6L6 18",
   back: "M9 5h11v14H9l-6-7zM12.500 9.500l4.500 5M17 9.500l-4.500 5",
+  move: "M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4",
   search: "M11 4a7 7 0 100 14 7 7 0 000-14zM20 20l-4-4",
 };
 export const Icon = ({ of }: { of: keyof typeof PATH }) => (

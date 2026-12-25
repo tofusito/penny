@@ -106,6 +106,8 @@ pub struct Month {
     pub payments: Vec<Payment>,
     pub review_count: usize,
     pub uncounted_cents: i64,
+    /// Only in the current month.
+    pub due: Vec<Due>,
     pub password: bool,
 }
 
@@ -190,6 +192,7 @@ pub fn month(c: &Connection, today: Date, month: &str) -> Res<Month> {
         payments: views(c, &rows)?,
         review_count,
         uncounted_cents: uncounted,
+        due: due(c, today, month)?,
         password: false,
     })
 }

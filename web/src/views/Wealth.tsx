@@ -10,6 +10,7 @@ import { Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { AccountSheet, NewAccount } from "./accounts";
 import { History } from "./Evolution";
 import { Goals, type OpenGoal } from "./goals";
+import { Transfers } from "./transfers";
 
 export const MONEY: Group[] = ["daily", "savings", "reserve", "bills", "emergency"];
 export const GROUP: Record<Group, string> = {
@@ -361,7 +362,9 @@ function Worth({ ctx, invest }: { ctx: Ctx; invest: boolean }) {
               <Holdings live={live} rows={rows} />
             </section>
           ) : (
-            <Purposes live={live} rows={rows} />
+            <Transfers ctx={ctx} accounts={data.accounts} transfers={data.transfers}>
+              <Purposes live={live} rows={rows} />
+            </Transfers>
           )}
           {!live.length && (
             <p className="meta">

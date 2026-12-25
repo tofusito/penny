@@ -92,3 +92,16 @@ CREATE TABLE IF NOT EXISTS goals(
   id INTEGER PRIMARY KEY, name TEXT NOT NULL,
   saved_cents INTEGER NOT NULL CHECK(saved_cents >= 0), target_cents INTEGER CHECK(target_cents > 0)
 ) STRICT;
+-- Version 1.4. All three are additive: the database stays at version 5 and an older server ignores them.
+-- A month whose payroll has arrived. No amounts: balances are worked out from the payroll when they are read.
+CREATE TABLE IF NOT EXISTS paydays(
+  month TEXT PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id), at TEXT NOT NULL, at_utc INTEGER
+) STRICT;
+CREATE TABLE IF NOT EXISTS transfers(
+  id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE,
+  from_account_id INTEGER NOT NULL REFERENCES accounts(id), to_account_id INTEGER NOT NULL REFERENCES accounts(id),
+  cents INTEGER NOT NULL CHECK(cents > 0),
+  -- The day as it was sent, null for "right now": a retry carries the same one.
+  on_day TEXT, at TEXT NOT NULL, at_utc INTEGER, deleted INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE TABLE IF NOT EXISTS dismissed_due(key TEXT PRIMARY KEY) STRICT;

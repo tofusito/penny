@@ -1,5 +1,5 @@
 // Local test server: serves dist/ with the production CSP and a made-up /api. Never shipped.
-// Scenario per browser: open /?s=vacio | negativo | reparto | largo | error | caducada | clave | guardar | undia | uno | normal
+// Scenario per browser: open /?s=vacio | negativo | reparto | largo | error | caducada | clave | guardar | undia | uno | normal | avisos | avisosin
 // --scenario NAME picks the one used without a cookie (handy for scripts that only call the API).
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -71,9 +71,42 @@ function month(s, m) {
   });
   return {
     month: m, today, plan, plan_from: from, allowance_cents: allowance, spent_cents: spent, income_cents: income, previous_cents: before(s, m), left_cents: allowance === null ? null : allowance - spent + income,
-    pockets, payments: list, review_count: s.payments.filter(p => derive(p, s) && p.issues.length).length,
+    pockets, payments: list, due: m === today.slice(0, 7) ? dues(s, m) : [], review_count: s.payments.filter(p => derive(p, s) && p.issues.length).length,
     uncounted_cents: list.filter(p => !p.counts && p.issues.length && p.eur_cents !== null).reduce((t, p) => t + p.eur_cents, 0), password: true,
   };
+}
+const paydays = s => (s.paydays ??= {});
+const payrolls = s => (s.payrolls ??= {});
+const aside = p => p.parts.reduce((t, x) => t + (x.cents ?? 0), 0);
+const left = p => (p.received_cents === null ? null : p.received_cents - aside(p));
+const openMoney = (s, id) => s.accounts.find(a => a.id === id && a.money && !a.closed);
+/** What a payday or a transfer puts into an account, or takes out of it: [at, account, cents]. */
+function moved(s) {
+  const out = [];
+  for (const [month, d] of Object.entries(paydays(s))) {
+    const p = payrolls(s)[month];
+    out.push([d.at, d.account_id, Math.max(0, left(p) ?? 0)]);
+    for (const x of p.parts) if (x.account_id && x.cents) out.push([d.at, x.account_id, x.cents]);
+  }
+  for (const t of s.transfers ?? []) if (!t.gone) out.push([t.at, t.from_account_id, -t.cents], [t.at, t.to_account_id, t.cents]);
+  return out;
+}
+/** What the person probably has to write down by now. Days past the end of a month are its last one. */
+function dues(s, m) {
+  const out = [], day = +today.slice(8), last = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 0)).getUTCDate();
+  const marked = Object.keys(paydays(s)).sort().at(-1);
+  const from = Math.min(last, marked ? +paydays(s)[marked].at.slice(8, 10) - 1 : 20);
+  if (!paydays(s)[m] && Object.keys(payrolls(s)).some(k => k < m) && day >= from) out.push({ key: `payday-${m}`, kind: "payday", month: m });
+  const billed = s.cards.filter(c => c.type === "credit" && c.by_bill), whose = billed.map(c => c.last4);
+  for (const c of billed) {
+    const own = s.payments.filter(p => p.card_last4 === c.last4 && derive(p, s).on_bill && p.kind === "purchase");
+    // A bill that names none of these cards could be any of theirs.
+    const bills = s.payments.filter(p => p.kind === "purchase" && p.category === "credito" && derive(p, s).counts && (p.card_last4 === c.last4 || !whose.includes(p.card_last4))).sort(newest);
+    if (bills.some(p => p.occurred_at.startsWith(m))) continue;
+    if (bills.length ? day >= Math.min(last, +bills[0].occurred_at.slice(8, 10)) : own.some(p => p.occurred_at.slice(0, 7) < m))
+      out.push({ key: `bill-${c.last4}-${m}`, kind: "bill", month: m, last4: c.last4, name: c.name });
+  }
+  return out.filter(d => !s.dismissed?.has(d.key));
 }
 function save(s, p, b) {
   const got = b.kind === "payback" || b.kind === "income", of = s.payments.find(x => x.id === b.purchase_id);
@@ -105,8 +138,9 @@ function account(s, a) {
   const after = p => derive(p, s).counts && cards.includes(p.card_last4) && (p.occurred_at.length > 10 ? p.occurred_at > reading.at : p.occurred_at > reading.at.slice(0, 10));
   const when = p => (p.occurred_at.length > 10 ? p.occurred_at > reading.at : p.occurred_at > reading.at.slice(0, 10));
   const paid = s.payments.filter(after), got = s.payments.filter(p => derive(p, s) && p.account_id === a.id && when(p) && (arrived(p) || (p.kind === "refund" && p.counts)));
-  return { id: a.id, name: a.name, group: a.group, closed: a.closed, value_cents: reading.cents - paid.reduce((t, p) => t + (p.kind === "refund" ? -p.eur_cents : p.eur_cents), 0) + got.reduce((t, p) => t + p.eur_cents, 0),
-    money: { estimated: paid.length + got.length > 0, reading, can_undo: older.length > 0 }, investment: null };
+  const moves = moved(s).filter(([at, id, cents]) => id === a.id && cents && when({ occurred_at: at }));
+  return { id: a.id, name: a.name, group: a.group, closed: a.closed, value_cents: reading.cents - paid.reduce((t, p) => t + (p.kind === "refund" ? -p.eur_cents : p.eur_cents), 0) + got.reduce((t, p) => t + p.eur_cents, 0) + moves.reduce((t, x) => t + x[2], 0),
+    money: { estimated: paid.length + got.length + moves.length > 0, reading, can_undo: older.length > 0 }, investment: null };
 }
 function networth(s, days) {
   const accounts = s.accounts.map(a => account(s, a)).sort((a, b) => a.closed - b.closed);
@@ -117,7 +151,9 @@ function networth(s, days) {
   const past = s.history.filter(h => h.date > from && h.date < today);
   const history = s.history.length || accounts.length ? [...past, { date: today, total_cents, groups }] : [];
   const aside = s.goals.reduce((t, g) => t + g.saved_cents, 0), short_cents = Math.max(0, aside - Math.max(0, groups.savings)), free_cents = groups.savings - aside + short_cents;
-  return { today, total_cents, groups, accounts, history, goals: s.goals, free_cents, short_cents, available_cents: groups.daily + free_cents };
+  const transfers = (s.transfers ?? []).filter(t => !t.gone).sort((a, b) => b.at.localeCompare(a.at) || b.id - a.id).slice(0, 20)
+    .map(({ id, from_account_id, to_account_id, cents, at }) => ({ id, from_account_id, to_account_id, cents, at }));
+  return { today, total_cents, groups, accounts, history, transfers, goals: s.goals, free_cents, short_cents, available_cents: groups.daily + free_cents };
 }
 
 function route(s, method, url, body) {
@@ -223,15 +259,55 @@ function route(s, method, url, body) {
     if (method === "DELETE") s.goals.splice(i, 1); else s.goals[i] = { id: +m[1], ...body };
     return [204];
   }
+  if ((m = path.match(/^\/payroll\/(\d{4}-\d\d)\/payday$/))) {
+    const month = m[1];
+    if (method === "DELETE") { delete paydays(s)[month]; return [204]; }
+    const p = payrolls(s)[month], old = paydays(s)[month];
+    if (!p) return [409, { error: "Guarda antes la nómina de ese mes." }];
+    if (p.received_cents === null) return [409, { error: "Apunta antes lo que has cobrado." }];
+    if (left(p) < 0) return [409, { error: "Apartas más de lo que cobras." }];
+    if (!openMoney(s, body.account_id)) return [400, { error: "Elige una cuenta de dinero abierta." }];
+    if (body.on && body.on > today) return [400, { error: "La fecha no puede ser futura." }];
+    paydays(s)[month] = { at: body.on ?? old?.at ?? nowStamp(), account_id: body.account_id };
+    return [204];
+  }
   if ((m = path.match(/^\/payroll\/(\d{4}-\d\d)$/))) {
-    const kept = (s.payrolls ??= {}), month = m[1];
-    if (method === "PUT") { kept[month] = body; return [204]; }
-    const months = Object.keys(kept).sort().reverse(), from = months.find(x => x <= month) ?? null;
-    const left = p => p.received_cents === null ? null : p.received_cents - p.parts.reduce((t, x) => t + (x.cents ?? 0), 0);
+    const kept = payrolls(s), month = m[1];
+    if (method === "PUT") {
+      kept[month] = { received_cents: body.received_cents, parts: body.parts.map(x => ({ ...x, account_id: x.account_id ?? null, until: x.until ?? null })) };
+      return [204];
+    }
+    const months = Object.keys(kept).sort().reverse(), from = months.find(x => x <= month) ?? null, here = from === month;
+    const marked = Object.keys(paydays(s)).sort().at(-1);
     return [200, {
-      ...(from ? { received_cents: from === month ? kept[from].received_cents : null, parts: kept[from].parts } : { received_cents: null, parts: [] }),
-      saved: from === month, from: from === month ? null : from, months: months.map(x => ({ month: x, received_cents: kept[x].received_cents, left_cents: left(kept[x]) })),
+      received_cents: here ? kept[from].received_cents : null,
+      parts: !from ? [] : here ? kept[from].parts : kept[from].parts.filter(x => !x.until || x.until >= month),
+      saved: here, from: here ? null : from, payday: paydays(s)[month] ?? null,
+      suggested_account_id: (marked ? openMoney(s, paydays(s)[marked].account_id) : null)?.id ?? s.accounts.find(a => a.group === "daily" && a.money && !a.closed)?.id ?? null,
+      months: months.map(x => ({ month: x, received_cents: kept[x].received_cents, left_cents: left(kept[x]), paid: !!paydays(s)[x] })),
     }];
+  }
+  if (path === "/transfers" && method === "POST") {
+    const list = (s.transfers ??= []), old = list.find(t => t.key === body.key);
+    if (old) {
+      const same = ["from_account_id", "to_account_id", "cents"].every(k => old[k] === body[k]) && old.on === body.on;
+      return same ? [201, { id: old.id }] : [409, { error: "Ese traspaso ya existe con otros datos." }];
+    }
+    if (body.from_account_id === body.to_account_id) return [400, { error: "Elige dos cuentas distintas." }];
+    if (!openMoney(s, body.from_account_id) || !openMoney(s, body.to_account_id)) return [400, { error: "Elige cuentas de dinero abiertas." }];
+    if (!(body.cents > 0)) return [400, { error: "Escribe un importe." }];
+    if (body.on && body.on > today) return [400, { error: "La fecha no puede ser futura." }];
+    const t = { id: list.length + 1, ...body, at: body.on ?? nowStamp() };
+    list.push(t); return [201, { id: t.id }];
+  }
+  if ((m = path.match(/^\/transfers\/(\d+)(\/restore)?$/))) {
+    const t = s.transfers?.find(x => x.id === +m[1]); if (!t) return [404, { error: "Ese traspaso ya no existe." }];
+    t.gone = !m[2]; return [204];
+  }
+  if ((m = path.match(/^\/due\/([\w-]+)\/dismissed$/))) {
+    const gone = (s.dismissed ??= new Set());
+    if (method === "DELETE") gone.delete(m[1]); else gone.add(m[1]);
+    return [204];
   }
   if (path === "/settings") return [200, { cards: s.cards.map((c, i) => ({ ...c, default: s.usual === undefined ? !i : c.last4 === s.usual })), rules: s.rules, password: true }];
   if (path === "/settings/cards") {

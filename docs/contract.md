@@ -1,4 +1,6 @@
-# Contract v11
+# Contract v12
+
+v12 (2026-12-25): a payday puts a payroll in the balances, transfers between accounts, `account_id` and `until` in each payroll part, `Month.due`, and `mine_cents` in `registrar_pago` for FINO. New tables only; the database stays at version 5 (see "Payday and transfers").
 
 v11 (2026-12-25): `Card.default`, the card already chosen in a new payment and in review (see "The default card"). New table `default_card`; the database stays at version 5.
 
@@ -142,14 +144,36 @@ Dot and FINO may read the same mailbox, so the key belongs to the message, never
 | `GET /api/review` | → `Payment[]` with open issues, newest first |
 | `POST /api/payments/{id}/resolve` | `Resolution` → 204; 409 if already resolved |
 | `PUT /api/plan/{YYYY-MM}` | `Plan` → 204. Applies from that month until the next saved plan; earlier months do not change |
-| `GET /api/payroll/{YYYY-MM}` | → `PayrollMonth`: `{received_cents, parts: [{name, cents}], saved, from, months: [{month, received_cents, left_cents}]}`. A month that is not saved proposes the parts of the last one saved before it (`from`), with `received_cents` null; reading saves nothing. Only the web app reads it: never `/mcp` |
-| `PUT /api/payroll/{YYYY-MM}` | `{received_cents, parts}` → 204. Changes that month only, and no other answer |
+| `GET /api/payroll/{YYYY-MM}` | → `PayrollMonth`. A month that is not saved proposes the parts of the last one saved before it (`from`), without those whose `until` has passed and with `received_cents` null; reading saves nothing. Only the web app reads it: never `/mcp` |
+| `PUT /api/payroll/{YYYY-MM}` | `Payroll` → 204. Changes that month only. `account_id` and `until` may be missing: null |
+| `PUT /api/payroll/{YYYY-MM}/payday` | `PaydayEdit` → 204; 409 if the month is not saved, has no `received_cents` or sets aside more than came in |
+| `DELETE /api/payroll/{YYYY-MM}/payday` | → 204 (undo). Safe to repeat |
+| `POST /api/transfers` | `TransferNew` → 201 `{id}`. The same `key` with the same data answers the same `id`; with other data, 409 |
+| `DELETE /api/transfers/{id}`, `POST /api/transfers/{id}/restore` | → 204. Soft, safe to repeat |
+| `PUT /api/due/{key}/dismissed`, `DELETE /api/due/{key}/dismissed` | → 204. Hides a `Due` for good, or shows it again |
 | `GET /api/settings` | → `Settings` |
 | `PUT /api/settings/cards` | `Card[]` → 204 |
 | `PUT /api/rules`, `DELETE /api/rules/{id}` | `{merchant, category}` → 204 |
 
 `Month.previous_cents` is what the month before had spent by the same day while the month is under way, and all of it afterwards; null when nothing counted then.
 `Year` adds up what counts, by month, category and merchant (exact name; empty when it could not be read). Months run up to the current one. Averages use whole months only, from the first with payments; null without any.
+
+### Payday and transfers
+
+A balance is the last reading, less the card payments after it, plus the transfers and paydays after it. Both are worked out when the balance is read, never stored as an amount added to it:
+
+- **Payday**: one a month. While it is marked, what is left goes to its account and each part with an account goes to that one. Correcting that payroll corrects the balances by itself; undoing it takes everything back. If what is left becomes negative or unknown, that share counts as zero.
+- **When**: with a time, it applies if it is after the reading; with only a date, from the day after the reading, like payments. A later reading already includes it, so nothing is added twice.
+- Marking again a month already marked keeps its first time when `on` is null, so a retry never moves it past a reading. It can change the account.
+- Accounts are open money accounts, never investments. An account closed later keeps its history. A transfer needs two different ones and a positive amount. No date in the future.
+- Neither is spending nor income, and neither reaches `/mcp`: assistants only see the resulting balances.
+
+**Due**, only for the current month and never for something dismissed:
+
+- `payday` (`payday-2027-01`): the month has no payday, a payroll of an earlier month is saved, and today is at least the day before the day of the last payday, or the 20th when there is none. Short months use their last day.
+- `bill` (`bill-1234-2027-01`): a credit card that counts by its bill has no bill this month, and today is at least the day of its last one. Without an earlier bill, from the 1st when it has purchases of an earlier month. A bill is a payment that counts, with category `credito`. When it names a card with `by_bill` it is only that card's; with another card or none it stands for all of them.
+
+`registrar_pago` accepts `mine_cents` from FINO only, for a shared `purchase` in euros: 0 to the whole amount. It fills a gap and never overwrites what the person decided.
 
 Errors: `{"error": "texto"}`; 400 bad data, 401 sign in, 403 expired Access, 404, 409, 429.
 

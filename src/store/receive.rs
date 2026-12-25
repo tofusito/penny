@@ -34,6 +34,8 @@ pub struct PaymentIn {
     pub item: u32,
     /// Paybacks only: the purchase it is for, when it is known.
     pub purchase: Option<i64>,
+    /// The person's part of a shared purchase in euros, when FINO knows it.
+    pub mine: Option<i64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize)]
@@ -173,6 +175,17 @@ fn understand(c: &Connection, today: Date, by: Agent, i: &PaymentIn) -> Res<Row>
         return Err(Error::bad("La compra solo va con kind payback."));
     }
     p.for_payment = i.purchase;
+    if let Some(mine) = i.mine {
+        // A settlement that became the bill is not a shared purchase.
+        let purchase = i.kind.unwrap_or(kind) == Kind::Purchase && kind == Kind::Purchase;
+        let whole = p.eur_cents.filter(|_| purchase && p.currency == "EUR");
+        if !whole.is_some_and(|eur| (0..=eur).contains(&mine)) {
+            return Err(Error::bad(
+                "mine_cents solo va en una compra en euros, de 0 al total.",
+            ));
+        }
+        p.mine_cents = Some(mine);
+    }
     p.card_last4 = match &i.card {
         Some(t) if !kind.received() => card_of(c, t)?,
         _ => None,
@@ -422,6 +435,23 @@ fn route_email(c: &Connection, by: Agent, i: &PaymentIn, p: &Row, keys: &EmailKe
     })
 }
 
+/// The person's part, only where there is none and they have not answered about it.
+fn fill_mine(into: &mut Row, from: &Row) -> bool {
+    let fits = |mine| {
+        into.eur_cents
+            .is_some_and(|eur| into.currency == "EUR" && mine <= eur)
+    };
+    let fills = !into.edited
+        && into.share != 2
+        && into.kind == Kind::Purchase
+        && into.mine_cents.is_none()
+        && from.mine_cents.is_some_and(fits);
+    if fills {
+        into.mine_cents = from.mine_cents;
+    }
+    fills
+}
+
 /// Fills what `into` was missing. What the person wrote is never touched.
 pub(super) fn fill(c: &Connection, into: &mut Row, from: &Row) -> Res<()> {
     if into.edited {
@@ -450,6 +480,7 @@ pub(super) fn fill(c: &Connection, into: &mut Row, from: &Row) -> Res<()> {
             into.tracking = tracking(c, card)?;
         }
     }
+    fill_mine(into, from);
     if into.kind == Kind::Payback {
         into.for_payment = into.for_payment.or(from.for_payment);
     }
@@ -503,6 +534,12 @@ pub fn receive(c: &mut Connection, now: Now, by: Agent, i: &PaymentIn) -> Res<Re
                 fill(&tx, &mut into, &p)?;
                 save(&tx, &into)?;
                 receipt(id)?;
+            } else if email.is_some() && p.mine_cents.is_some() {
+                // The same email read again, now knowing the person's part.
+                let mut into = get(&tx, id)?.ok_or_else(Error::internal)?;
+                if fill_mine(&mut into, &p) {
+                    save(&tx, &into)?;
+                }
             }
             (id, Outcome::Already)
         }
@@ -594,5 +631,6 @@ pub fn from_iphone(body: &[u8]) -> PaymentIn {
         raw,
         item: 1,
         purchase: None,
+        mine: None,
     }
 }

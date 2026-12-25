@@ -64,7 +64,10 @@ export function Row({ p, onOpen, date }: { p: Payment; onOpen: (p: Payment) => v
   );
 }
 
-export type Opened = { mode: "view" | "edit"; p: Payment } | { mode: "new"; purchase?: Payment } | null;
+export type Opened =
+  | { mode: "view" | "edit"; p: Payment }
+  | { mode: "new"; purchase?: Payment; bill?: { last4: string; name: string } }
+  | null;
 
 export function PaymentSheet({
   ctx,
@@ -83,6 +86,7 @@ export function PaymentSheet({
         ctx={ctx}
         p={open.mode === "edit" ? open.p : undefined}
         purchase={open.mode === "new" ? open.purchase : undefined}
+        bill={open.mode === "new" ? open.bill : undefined}
         onClose={close}
       />
     );

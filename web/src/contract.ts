@@ -1,4 +1,4 @@
-// Shared contract, v10. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
+// Shared contract, v12. See docs/contract.md. Money: whole cents, always positive; `kind` gives the sign.
 export type Category =
   | "casa"
   | "super"
@@ -78,19 +78,46 @@ export interface Plan {
   allocations: { name: string; cents: number; kind: "joint" | "savings" | "other" }[];
   caps: Partial<Record<Category, number>>;
 }
-/** The payroll calculator. Nothing else reads it. */
+/** The payroll calculator. It moves no balance until the person says it has arrived. */
+export interface PayrollPart {
+  name: string;
+  cents: number | null;
+  /** The money account of theirs where it goes. Null: it leaves, such as a mortgage. */
+  account_id: number | null;
+  /** The last month that has it, `2027-02`. Later months do not propose it. */
+  until: string | null;
+}
 export interface Payroll {
   received_cents: number | null;
-  parts: { name: string; cents: number | null }[];
+  parts: PayrollPart[];
+}
+/** The pay has arrived: what is left goes to `account_id`, and each part with an account to its own. */
+export interface Payday {
+  /** Madrid local time, or only the date when the person chose an earlier day. */
+  at: string;
+  account_id: number;
+}
+export interface PaydayEdit {
+  account_id: number;
+  /** A past day, `2026-12-22`, or null for right now. */
+  on: string | null;
 }
 export interface PayrollMonth extends Payroll {
   /** False: nothing is saved for this month and what comes is a proposal. */
   saved: boolean;
   /** The month a proposal takes its parts from. */
   from: string | null;
+  /** Null until the person says it has arrived. */
+  payday: Payday | null;
+  /** The account to offer: the one of the last payday, else the first open day to day one. */
+  suggested_account_id: number | null;
   /** Every saved month, newest first. */
-  months: { month: string; received_cents: number | null; left_cents: number | null }[];
+  months: { month: string; received_cents: number | null; left_cents: number | null; paid: boolean }[];
 }
+/** Something the person probably has to write down by now. `key` dismisses it. */
+export type Due =
+  | { key: string; kind: "payday"; month: string }
+  | { key: string; kind: "bill"; month: string; last4: string; name: string };
 export interface Month {
   month: string;
   today: string;
@@ -112,6 +139,8 @@ export interface Month {
   review_count: number;
   /** Known euros of this month still waiting for a decision, so not counted. */
   uncounted_cents: number;
+  /** Only in the current month; empty in any other. */
+  due: Due[];
   password: boolean;
 }
 export interface HistoryMonth {
@@ -200,7 +229,7 @@ export interface Account {
   closed: boolean;
   /** Only money accounts. */
   money: {
-    /** True when payments after the reading are already taken off. */
+    /** True when payments, transfers or a payday after the reading are already in it. */
     estimated: boolean;
     reading: { cents: number; at: string; by: "person" | "fino" };
     can_undo: boolean;
@@ -231,12 +260,31 @@ export interface NetWorth {
   /** Oldest first. Missing days are gaps, never filled in. */
   history: { date: string; total_cents: number; groups: Record<Group, number> }[];
   goals: Goal[];
+  /** The last 20, newest first. */
+  transfers: Transfer[];
   /** Savings without a goal. */
   free_cents: number;
   /** What the savings lack to cover the goals. */
   short_cents: number;
   /** Day to day plus free savings: neither bills, nor goals, nor emergency. */
   available_cents: number;
+}
+/** Between two money accounts of the person. Never spending nor income. */
+export interface TransferNew {
+  /** Made once by the client, so that a retry is the same transfer. */
+  key: string;
+  from_account_id: number;
+  to_account_id: number;
+  cents: number;
+  /** A past day, or null for right now. */
+  on: string | null;
+}
+export interface Transfer {
+  id: number;
+  from_account_id: number;
+  to_account_id: number;
+  cents: number;
+  at: string;
 }
 /** A share of the savings, never money of its own. */
 export interface GoalEdit {
