@@ -1,4 +1,4 @@
-FROM node:24-alpine AS web
+FROM node:26-alpine AS web
 WORKDIR /web
 COPY web/package*.json ./
 RUN npm ci --no-audit --no-fund
@@ -28,7 +28,7 @@ RUN cargo build --release --locked
 COPY src src
 RUN touch src/lib.rs src/main.rs && cargo build --release --locked && mv target/release/server /server && rm -rf target
 
-FROM alpine:3.23
+FROM alpine:3.25
 RUN adduser -D -u 1000 app && mkdir /data && chown app /data
 COPY --from=app /server /app/server
 COPY --from=checks /ok /app/tests-ok
