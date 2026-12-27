@@ -76,6 +76,22 @@ fn routes() -> Vec<(&'static str, &'static str, Value)> {
             json!({"merchant": "A", "category": "casa"}),
         ),
         ("DELETE", "/api/rules/1", Value::Null),
+        (
+            "GET",
+            "/api/accounts/1/movements?month=2026-12",
+            Value::Null,
+        ),
+        ("GET", "/api/direct-debits", Value::Null),
+        (
+            "POST",
+            "/api/direct-debits",
+            json!({"account_id":1,"merchant":"Luz inventada","category":"casa","day":22,"cents":100,"automatic":false,"active":true}),
+        ),
+        (
+            "PUT",
+            "/api/direct-debits/1",
+            json!({"account_id":1,"merchant":"Luz inventada","category":"casa","day":22,"cents":100,"automatic":false,"active":true}),
+        ),
         ("GET", "/api/networth", Value::Null),
         (
             "POST",

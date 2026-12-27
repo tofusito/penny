@@ -58,6 +58,7 @@ pub const MAX_CENTS: i64 = 10_000_000_000;
 
 /// The stored facts that decide what a payment does.
 pub struct Facts {
+    pub needs_account: bool,
     pub kind: Kind,
     pub amount_cents: Option<i64>,
     pub eur_cents: Option<i64>,
@@ -109,10 +110,10 @@ pub fn judge(f: &Facts) -> Verdict {
         if f.kind == Kind::Payback && f.purchase_open {
             issues.push(Issue::Purchase);
         }
+        if f.needs_account || (spending && !f.has_card && !f.manual && !f.card_answered) {
+            issues.push(Issue::Card);
+        }
         if spending {
-            if !f.has_card && !f.manual && !f.card_answered {
-                issues.push(Issue::Card);
-            }
             if f.share_open && f.kind == Kind::Refund && !f.on_bill {
                 issues.push(Issue::Share);
             }

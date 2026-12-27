@@ -69,7 +69,7 @@ With at least one card by its bill, an automatic notice that would be a `settlem
 - The purchase must be there, have euros and have at least that much left; otherwise 400.
 - Issue `purchase`: a payback whose purchase is unknown, or was deleted. It lowers nothing until the person picks one or says it was for none, which makes it `income`.
 - `Month.income_cents` adds up income only. `left_cents = allowance − spent + income`.
-- `account_id`: the money account where it went in, optional, only written by the person. Also for a refund without a card. The agents never see it.
+- `account_id`: the explicit money account for money received or for a purchase or refund without a card. Agents never see the id.
 - The same transfer told once as `income` and once as `payback` is a candidate in step 4: issue `duplicate`, never joined by itself.
 
 ### Cards
@@ -217,8 +217,8 @@ Everything here is separate from spending: a balance, a purchase of fund units o
 An account is `money` (bank balance) or `investment` (units of something with a public price). `group` says what it is for: `daily` (everyday spending), `savings`, `reserve` (put aside for the bills), `bills` (where they are charged) and `emergency` for money; `investment` for investments.
 
 **Money.** A *reading* is a real balance at a moment: `{cents, at, by}`, `by` is `person` or `fino`. Readings are kept, never overwritten.
-Balance shown = latest reading − payments after it on the cards linked to that account + money received after it that names the account. `estimated` is true when at least one payment was applied.
-- A payment applies when it `counts`, is not deleted and its card is linked. Use the whole charge (`eur_cents`), not `mine_cents`: the bank charged all of it. Refunds add.
+Balance shown = latest reading − charges after it assigned to that account + refunds and other money received after it that names the account, with transfers and paydays accounted for separately. `estimated` is true when at least one payment was applied.
+- A charge applies when it `counts` and is assigned to the account directly or via its card. The balance uses the whole charge (`eur_cents`), since the bank charged it all.
 - Debit and credit purchases both apply on the purchase date, except with a credit card by its bill. `settlement` and `transfer` never do; the next reading corrects the balance.
 - After means a later Madrid time. A payment with only a date applies only from the day after the reading.
 - A reading older than the latest is refused with 409. Reading in the future: 400. Balances may be negative.
@@ -260,13 +260,28 @@ A goal (`{id, name, saved_cents, target_cents}`, target optional) is a share of 
 | `GET /api/networth?days=90` | → `NetWorth` (`days` 1 to 3660) |
 | `POST /api/accounts` | `AccountNew` → 201 `{id}` |
 | `PUT /api/accounts/{id}` | `AccountEdit` → 204 |
+| `GET /api/accounts/{id}/movements?month=YYYY-MM` | `Payment[]` assigned to the money account that month, newest first. Joined, hidden and deleted rows are omitted. Transfers entered separately stay in the transfer ledger |
+| `GET /api/direct-debits` | `DirectDebit[]` |
+| `POST /api/direct-debits` | `DirectDebit` without `id` → 204 |
+| `PUT /api/direct-debits/{id}` | `DirectDebit` without `id` → 204 |
 | `POST /api/accounts/{id}/reading` | `{cents}` → 204 (now, by the person) |
 | `DELETE /api/accounts/{id}/reading` | → 204, undo the latest reading; 409 if it is the only one |
 | `PUT /api/accounts/{id}/units` | `{units, reason}` → 204 |
 | `POST /api/accounts/{id}/price` | `{accept: boolean}` → 204, answers a `check` price |
 | `POST /api/accounts/{id}/close`, `/reopen` | → 204 |
 
-`Card` gains `account_id: number | null` (a money account). Saving cards without the field keeps the link.
+`Card` has optional `account_id: number | null`, `aliases: string[]` and `archived: boolean`. Leaving a field out keeps it. Each alias is four digits and unique across all configured primary numbers and aliases. Notices using an alias are stored under the primary number. Moving, unlinking or archiving a card preserves the account of older payments. A notice for an archived card needs review before it affects spending. Archived cards are unavailable as the default.
+
+### Direct debits
+
+`DirectDebit` has `id: number`, `account_id: number` (an open money account when setting up an active instruction), `merchant: string`, `category: Category`, `day: number` (1–31), `cents: number | null`, `automatic: boolean` and `active: boolean`. These routes require web access. Invalid fields give 400, an unknown id gives 404, and a conflicting active instruction gives 409.
+
+- Active variable instructions (`cents: null`) wait for a notice. A fixed instruction automatically records a charge only when `automatic: true`, starting with its first due date on or after enrolment. Short months use their final day. Edits apply going forward. A due date while the account is closed does not add a charge.
+- A cardless purchase can use a debit instruction when the normalized merchant identifies one account and category. FINO and Dot may also pass an optional explicit `account_name` in `registrar_pago`. An unknown or ambiguous name, or a conflict with the card link or debit instruction, asks for review. The result uses the usual fields and does not include account details. Existing FINO-only balance tools keep their scope.
+- For an automatic instruction, a matching notice takes the place of the scheduled charge for its month. Repeated notices and late confirmations do not add another charge. A notice posted within three days of a due date can confirm it across a month boundary. A notice that conflicts with an existing automatic charge goes to review. Receipts for notices remain attached to the payment.
+- To assign a payment in review directly to an account, send `{"issue":"card","account_id":1}` without `card_last4`. `PaymentEdit.account_id` also accepts an account for a manual purchase or refund without a card. Moving money between one's own accounts still uses transfers.
+
+The new configuration, card routing and due-month records use additive tables. The SQLite schema version remains 5.
 
 ### MCP, FINO only
 

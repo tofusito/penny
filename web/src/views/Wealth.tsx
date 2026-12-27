@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { api } from "../api";
 import { GroupArt, Icon } from "../art";
-import type { Account, Group, NetWorth } from "../contract";
+import type { Account, DirectDebit, Group, NetWorth, Settings } from "../contract";
 import { decimal, eur, hidden, MASK, shortDate } from "../format";
 import { Page, Wallet, type Slip } from "../frame";
 import { HoldingLogo, KIND, kindOf, KINDS, type Kind } from "../holdings";
 import { Sheet, useRoomy } from "../layers";
 import { Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
+import { AccountCards } from "./accountCards";
+import { AccountDebits, AccountMovements } from "./accountActivity";
+import type { Opened } from "./payments";
 import { AccountSheet, NewAccount } from "./accounts";
 import { History } from "./Evolution";
 import { Goals, type OpenGoal } from "./goals";
@@ -176,7 +179,18 @@ const RANGES = [
 ] as const;
 
 export const Investments = ({ ctx }: { ctx: Ctx }) => <Worth ctx={ctx} invest />;
-export const Savings = ({ ctx }: { ctx: Ctx }) => <Worth ctx={ctx} invest={false} />;
+export function Savings({ ctx, sub, setOpen }: { ctx: Ctx; sub: string | null; setOpen: (o: Opened) => void }) {
+  const settings = useLoad(ctx, "settings", () => api<Settings>("GET", "/settings"));
+  const debits = useLoad(ctx, "direct-debits", () => api<DirectDebit[]>("GET", "/direct-debits"));
+  return <Worth ctx={ctx} invest={false} banking={{ settings, debits, sub, setOpen }} />;
+}
+
+type Banking = {
+  settings: Parameters<typeof AccountCards>[0]["settings"];
+  debits: Parameters<typeof AccountDebits>[0]["debits"];
+  sub: string | null;
+  setOpen: (o: Opened) => void;
+};
 
 type Rows = (of: Account[]) => React.ReactNode;
 
@@ -232,7 +246,7 @@ function Purposes({ live, rows }: { live: Account[]; rows: Rows }) {
 }
 
 /** Two halves that never mix, except in "Ver todo junto". */
-function Worth({ ctx, invest }: { ctx: Ctx; invest: boolean }) {
+function Worth({ ctx, invest, banking }: { ctx: Ctx; invest: boolean; banking?: Banking }) {
   const [days, setDays] = useState(90);
   const { data, stale, error, reload } = useLoad(ctx, "worth" + days, () =>
     api<NetWorth>("GET", `/networth?days=${days}`),
@@ -336,6 +350,9 @@ function Worth({ ctx, invest }: { ctx: Ctx; invest: boolean }) {
         ) : undefined
       }
     >
+      {banking?.sub === "tarjetas" && data && (
+        <AccountCards ctx={ctx} settings={banking.settings} accounts={mine} target />
+      )}
       {error && <Failure text={error} retry={reload} />}
       {!data ? (
         !error && <Loading />
@@ -426,7 +443,26 @@ function Worth({ ctx, invest }: { ctx: Ctx; invest: boolean }) {
         </Sheet>
       )}
       {open === "new" && <NewAccount ctx={ctx} invest={invest} onClose={() => setOpen(null)} />}
-      {opened && <AccountSheet ctx={ctx} a={opened} onClose={() => setOpen(null)} />}
+      {banking && banking.sub !== "tarjetas" && data && (
+        <AccountCards ctx={ctx} settings={banking.settings} accounts={mine} />
+      )}
+      {opened && (
+        <AccountSheet ctx={ctx} a={opened} onClose={() => setOpen(null)}>
+          {banking && opened.money && (
+            <div className="account-tools">
+              <AccountCards ctx={ctx} settings={banking.settings} accounts={mine} account={opened} />
+              <AccountDebits
+                ctx={ctx}
+                debits={banking.debits}
+                accounts={mine}
+                account={opened}
+                setOpen={banking.setOpen}
+              />
+              <AccountMovements ctx={ctx} id={opened.id} setOpen={banking.setOpen} />
+            </div>
+          )}
+        </AccountSheet>
+      )}
     </Page>
   );
 }

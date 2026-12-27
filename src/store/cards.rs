@@ -20,10 +20,16 @@ pub struct Card {
     /// Absent on every card keeps what was chosen.
     #[serde(default, rename = "default")]
     pub is_default: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aliases: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archived: Option<bool>,
 }
 
 /// Tells a field sent as `null` from one that was not sent.
-fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<i64>>, D::Error> {
+pub(super) fn present<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<i64>>, D::Error> {
     Option::<i64>::deserialize(d).map(Some)
 }
 
@@ -36,7 +42,7 @@ pub struct Rule {
 
 pub(super) fn cards(c: &Connection) -> Res<Vec<Card>> {
     let mut q = c.prepare(
-        "SELECT last4,name,type,account_id,last4 IN (SELECT last4 FROM card_bills) FROM cards LEFT JOIN card_accounts USING(last4) ORDER BY cards.rowid",
+        "SELECT last4,name,type,account_id,last4 IN (SELECT last4 FROM card_bills),last4 IN (SELECT last4 FROM archived_cards) FROM cards LEFT JOIN card_accounts USING(last4) ORDER BY cards.rowid",
     )?;
     let mut all = q
         .query_map([], |r| {
@@ -47,15 +53,26 @@ pub(super) fn cards(c: &Connection) -> Res<Vec<Card>> {
                 account_id: Some(r.get(3)?),
                 by_bill: Some(r.get(4)?),
                 is_default: Some(false),
+                aliases: None,
+                archived: Some(r.get(5)?),
             })
         })?
         .collect::<Result<Vec<Card>, _>>()?;
+    let mut aliases = c.prepare("SELECT alias FROM card_aliases WHERE last4=? ORDER BY alias")?;
+    for k in &mut all {
+        let terms = aliases
+            .query_map([&k.last4], |r| r.get(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        k.aliases = Some(terms);
+    }
     let chosen: Option<Option<String>> = c
         .query_row("SELECT last4 FROM default_card", [], |r| r.get(0))
         .optional()?;
     let usual = match chosen {
-        Some(last4) => all.iter_mut().find(|k| Some(&k.last4) == last4.as_ref()),
-        None => all.first_mut(),
+        Some(last4) => all
+            .iter_mut()
+            .find(|k| Some(&k.last4) == last4.as_ref() && k.archived != Some(true)),
+        None => all.iter_mut().find(|k| k.archived != Some(true)),
     };
     if let Some(card) = usual {
         card.is_default = Some(true);
@@ -96,7 +113,35 @@ pub(super) fn card_of(c: &Connection, text: &str) -> Res<Option<String>> {
     }
     let text = text.trim();
     let start = text.trim_end_matches(|ch: char| ch.is_ascii_digit()).len();
-    Ok(Some(text[start..].to_string()).filter(|d| four_digits(d)))
+    let term = &text[start..];
+    if !four_digits(term) {
+        return Ok(None);
+    }
+    let canonical = c
+        .query_row(
+            "SELECT last4 FROM card_aliases WHERE alias=?",
+            [term],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(Some(canonical.unwrap_or_else(|| term.to_string())))
+}
+
+pub(super) fn archived(c: &Connection, last4: &str) -> Res<bool> {
+    Ok(c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM archived_cards WHERE last4=?)",
+        [last4],
+        |r| r.get(0),
+    )?)
+}
+
+pub(super) fn current_card_account(c: &Connection, last4: &str) -> Res<Option<i64>> {
+    Ok(c.query_row(
+        "SELECT account_id FROM card_accounts JOIN cards USING(last4) JOIN accounts ON id=account_id
+         WHERE last4=? AND closed IS NULL AND last4 NOT IN (SELECT last4 FROM archived_cards)",
+        [last4],
+        |r| r.get(0),
+    ).optional()?)
 }
 
 pub(super) fn rule_for(c: &Connection, merchant: &str) -> Res<Option<Category>> {

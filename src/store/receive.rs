@@ -28,6 +28,7 @@ pub struct PaymentIn {
     pub currency: Option<String>,
     pub eur_cents: Option<i64>,
     pub card: Option<String>,
+    pub account_name: Option<String>,
     pub kind: Option<Kind>,
     pub category: Option<Category>,
     /// Emails only: the nth payment of that same amount in the message, from 1.
@@ -157,7 +158,13 @@ fn understand(c: &Connection, today: Date, by: Agent, i: &PaymentIn) -> Res<Row>
     });
 
     // With a card that counts by its bill, the bill is the spending.
-    let bill = kind == Kind::Settlement && !billed(c)?.is_empty();
+    let bill = kind == Kind::Settlement
+        && c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM card_bills JOIN cards USING(last4)
+         WHERE last4 NOT IN (SELECT last4 FROM archived_cards))",
+            [],
+            |r| r.get::<_, bool>(0),
+        )?;
     if bill {
         kind = Kind::Purchase;
     }
@@ -192,11 +199,45 @@ fn understand(c: &Connection, today: Date, by: Agent, i: &PaymentIn) -> Res<Row>
     };
     if let Some(card) = &p.card_last4 {
         p.tracking = tracking(c, card)?;
+        p.card_account_id = current_card_account(c, card)?;
+        p.needs_account = archived(c, card)?;
     }
     if kind.sign() != 0 {
         p.category = rule.or(bill.then_some(Category::Credito));
         if p.category.is_none() && matches!(by, Agent::Dot | Agent::Fino) {
             p.proposal = i.category.map(|k| (k, by));
+        }
+    }
+    if kind.sign() != 0 || kind.received() {
+        let named = i
+            .account_name
+            .as_deref()
+            .map(|name| account_named(c, name))
+            .transpose()?
+            .flatten();
+        p.needs_account |= i.account_name.is_some() && named.is_none();
+        if p.card_last4.is_some() {
+            if let Some(id) = named {
+                if p.card_account_id.is_some_and(|linked| linked != id) {
+                    p.needs_account = true;
+                } else {
+                    p.card_account_id = Some(id);
+                }
+            }
+        } else {
+            p.account_id = named;
+            if kind == Kind::Purchase && !bill && p.category != Some(Category::Credito) {
+                match debit_hint(c, &p, named)? {
+                    DebitHint::Clear(id, category) => {
+                        p.account_id = Some(id);
+                        p.category = p.category.or(Some(category));
+                        p.proposal = None;
+                    }
+                    DebitHint::Unclear => p.needs_account = true,
+                    DebitHint::None => {}
+                }
+            }
+            p.card_answered = p.account_id.is_some();
         }
     }
     Ok(p)
@@ -266,7 +307,7 @@ fn join_or_ask(p: &Row, mut near: Vec<Row>) -> Route {
         } else {
             similar(&p.merchant, &o.merchant) && (close || same_day)
         };
-        !o.deleted && !o.hidden() && merchant && o.kind == p.kind
+        !o.deleted && !o.hidden() && merchant && o.kind == p.kind && !accounts_conflict(o, p)
     };
     match near.first() {
         Some(_) if clear => Route::Join(Box::new(near.remove(0))),
@@ -452,6 +493,20 @@ fn fill_mine(into: &mut Row, from: &Row) -> bool {
     fills
 }
 
+fn accounts_conflict(a: &Row, b: &Row) -> bool {
+    if a.card_last4.is_some()
+        && a.card_last4 == b.card_last4
+        && a.account_id.is_none()
+        && b.account_id.is_none()
+    {
+        return false;
+    }
+    a.account_id
+        .or(a.card_account_id)
+        .zip(b.account_id.or(b.card_account_id))
+        .is_some_and(|(a, b)| a != b)
+}
+
 /// Fills what `into` was missing. What the person wrote is never touched.
 pub(super) fn fill(c: &Connection, into: &mut Row, from: &Row) -> Res<()> {
     if into.edited {
@@ -474,11 +529,19 @@ pub(super) fn fill(c: &Connection, into: &mut Row, from: &Row) -> Res<()> {
     {
         into.eur_cents = from.eur_cents;
     }
+    if !into.card_answered || into.account_id.is_some() {
+        into.needs_account |= from.needs_account || accounts_conflict(into, from);
+    }
     if into.card_last4.is_none() && !into.card_answered {
         if let Some(card) = &from.card_last4 {
             into.card_last4 = Some(card.clone());
             into.tracking = tracking(c, card)?;
+            into.card_account_id = from.card_account_id;
         }
+    }
+    if into.card_last4.is_none() && !into.card_answered {
+        into.account_id = from.account_id;
+        into.card_answered = from.card_answered;
     }
     fill_mine(into, from);
     if into.kind == Kind::Payback {
@@ -500,10 +563,30 @@ pub fn receive(c: &mut Connection, now: Now, by: Agent, i: &PaymentIn) -> Res<Re
     let tx = write(c)?;
     let mut p = understand(&tx, now.today, by, i)?;
     let email = (i.source == Source::Email).then(|| email_keys(&p, i.item));
-    let route = match &email {
+    let mut route = match &email {
         Some(keys) => route_email(&tx, by, i, &p, keys)?,
         None => route_source(&tx, by, i, &p)?,
     };
+    let on_bill = match &p.card_last4 {
+        Some(card) if p.category != Some(Category::Credito) => billed(&tx)?.contains(card),
+        _ => false,
+    };
+    if !on_bill && !matches!(route, Route::Already { .. }) {
+        if let Some((due, clear)) = due_notice(&tx, &p)? {
+            route = if clear {
+                if due.deleted || due.not_mine {
+                    Route::Already {
+                        id: due.id,
+                        attach: true,
+                    }
+                } else {
+                    Route::Join(Box::new(due))
+                }
+            } else {
+                Route::New(Some(due.id))
+            };
+        }
+    }
     let ignored = Received {
         id: None,
         outcome: Outcome::Ignored,
@@ -626,6 +709,7 @@ pub fn from_iphone(body: &[u8]) -> PaymentIn {
         currency: None,
         eur_cents: None,
         card: field("card").or(note.card),
+        account_name: None,
         kind: note.refund.then_some(Kind::Refund),
         category: None,
         raw,

@@ -187,7 +187,7 @@ export interface PaymentEdit {
   note: string;
   /** Only with `payback`, which needs it. */
   purchase_id: number | null;
-  /** Only for money that comes in without a card. */
+  /** For money that comes in, or a purchase charged directly to an account. */
   account_id: number | null;
   /** Remember the category for this merchant. */
   remember: boolean;
@@ -198,6 +198,7 @@ export type Resolution =
   | { issue: "amount"; amount_cents: number; currency: string; eur_cents: number | null }
   | { issue: "fx"; eur_cents: number }
   | { issue: "card"; card_last4: string | null }
+  | { issue: "card"; account_id: number }
   | { issue: "share"; mine_cents: number | null }
   /** Null: it belongs to no purchase, so it is income. */
   | { issue: "purchase"; purchase_id: number | null }
@@ -211,7 +212,20 @@ export interface Card {
   by_bill: boolean;
   /** Already chosen in a new payment and in review. On no card: cash. */
   default: boolean;
+  aliases?: string[];
+  archived?: boolean;
 }
+export interface DirectDebit {
+  id: number;
+  account_id: number;
+  merchant: string;
+  category: Category;
+  day: number;
+  cents: number | null;
+  automatic: boolean;
+  active: boolean;
+}
+
 export interface Settings {
   cards: Card[];
   rules: { id: number; merchant: string; category: Category }[];

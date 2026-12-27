@@ -45,8 +45,10 @@ pub(crate) struct Row {
     pub(super) merged_into: Option<i64>,
     /// The purchase that a payback lowers.
     pub(super) for_payment: Option<i64>,
-    /// Where received money went in.
+    /// Explicit account for received money or a charge without a card.
     pub(crate) account_id: Option<i64>,
+    pub(super) card_account_id: Option<i64>,
+    pub(super) needs_account: bool,
     pub(super) back_cents: i64,
     purchase_open: bool,
     /// Paid with a card whose monthly bill is what counts.
@@ -81,6 +83,8 @@ impl Row {
             merged_into: None,
             for_payment: None,
             account_id: None,
+            card_account_id: None,
+            needs_account: false,
             back_cents: 0,
             purchase_open: kind == Kind::Payback,
             on_bill: false,
@@ -111,6 +115,7 @@ impl Row {
     pub(crate) fn verdict(&self) -> Verdict {
         let waiting = self.tracking == Tracking::Waiting;
         judge(&Facts {
+            needs_account: self.needs_account,
             kind: self.kind,
             amount_cents: self.amount_cents,
             eur_cents: self.eur_cents,
@@ -174,15 +179,25 @@ fn row(r: &rusqlite::Row) -> rusqlite::Result<Row> {
         merged_into: r.get(22)?,
         for_payment: r.get(23)?,
         account_id: r.get(24)?,
+        card_account_id: r.get(25)?,
+        needs_account: r.get(26)?,
         back_cents: 0,
         purchase_open: false,
         on_bill: false,
     })
 }
 
+// A saved NULL means the card was unlinked at the time. Fall back only for legacy payments.
+pub(crate) const CARD_ACCOUNT: &str = "CASE
+    WHEN EXISTS(SELECT 1 FROM payment_routes WHERE payment_id=payments.id)
+    THEN (SELECT card_account_id FROM payment_routes WHERE payment_id=payments.id)
+    ELSE (SELECT account_id FROM card_accounts WHERE last4=payments.card_last4) END";
+
 pub(crate) fn select(c: &Connection, filter: &str, p: impl rusqlite::Params) -> Res<Vec<Row>> {
     let mut q = c.prepare(&format!(
-        "SELECT {OLD_COLUMNS},for_payment,account_id FROM payments {filter}"
+        "SELECT {OLD_COLUMNS},for_payment,account_id,{CARD_ACCOUNT},
+           COALESCE((SELECT needs_account FROM payment_routes WHERE payment_id=payments.id),0)
+           FROM payments {filter}"
     ))?;
     let mut rows: Vec<Row> = q.query_map(p, row)?.collect::<Result<_, _>>()?;
     let bills = billed(c)?;
@@ -214,7 +229,7 @@ pub(crate) fn select(c: &Connection, filter: &str, p: impl rusqlite::Params) -> 
 
 /// The credit cards that count by their monthly bill.
 pub(super) fn billed(c: &Connection) -> Res<HashSet<String>> {
-    let mut q = c.prepare_cached("SELECT last4 FROM card_bills JOIN cards USING(last4)")?;
+    let mut q = c.prepare_cached("SELECT last4 FROM card_bills")?;
     let all = q.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
     Ok(all)
 }
@@ -338,6 +353,11 @@ pub(super) fn save(c: &Connection, p: &Row) -> Res<()> {
             p.edited, p.card_answered, p.share, p.duplicate_of, p.tracking as i64, p.not_mine, p.deleted, p.merged_into,
             p.for_payment, p.account_id
         ],
+    )?;
+    c.execute(
+        "INSERT INTO payment_routes VALUES(?,?,?) ON CONFLICT(payment_id) DO UPDATE
+         SET card_account_id=excluded.card_account_id, needs_account=excluded.needs_account",
+        params![p.id, p.card_account_id, p.needs_account],
     )?;
     Ok(())
 }

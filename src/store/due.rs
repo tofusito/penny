@@ -61,7 +61,10 @@ fn bills_due(c: &Connection, today: Date, month: &str) -> Res<Vec<(String, Strin
     }
     let payments = listed(c)?;
     let mut due = Vec::new();
-    for card in cards(c)?.into_iter().filter(|k| billed.contains(&k.last4)) {
+    for card in cards(c)?
+        .into_iter()
+        .filter(|k| k.archived != Some(true) && billed.contains(&k.last4))
+    {
         // Newest first.
         let mut bills = payments.iter().filter(|p| {
             p.kind == Kind::Purchase

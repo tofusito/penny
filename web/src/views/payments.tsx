@@ -1,6 +1,6 @@
 import { api } from "../api";
 import { Art } from "../art";
-import type { Payment } from "../contract";
+import type { Account, DirectDebit, Payment } from "../contract";
 import { dayTitle, eur, inCash, masked, merchantName, money, NAME, received, SOURCE, time, whyNot } from "../format";
 import { Sheet } from "../layers";
 import { useOnce, type Ctx } from "../ui";
@@ -21,15 +21,17 @@ export function Row({ p, onOpen, date }: { p: Payment; onOpen: (p: Payment) => v
         : "Sin importe";
   const meta = [
     date ? dayTitle(p.occurred_at) : time(p.occurred_at),
-    arrived
-      ? ""
-      : p.card_last4
-        ? `Tarjeta ${p.card_last4}`
-        : inCash(p)
-          ? "Efectivo"
-          : p.receipts.some(r => r.source === "manual")
-            ? "Sin tarjeta"
-            : "",
+    !arrived && !p.card_last4 && p.account_id !== null
+      ? "Cargo en cuenta"
+      : arrived
+        ? ""
+        : p.card_last4
+          ? `Tarjeta ${p.card_last4}`
+          : inCash(p)
+            ? "Efectivo"
+            : p.receipts.some(r => r.source === "manual")
+              ? "Sin tarjeta"
+              : "",
     p.purchase ? `Su parte de ${merchantName(p.purchase)}` : label(p),
   ].filter(Boolean);
   return (
@@ -64,9 +66,11 @@ export function Row({ p, onOpen, date }: { p: Payment; onOpen: (p: Payment) => v
   );
 }
 
+export type DirectCharge = { account: Account; debit?: DirectDebit };
+
 export type Opened =
   | { mode: "view" | "edit"; p: Payment }
-  | { mode: "new"; purchase?: Payment; bill?: { last4: string; name: string } }
+  | { mode: "new"; purchase?: Payment; bill?: { last4: string; name: string }; charge?: DirectCharge }
   | null;
 
 export function PaymentSheet({
@@ -87,6 +91,7 @@ export function PaymentSheet({
         p={open.mode === "edit" ? open.p : undefined}
         purchase={open.mode === "new" ? open.purchase : undefined}
         bill={open.mode === "new" ? open.bill : undefined}
+        charge={open.mode === "new" ? open.charge : undefined}
         onClose={close}
       />
     );
@@ -183,7 +188,7 @@ export function PaymentSheet({
         )}
         {p.account_id !== null && (
           <>
-            <dt>Entró en</dt>
+            <dt>{received(p) ? "Entró en" : "Cuenta"}</dt>
             <dd>
               <AccountName ctx={ctx} id={p.account_id} />
             </dd>

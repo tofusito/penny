@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { api } from "../api";
 import type { Account, AccountEdit, AccountNew, Group, UnitsEdit } from "../contract";
 import { decimal, eur, shortDate, signedCents, units } from "../format";
@@ -109,7 +109,17 @@ const TITLE: Record<Exclude<Mode, "view">, string> = {
   edit: "Editar cuenta",
 };
 
-export function AccountSheet({ ctx, a, onClose }: { ctx: Ctx; a: Account; onClose: () => void }) {
+export function AccountSheet({
+  ctx,
+  a,
+  onClose,
+  children,
+}: {
+  ctx: Ctx;
+  a: Account;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
   const [mode, setMode] = useState<Mode>("view");
   const [busy, once] = useOnce();
   const [error, setError] = useState("");
@@ -207,8 +217,8 @@ export function AccountSheet({ ctx, a, onClose }: { ctx: Ctx; a: Account; onClos
             <AccountFacts a={a} />
             {m && m.estimated && (
               <p className="meta">
-                El saldo real fue de {eur(m.reading.cents)}. Después cuentan los pagos de sus tarjetas, tus traspasos y
-                tu nómina.
+                El saldo real fue de {eur(m.reading.cents)}. Después cuentan los cargos en cuenta, los pagos con sus
+                tarjetas, tus traspasos y tu nómina.
               </p>
             )}
             {m && (
@@ -226,6 +236,7 @@ export function AccountSheet({ ctx, a, onClose }: { ctx: Ctx; a: Account; onClos
               <p className="meta">No llega un precio nuevo desde hace días. El valor usa el último.</p>
             )}
           </div>
+          {children}
           <p className="form-error" role="alert">
             {error}
           </p>

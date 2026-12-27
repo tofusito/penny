@@ -243,7 +243,11 @@ async fn card_links_are_kept_until_removed_on_purpose() {
         t.get("/api/settings").await["cards"][0]["account_id"],
         Value::Null
     );
-    assert_eq!(value(&t, 1).await, 100_000);
+    assert_eq!(
+        value(&t, 1).await,
+        99_000,
+        "unlinking only affects future payments"
+    );
     // Only money accounts that exist, and a refusal changes nothing.
     invest(&t, SHARE, 1000, Value::Null).await;
     for account in [3, 99] {

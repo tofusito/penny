@@ -7,6 +7,7 @@ import { asText, billCard, CATEGORIES, cents, hidden, NAME, received, time, toda
 import { fly } from "../flights";
 import { Sheet } from "../layers";
 import { Failure, Form, Loading, useLoad, Revealed, type Ctx } from "../ui";
+import type { DirectCharge } from "./payments";
 import { AccountField, PurchasePicker, type Paid } from "./received";
 
 export const came = (p: Payment) => p.kind === "refund" || received(p);
@@ -36,6 +37,7 @@ export function Editor({
   p,
   purchase,
   bill,
+  charge,
   onClose,
 }: {
   ctx: Ctx;
@@ -43,28 +45,29 @@ export function Editor({
   purchase?: Payment;
   /** A credit card whose monthly bill is being written. */
   bill?: { last4: string; name: string };
+  charge?: DirectCharge;
   onClose: () => void;
 }) {
   const settings = useLoad(ctx, "settings", () => api<Settings>("GET", "/settings"));
   const [arrives, setArrives] = useState(!!purchase || (!!p && came(p)));
-  const [amount, setAmount] = useState(asText(p?.amount_cents ?? null));
+  const [amount, setAmount] = useState(asText(p?.amount_cents ?? charge?.debit?.cents ?? null));
   const [currency, setCurrency] = useState(p?.currency ?? "EUR");
   const form = useId(),
-    quick = !p && !arrives;
+    quick = !p && !arrives && !charge;
   return (
     <Sheet
-      title={`${p ? "Editar" : "Añadir"} ${arrives ? "cobro" : "pago"}`}
+      title={charge ? "Apuntar cargo" : `${p ? "Editar" : "Añadir"} ${arrives ? "cobro" : "pago"}`}
       tall={quick}
       onClose={onClose}
       above={quick && <Draft form={form} {...{ amount, setAmount, currency }} />}
     >
-      {p && hidden() ? (
+      {(p || charge?.debit?.cents != null) && hidden() ? (
         <Revealed show={ctx.reveal}>{null}</Revealed>
-      ) : settings.data ? (
+      ) : settings.data || charge ? (
         <Fields
-          {...{ ctx, p, purchase, bill, arrives, setArrives, amount, setAmount }}
+          {...{ ctx, p, purchase, bill, charge, arrives, setArrives, amount, setAmount }}
           {...{ currency, setCurrency, form, quick, onClose }}
-          cards={settings.data.cards}
+          cards={settings.data?.cards ?? []}
         />
       ) : settings.error ? (
         <Failure text={settings.error} retry={settings.reload} />
@@ -166,6 +169,7 @@ type FieldsProps = Amounts & {
   p?: Payment;
   purchase?: Payment;
   bill?: { last4: string; name: string };
+  charge?: DirectCharge;
   arrives: boolean;
   setArrives: (v: boolean) => void;
   setCurrency: (c: string) => void;
@@ -179,6 +183,7 @@ function Fields({
   p,
   purchase,
   bill,
+  charge,
   arrives,
   setArrives,
   amount,
@@ -197,9 +202,15 @@ function Fields({
   const [of, setOf] = useState<Paid>(purchase ?? p?.purchase ?? null);
   // Also the usual one while a notice still asks which card it was.
   const [card, setCard] = useState(
-    (bill ? billCard(cards, bill.last4) : p && !p.issues.includes("card") ? p.card_last4 : usualCard(cards)) ?? "",
+    (charge
+      ? null
+      : bill
+        ? billCard(cards, bill.last4)
+        : p && !p.issues.includes("card")
+          ? p.card_last4
+          : usualCard(cards)) ?? "",
   );
-  const [at, setAt] = useState(p ? time(p.occurred_at) : purchase || bill ? now() : "");
+  const [at, setAt] = useState(p ? time(p.occurred_at) : purchase || bill || charge ? now() : "");
   const kind = arrives ? into : out,
     arrived = kind !== null && received({ kind });
   const currencies = CURRENCIES.includes(currency) ? CURRENCIES : [...CURRENCIES, currency];
@@ -249,7 +260,7 @@ function Fields({
       note: text("note"),
       remember: f.has("remember"),
       purchase_id: kind === "payback" ? of!.id : null,
-      account_id: +text("account") || null,
+      account_id: charge?.account.id ?? (+text("account") || null),
     };
     await api(p ? "PUT" : "POST", p ? `/payments/${p.id}` : "/payments", body);
     const draft = document.querySelector<HTMLElement>("dialog .draft");
@@ -257,7 +268,8 @@ function Fields({
     onClose();
     ctx.changed({ text: p ? "Cambios guardados" : arrives ? "Cobro añadido" : "Pago añadido" });
   }
-  const unknownCard = p?.card_last4 && !cards.some(c => c.last4 === p.card_last4);
+  const usable = cards.filter(c => !c.archived || c.last4 === p?.card_last4);
+  const unknownCard = p?.card_last4 && !usable.some(c => c.last4 === p.card_last4);
   const name = (
     <label>
       {kind === "payback" ? "Quién te paga (opcional)" : kind === "income" ? "De qué es" : "Comercio"}
@@ -265,7 +277,7 @@ function Fields({
         name="merchant"
         autoComplete="off"
         maxLength={120}
-        defaultValue={p?.merchant ?? ""}
+        defaultValue={p?.merchant ?? charge?.debit?.merchant ?? ""}
         placeholder={kind === "income" ? "Venta de la bici" : undefined}
       />
     </label>
@@ -305,23 +317,23 @@ function Fields({
       Recordar la categoría para este comercio
     </label>
   );
-  const paidWith = !arrived && (
+  const paidWith = !arrived && !charge && (
     <label>
       Tarjeta
       <select name="card" value={card} onChange={e => setCard(e.target.value)}>
-        {cards.map(c => (
+        {usable.map(c => (
           <option key={c.last4} value={c.last4}>
             {c.name}, {c.last4}
           </option>
         ))}
         {unknownCard && <option value={p.card_last4!}>No seguida, {p.card_last4}</option>}
-        <option value="">Ninguna, efectivo</option>
+        <option value="">Sin tarjeta</option>
       </select>
     </label>
   );
   const rest: ReactNode = (
     <>
-      {!arrived && (
+      {!arrived && !charge && (
         <>
           {!arrives && (
             <label>
@@ -347,7 +359,9 @@ function Fields({
           )}
         </>
       )}
-      {arrives && (arrived || !card) && <AccountField ctx={ctx} value={p?.account_id ?? null} />}
+      {!charge && (arrived || (!card && (arrives || kind === "purchase"))) && (
+        <AccountField ctx={ctx} value={p?.account_id ?? null} outgoing={!arrives} />
+      )}
       <label>
         Nota
         <textarea name="note" rows={2} maxLength={500} defaultValue={p?.note ?? ""} />
@@ -359,16 +373,20 @@ function Fields({
       ctx={ctx}
       id={form}
       stay={quick}
-      submit={p ? "Guardar cambios" : arrives ? "Añadir cobro" : "Añadir pago"}
+      submit={charge ? "Guardar cargo" : p ? "Guardar cambios" : arrives ? "Añadir cobro" : "Añadir pago"}
       onSubmit={save}
     >
-      <div className="seg way" role="group" aria-label="¿Ha salido o ha entrado?">
-        {[false, true].map(v => (
-          <button type="button" key={String(v)} aria-pressed={arrives === v} onClick={() => turn(v)}>
-            {v ? "Ha entrado" : "Ha salido"}
-          </button>
-        ))}
-      </div>
+      {charge ? (
+        <p className="meta">Se carga en {charge.account.name}.</p>
+      ) : (
+        <div className="seg way" role="group" aria-label="¿Ha salido o ha entrado?">
+          {[false, true].map(v => (
+            <button type="button" key={String(v)} aria-pressed={arrives === v} onClick={() => turn(v)}>
+              {v ? "Ha entrado" : "Ha salido"}
+            </button>
+          ))}
+        </div>
+      )}
       {arrives && (
         <fieldset className="options">
           <legend>¿Qué es?</legend>
@@ -435,7 +453,7 @@ function Fields({
               <>
                 <label>
                   Categoría
-                  <select name="category" defaultValue={p?.category ?? ""}>
+                  <select name="category" defaultValue={p?.category ?? charge?.debit?.category ?? ""}>
                     <option value="">{NAME.none}</option>
                     {CATEGORIES.map(c => (
                       <option key={c} value={c}>

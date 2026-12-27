@@ -129,3 +129,32 @@ CREATE TABLE IF NOT EXISTS house_bills(
 CREATE TABLE IF NOT EXISTS house_fixed(
   item TEXT PRIMARY KEY, cents INTEGER NOT NULL CHECK(cents > 0), through INTEGER NOT NULL
 ) STRICT;
+
+-- Historical routing belongs to the payment. Missing rows use the legacy card link until saved.
+CREATE TABLE IF NOT EXISTS payment_routes(
+  payment_id INTEGER PRIMARY KEY REFERENCES payments(id),
+  card_account_id INTEGER REFERENCES accounts(id),
+  needs_account INTEGER NOT NULL CHECK(needs_account IN (0,1))
+) STRICT;
+CREATE INDEX IF NOT EXISTS payment_routes_by_account ON payment_routes(card_account_id);
+CREATE TABLE IF NOT EXISTS archived_cards(last4 TEXT PRIMARY KEY) STRICT;
+CREATE TABLE IF NOT EXISTS card_aliases(
+  alias TEXT PRIMARY KEY, last4 TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS card_aliases_by_card ON card_aliases(last4);
+CREATE TABLE IF NOT EXISTS direct_debits(
+  id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id),
+  merchant TEXT NOT NULL, category TEXT NOT NULL,
+  day INTEGER NOT NULL CHECK(day BETWEEN 1 AND 31),
+  cents INTEGER CHECK(cents > 0),
+  automatic INTEGER NOT NULL CHECK(automatic IN (0,1) AND (automatic=0 OR cents IS NOT NULL)),
+  active INTEGER NOT NULL CHECK(active IN (0,1)),
+  active_from TEXT NOT NULL, next_due TEXT
+) STRICT;
+CREATE TABLE IF NOT EXISTS direct_debit_months(
+  debit_id INTEGER NOT NULL REFERENCES direct_debits(id),
+  month TEXT NOT NULL, payment_id INTEGER NOT NULL REFERENCES payments(id),
+  merchant_key TEXT NOT NULL, account_id INTEGER NOT NULL REFERENCES accounts(id),
+  due_on TEXT NOT NULL, cents INTEGER NOT NULL CHECK(cents > 0),
+  PRIMARY KEY(debit_id,month), UNIQUE(payment_id)
+) STRICT;

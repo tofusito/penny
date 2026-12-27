@@ -118,13 +118,15 @@ fn moved_since(c: &Connection, account: i64, reading: &Reading) -> Res<(i64, boo
 }
 
 /// What has gone out of the account since the reading, less what came in, and whether there was anything.
-/// It goes out through the linked cards; received money says its account. A payment with only a date applies from the day after the reading.
+/// Each payment keeps its account. A payment with only a date applies from the day after the reading.
 fn charged_since(c: &Connection, account: i64, reading: &Reading) -> Res<(i64, bool)> {
     let day = reading.at.get(..10).unwrap_or_default();
     let payments = store::select(
         c,
-        "WHERE deleted=0 AND merged_into IS NULL AND substr(occurred_at,1,10)>=?2
-         AND (account_id=?1 OR card_last4 IN (SELECT last4 FROM card_accounts WHERE account_id=?1))",
+        &format!(
+            "WHERE deleted=0 AND merged_into IS NULL AND occurred_at>=?2 AND COALESCE(account_id,{})=?1",
+            store::CARD_ACCOUNT
+        ),
         params![account, day],
     )?;
     let (mut total, mut any) = (0, false);

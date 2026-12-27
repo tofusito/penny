@@ -41,7 +41,11 @@ async fn hourly(app: Arc<App>, reader: Option<prices::Web>) {
     let mut tick = tokio::time::interval(Duration::from_secs(3600));
     loop {
         tick.tick().await;
-        let today = app.now().today;
+        let now = app.now();
+        let today = now.today;
+        if store::due_debits(&mut app.db(), now).is_err() {
+            eprintln!("No se han podido apuntar los recibos de hoy.");
+        }
         if wealth::snapshot(&mut app.db(), today).is_err() {
             eprintln!("No se ha podido guardar el historial de hoy.");
         }
@@ -83,9 +87,10 @@ async fn run() -> Result<(), Any> {
         config.addr.clone(),
     );
     let reader = config.live_prices.then(prices::Web::new);
-    let db = store::open(&format!("{dir}/app.db"))?;
+    let mut db = store::open(&format!("{dir}/app.db"))?;
     let secret = store::session_key(&db)?;
     let (web, keys, fixed_today) = config.into_parts(secret);
+    store::due_debits(&mut db, App::clock(fixed_today)).map_err(|e| e.1)?;
     let app = Arc::new(App {
         db: Mutex::new(db),
         web,

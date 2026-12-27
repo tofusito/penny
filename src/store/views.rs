@@ -310,3 +310,31 @@ pub fn between(c: &Connection, from: &str, to: &str) -> Res<Vec<Entry>> {
         })
         .collect()
 }
+
+pub fn movements(c: &Connection, account: i64, month: &str) -> Res<Vec<Payment>> {
+    use rusqlite::{params, OptionalExtension};
+
+    month_start(month)?;
+    let money = c
+        .query_row(
+            "SELECT quote IS NULL FROM accounts WHERE id=?",
+            [account],
+            |r| r.get::<_, bool>(0),
+        )
+        .optional()?;
+    match money {
+        None => return Err(Error::missing("Esa cuenta no existe.")),
+        Some(false) => return Err(Error::bad("Elige una cuenta de dinero.")),
+        Some(true) => {}
+    }
+    let mut rows = select(
+        c,
+        &format!(
+            "WHERE occurred_at LIKE ?2 AND deleted=0 AND merged_into IS NULL AND COALESCE(account_id,{CARD_ACCOUNT})=?1
+                  ORDER BY occurred_at DESC,id DESC"
+        ),
+        params![account, format!("{month}-%")],
+    )?;
+    rows.retain(|p| !p.hidden());
+    views(c, &rows)
+}

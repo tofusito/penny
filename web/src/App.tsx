@@ -260,7 +260,7 @@ export function App() {
           <YearView ctx={ctx} year={year} setYear={setYear} setMonth={setMonth} open={at.sub} back={back} />
         )}
         {at.view === "inversiones" && <Investments ctx={ctx} />}
-        {at.view === "ahorro" && <Savings ctx={ctx} />}
+        {at.view === "ahorro" && <Savings ctx={ctx} sub={at.sub} setOpen={setOpen} />}
         {at.view === "revisar" && <Review ctx={ctx} setOpen={setOpen} />}
         {at.view === "ajustes" && <SettingsView ctx={ctx} month={month} setMonth={setMonth} onLeave={leave} />}
         <div className="wakes" aria-hidden="true" />

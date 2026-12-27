@@ -34,6 +34,7 @@ fn tools(by: Agent) -> Value {
             "amount": {"type": "string", "description": "Texto tal como aparece: «12,50 €». Nunca un número suelto. Negativo si es una devolución"},
             "currency": {"type": "string", "description": "Tres letras, como EUR o USD"},
             "eur_cents": {"type": "integer", "minimum": 1, "description": "Céntimos de euro cobrados. Solo si constan"},
+            "account_name": {"type": "string", "maxLength": 60, "description": "Nombre exacto de la cuenta, solo si consta de forma explícita. Si dudas, omítelo."},
             "card_last4": {"type": "string", "description": "Cuatro últimas cifras, solo si constan"},
             "kind": {"type": "string", "enum": kinds, "description": "purchase = compra; refund = una tienda devuelve una compra; payback = otra persona le paga su parte de una compra (un Bizum por la cena); income = dinero nuevo, como una venta o un regalo; transfer = entre sus propias cuentas; settlement = recibo de la tarjeta. La nómina no se apunta"},
             "purchase_id": {"type": "integer", "description": "Solo con payback: el id que da listar_pagos de la compra que le pagan. Solo si es seguro; si dudas, omítelo y la elige la persona"},
@@ -94,6 +95,7 @@ struct Register {
     currency: Option<String>,
     eur_cents: Option<i64>,
     card_last4: Option<String>,
+    account_name: Option<String>,
     kind: Option<Kind>,
     purchase_id: Option<i64>,
     category: Option<Category>,
@@ -167,6 +169,12 @@ fn register(c: &mut Connection, now: Now, by: Agent, args: &Value) -> Res<Value>
     {
         return Err(Error::bad("external_id es demasiado largo."));
     }
+    if r.account_name
+        .as_ref()
+        .is_some_and(|name| name.trim().is_empty() || name.chars().count() > 60)
+    {
+        return Err(Error::bad("El nombre de cuenta no es válido."));
+    }
     // A bare 12 may mean euros or cents: ask again instead of guessing.
     if !matches!(r.amount, Value::Null | Value::String(_)) {
         return Err(Error::bad("amount va como texto, por ejemplo «12,50 €»."));
@@ -202,6 +210,7 @@ fn register(c: &mut Connection, now: Now, by: Agent, args: &Value) -> Res<Value>
         currency: r.currency,
         eur_cents: r.eur_cents,
         card,
+        account_name: r.account_name,
         kind: r.kind,
         category: r.category,
         item: r.item.unwrap_or(1),

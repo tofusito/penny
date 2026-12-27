@@ -24,9 +24,9 @@ pub struct PaymentEdit {
     /// Paybacks only: the purchase it lowers.
     #[serde(default)]
     pub purchase_id: Option<i64>,
-    /// Received money only: the account where it went in.
-    #[serde(default)]
-    pub account_id: Option<i64>,
+    /// An explicit account for received money or a charge without a card.
+    #[serde(default, deserialize_with = "present")]
+    pub account_id: Option<Option<i64>>,
 }
 
 fn positive(n: i64) -> Res<i64> {
@@ -79,7 +79,16 @@ fn apply(c: &Connection, p: &mut Row, e: &PaymentEdit) -> Res<()> {
         (p.occurred_at, p.at_utc) = (when.local, when.utc);
     }
     // Removing a card only affects new payments: only a changed card is looked up again.
-    if e.card_last4 != p.card_last4 || p.id == 0 {
+    if e.card_last4 != p.card_last4 || p.id == 0 || p.needs_account {
+        p.card_account_id = match e.card_last4.as_deref() {
+            Some(d) => {
+                if archived(c, d)? {
+                    return Err(Error::bad("Esa tarjeta está caducada."));
+                }
+                current_card_account(c, d)?
+            }
+            None => None,
+        };
         p.tracking = match &e.card_last4 {
             Some(d) if p.manual && !configured(c, d)? => Tracking::Other,
             Some(d) if !p.manual => tracking(c, d)?,
@@ -101,6 +110,7 @@ fn apply(c: &Connection, p: &mut Row, e: &PaymentEdit) -> Res<()> {
     if e.kind.received() {
         (p.card_last4, p.category, p.proposal, p.mine_cents) = (None, None, None, None);
         p.tracking = Tracking::Followed;
+        p.card_account_id = None;
     }
     p.for_payment = e.purchase_id.filter(|_| e.kind == Kind::Payback);
     if e.kind == Kind::Payback && p.for_payment.is_none() {
@@ -108,20 +118,16 @@ fn apply(c: &Connection, p: &mut Row, e: &PaymentEdit) -> Res<()> {
     }
     check_purchase(c, p)?;
     // With a card, the card already says which account it is.
-    let account = e
-        .account_id
-        .filter(|_| e.kind.received() || (e.kind == Kind::Refund && e.card_last4.is_none()));
-    if account.is_some() && account != p.account_id {
-        let money: bool = c.query_row(
-            "SELECT EXISTS(SELECT 1 FROM accounts WHERE id=? AND quote IS NULL AND closed IS NULL)",
-            [account],
-            |r| r.get(0),
-        )?;
-        if !money {
-            return Err(Error::bad("Elige una cuenta de dinero abierta."));
-        }
+    let account = if e.kind.received() || (e.kind.sign() != 0 && p.card_last4.is_none()) {
+        e.account_id.unwrap_or(p.account_id)
+    } else {
+        None
+    };
+    if let Some(id) = account.filter(|_| account != p.account_id) {
+        open_money_account(c, id)?;
     }
     p.account_id = account;
+    p.needs_account = false;
     (p.edited, p.card_answered, p.share) = (true, true, 2);
     Ok(())
 }
@@ -191,6 +197,7 @@ pub enum Resolution {
     Amount(i64, String, Option<i64>),
     Fx(i64),
     Card(Option<String>),
+    Account(i64),
     Share(Option<i64>),
     /// The purchase it was for. None: it was for none, so it is income.
     Purchase(Option<i64>),
@@ -228,6 +235,10 @@ impl Resolution {
                 optional_number("eur_cents")?,
             ),
             Issue::Fx => Resolution::Fx(v["eur_cents"].as_i64().ok_or_else(no)?),
+            Issue::Card if v.get("account_id").is_some() && v.get("card_last4").is_none() => {
+                Resolution::Account(v["account_id"].as_i64().ok_or_else(no)?)
+            }
+            Issue::Card if v.get("account_id").is_some() => return Err(no()),
             Issue::Card => Resolution::Card(match v.get("card_last4") {
                 Some(Value::Null) => None,
                 Some(Value::String(s)) if four_digits(s) => Some(s.clone()),
@@ -244,7 +255,7 @@ impl Resolution {
             Resolution::Category(..) => Issue::Category,
             Resolution::Amount(..) => Issue::Amount,
             Resolution::Fx(_) => Issue::Fx,
-            Resolution::Card(_) => Issue::Card,
+            Resolution::Card(_) | Resolution::Account(_) => Issue::Card,
             Resolution::Share(_) => Issue::Share,
             Resolution::Purchase(_) => Issue::Purchase,
             Resolution::NotMine(i) => *i,
@@ -298,7 +309,25 @@ pub fn resolve(c: &mut Connection, id: i64, r: &Resolution) -> Res<()> {
                 Some(d) => tracking(&tx, d)?,
                 None => Tracking::Followed,
             };
+            p.needs_account = false;
+            p.account_id = None;
+            p.card_account_id = match card.as_deref() {
+                Some(d) if archived(&tx, d)? => {
+                    return Err(Error::bad("Esa tarjeta está caducada."))
+                }
+                Some(d) => current_card_account(&tx, d)?,
+                None => None,
+            };
             p.card_last4.clone_from(card);
+        }
+        Resolution::Account(account) => {
+            open_money_account(&tx, *account)?;
+            p.account_id = Some(*account);
+            p.card_last4 = None;
+            p.card_account_id = None;
+            p.tracking = Tracking::Followed;
+            p.card_answered = true;
+            p.needs_account = false;
         }
         Resolution::Share(mine) => {
             check_mine(*mine, p.eur_cents)?;

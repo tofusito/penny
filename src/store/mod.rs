@@ -1,5 +1,6 @@
 //! Persistence and everything that changes it. Every source of payments goes through `receive`.
 mod cards;
+mod debits;
 mod due;
 mod house;
 mod months;
@@ -18,6 +19,7 @@ use axum::{
     Json,
 };
 pub use cards::*;
+pub use debits::*;
 pub use due::*;
 pub use house::*;
 use jiff::civil::{Date, Time};

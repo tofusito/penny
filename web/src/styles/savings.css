@@ -423,3 +423,68 @@
   border-radius: 18px;
   background: var(--soft);
 }
+
+.account-tools {
+  display: grid;
+  gap: 8px;
+}
+
+.account-fold {
+  min-width: 0;
+  border-block-start: 1px solid var(--line);
+}
+
+.account-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 0;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.account-fold > summary::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  margin-inline: 3px 4px;
+}
+
+.account-fold[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.account-count {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.account-fold-body {
+  display: grid;
+  gap: 8px;
+  padding-block-end: 8px;
+  overflow-wrap: anywhere;
+}
+
+.account-fold-body .item {
+  min-height: 44px;
+}
+
+.account-fold-body .row-money {
+  min-width: 0;
+  white-space: normal;
+}
+
+.account-fold-body select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.debit-list > li > .btn {
+  flex: none;
+}

@@ -11,7 +11,10 @@ pub mod wealth;
 use auth::{cookie, Keys, WebAuth};
 use axum::{
     body::Bytes,
-    extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Path, Query, Request, State},
+    extract::{
+        rejection::QueryRejection, DefaultBodyLimit, FromRequest, FromRequestParts, Path, Query,
+        Request, State,
+    },
     http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue, Method, StatusCode},
     middleware::{from_fn_with_state, Next},
     response::{IntoResponse, Response},
@@ -308,6 +311,34 @@ async fn edit_account(State(a): S, Id(id): Id, Data(e): Data<AccountEdit>) -> Re
     Ok(StatusCode::NO_CONTENT)
 }
 #[derive(Deserialize)]
+struct MovementMonth {
+    month: String,
+}
+async fn account_movements(
+    State(a): S,
+    Id(id): Id,
+    query: Result<Query<MovementMonth>, QueryRejection>,
+) -> Res<Response> {
+    let Query(query) = query.map_err(|_| invalid())?;
+    Ok(Json(store::movements(&a.db(), id, &query.month)?).into_response())
+}
+async fn direct_debits(State(a): S) -> Res<Response> {
+    Ok(Json(store::direct_debits(&a.db())?).into_response())
+}
+async fn new_direct_debit(State(a): S, Data(e): Data<store::DebitEdit>) -> Res<StatusCode> {
+    store::save_direct_debit(&mut a.db(), a.now(), None, &e)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+async fn edit_direct_debit(
+    State(a): S,
+    Id(id): Id,
+    Data(e): Data<store::DebitEdit>,
+) -> Res<StatusCode> {
+    store::save_direct_debit(&mut a.db(), a.now(), Some(id), &e)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
 struct Balance {
     cents: i64,
 }
@@ -445,6 +476,9 @@ pub fn router(app: Arc<App>, web_dir: &str) -> Router {
         .route("/networth", get(networth))
         .route("/accounts", post(new_account))
         .route("/accounts/{id}", put(edit_account))
+        .route("/accounts/{id}/movements", get(account_movements))
+        .route("/direct-debits", get(direct_debits).post(new_direct_debit))
+        .route("/direct-debits/{id}", put(edit_direct_debit))
         .route(
             "/accounts/{id}/reading",
             post(read_balance).delete(undo_balance),

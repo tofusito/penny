@@ -15,14 +15,14 @@ In ChatGPT, on the web: **Plugins > + > Add custom MCP server**, with the addres
 
 ## 2. Tell it what to do
 
-There is no need to write your cards here: the app compares each payment with the ones in its settings, and ignores the rest. Change what you like and paste it in the assistant's instructions:
+There is no need to write your cards here: the app compares each payment with the cards and Apple Pay aliases linked in **Ahorro**, and ignores the rest. Change what you like and paste it in the assistant's instructions:
 
 ```text
 When my mail receives a message that confirms a payment already charged or a refund already made, record it in Penny with registrar_pago.
 
 COUNT
 - Receipts and confirmations of a card charge already made.
-- Subscription renewals already charged.
+- Subscription renewals and direct debits already charged.
 - Refunds already issued (kind: refund).
 
 IGNORE
@@ -30,7 +30,7 @@ IGNORE
 - Quotes, carts, unpaid bookings and advertising.
 - Rejected, failed or pending payments.
 - Unpaid invoices and notices of a future charge.
-- Payments clearly made by bank transfer, direct debit or cash.
+- Payments clearly made by bank transfer or cash.
 
 WHAT TO RECORD
 - source: email
@@ -38,7 +38,8 @@ WHAT TO RECORD
 - merchant: the shop, not the payment service.
 - amount and currency: the total charged, in its original currency. amount is always text, such as "12,50 €". Set eur_cents only if the message gives the amount in euros. Never work out the exchange rate.
 - occurred_at: date and time of the charge. Only the date if the message has no time.
-- card_last4: the last four digits of the card, only if the message shows them. Leave it out for Apple Pay: those digits may belong to the phone.
+- card_last4: the last four digits of the card, only if the message shows them. For Apple Pay, use the device ending only if confirmed as a saved alias in Ahorro. Never substitute account digits.
+- account_name: for a direct charge without a card, use the exact account name only when explicitly supplied. Never guess from the bank or merchant or send an IBAN. Penny can match a known direct debit by merchant.
 - category: only when it is obvious, and one that the tool offers. It is a proposal: I decide.
 - Record each charge of a message. If two have the same amount, use item: 1 and item: 2.
 
@@ -49,8 +50,12 @@ MONEY THAT COMES IN
 - A sale, a present or other new money: kind income.
 - Do not record my salary or transfers between my own accounts.
 
+CHAT
+- When I report a completed direct charge, use source other, kind purchase and a stable external_id for that charge. Reuse it on retries. Leave card_last4 out.
+- Example: "Water company charged 24 EUR to Daily today." Use merchant "Water company", amount "24 EUR", account_name "Daily" and today's date. Never create a recurring rule from a single charge.
+
 DOUBTS
-- Charged, but the card or another detail is missing: record it without that detail. It will wait for me in the review list.
+- Charged, but a detail is missing: record it without that detail. If Penny cannot assign it safely, I will resolve it in review.
 - Not sure that it was charged: do not record it. Tell me in one line.
 - already or merged: it was there. review: I will decide. Do not send it again with other details.
 - ignored: it was paid with a card that is not mine. Do not send it again and do not tell me.

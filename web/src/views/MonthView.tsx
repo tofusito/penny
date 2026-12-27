@@ -71,13 +71,17 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
   const see = (p: Payment) => setOpen({ mode: "view", p });
   const worth = useLoad(ctx, "networth-wallet", () => api<NetWorth>("GET", "/networth?days=1"));
   // The account behind the first debit card. Only for the month in course: a past one has no balance of its own.
-  const main = cards.find(c => c.type === "debit" && c.account_id !== null),
+  const main = cards.find(c => !c.archived && c.type === "debit" && c.account_id !== null),
     account = worth.data?.accounts.find(a => a.id === main?.account_id && a.money && !a.closed);
   const now = month === today().slice(0, 7) && !hidden();
   const balance = now && main && account ? { name: main.name, cents: account.value_cents } : null;
   const waiting = now && ((!settings.data && !settings.error) || (!!main && !worth.data && !worth.error));
   const wallet = purse(m, month, balance, waiting),
-    slips = m ? cards.map(c => cardSlip(m, c, () => setShown(c.last4))) : [];
+    slips = m
+      ? cards
+          .filter(c => !c.archived || m.payments.some(p => p.card_last4 === c.last4))
+          .map(c => cardSlip(m, c, () => setShown(c.last4)))
+      : [];
   // Under the wallet, what the sheet beside it is not already showing.
   const roomy = useRoomy(),
     spent = m ? byMoney(m.pockets.filter(p => p.count > 0)) : [];
