@@ -97,7 +97,7 @@ export function AccountCards({
           account={account}
           available={active.filter(c => c.account_id !== account?.id)}
           onClose={() => {
-            if (typeof edit !== "string") summary.current?.focus();
+            if (typeof edit !== "string") requestAnimationFrame(() => summary.current?.focus());
             setEdit(null);
           }}
         />

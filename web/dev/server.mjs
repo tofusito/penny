@@ -393,6 +393,7 @@ function route(s, method, url, body) {
     if (method === "DELETE") gone.delete(m[1]); else gone.add(m[1]);
     return [204];
   }
+  if (path === "/direct-debits" && method === "GET") return [200, s.debits ?? []];
   if (path === "/settings") return [200, { cards: s.cards.map((c, i) => ({ ...c, default: s.usual === undefined ? !i : c.last4 === s.usual })), rules: s.rules, password: true }];
   if (path === "/settings/cards") {
     if (!body.length) delete s.usual; else if (body.some(c => "default" in c)) s.usual = body.find(c => c.default)?.last4 ?? null;
