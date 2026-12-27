@@ -1,4 +1,6 @@
-# Contract v14
+# Contract v15
+
+v15 (2026-12-27): separate categories for eating out and going for a drink. The database stays at version 5.
 
 v14 (2026-12-25): fixed house bills, which note themselves each month: `fixed` in `House` and `PUT /api/house/fixed`. One new table; the database stays at version 5.
 
@@ -111,6 +113,14 @@ Input `PaymentIn`: `source` (`wallet`, `notification`, `email`, `subs`, `other`)
 9. **Refund** of a merchant with a shared purchase in the last 90 days: issue `share` (whose part came back?). A purchase that others have paid back is shared too.
 
 Choosing a category with `remember` writes a rule by normalised merchant. It also clears the other open `category` issues of that merchant, and never touches already classified payments.
+
+### Eating out and going for a drink
+
+- `fuera` (Comer fuera) covers restaurant meals and food orders. Existing payments, rules and caps using `fuera` keep their key and values.
+- `tomar` (Tomar algo) covers coffee, beer, soft drinks and snacks. It has no cap until the person sets one. Existing payments can be reassigned individually. No past payment is recategorized on upgrade.
+- The amount cannot distinguish the two. When the evidence is unclear and no existing rule applies, leave the category for review. FINO and Dot may propose either category.
+- Month, history and year report both categories individually. The web can display Consumir fuera using their sum. Each payment contributes once to spending, and the subtotal has no category key or separate cap.
+
 
 ### Emails
 
@@ -298,6 +308,9 @@ Dot neither sees these two tools in `tools/list` nor can call them.
 
 `user_version` is 5. Before upgrading an older file, write one consistent copy `copias/antes-v5.db` and stop if it fails. No existing table loses data. Version 2 adds net worth. Version 3 splits the food category (`comida`) into `super` (groceries) and `fuera` (eating out): payments, proposals, rules and caps saved as food become `super`. Version 4 adds the purposes `reserve` and `bills` and the goals: the accounts table is made again with the same rows inside one transaction, and references are checked before saving. Version 5 adds the kinds `payback` and `income` and the columns `for_payment` and `account_id`: the payments table is made again the same way.
 
+Adding `tomar` changes the vocabulary and requires no schema migration. Before `tomar` has been saved, the previous server can still read the database. After use, the previous server reads those payments as unclassified, ignores rules using `tomar`, and can reject a plan cap or direct-debit instruction using it. To revert after use, restore a pre-feature backup or convert all stored `tomar` values before starting the older server.
+
+
 ## Web sections
 
 Spending comes first; accounts and investments are apart and never show on opening.
@@ -306,7 +319,7 @@ Spending comes first; accounts and investments are apart and never show on openi
 - `Año`: spent in the year, by month, category and shop. A category opens the same page for itself.
 - `Inversiones`: value, market result, evolution and each holding.
 - `Ahorro`: what is available, the goals, and the accounts by purpose: yours, bills (put aside, then where they are charged) and emergency, as a plain account without months of cover. The total and its evolution are behind "Ver todo junto".
-- `Revisar`: one payment at a time, with everything that one tap can settle: card and category are asked together and saved as soon as both are known, card first. The shop's last payment marks the usual card and category. Without one, the first card in Settings is already chosen and no category is guessed. A payment written by hand starts with that first card too, and "no card" stays under its details. The six most used categories of the year are in sight and the other thirteen one tap away. What was just answered stays on top, with a way to change it and to make it a rule; the rest of the queue is listed below.
+- `Revisar`: one payment at a time, with everything that one tap can settle: card and category are asked together and saved as soon as both are known, card first. The shop's last payment marks the usual card and category. Without one, the first card in Settings is already chosen and no category is guessed. A payment written by hand starts with that first card too, and "no card" stays under its details. The six most used categories of the year are in sight and the rest one tap away. What was just answered stays on top, with a way to change it and to make it a rule; the rest of the queue is listed below.
 - `Revisar` and settings: buttons at the top on phones, in the side rail on wide screens.
 
 Addresses: `#/mes`, `#/bolsillos`, `#/bolsillos/{id}`, `#/historial`, `#/historial/{search}`, `#/ano`, `#/ano/{id}`, `#/inversiones`, `#/ahorro`, `#/revisar`, `#/ajustes`. Old ones keep working: `#/inicio` and `#/gastos` open the month, `#/patrimonio` opens savings.

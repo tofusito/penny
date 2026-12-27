@@ -387,11 +387,13 @@ fn received_money_arrives_without_touching_the_payments() {
 
 /// The names the web, the agents and the stored data share.
 #[test]
-fn there_are_twenty_categories_and_food_is_no_longer_one() {
+fn there_are_twenty_one_categories_and_food_is_no_longer_one() {
     use app::domain::Category;
-    assert_eq!(Category::ALL.len(), 20);
+    assert_eq!(Category::ALL.len(), 21);
     assert!(Category::ALL
         .iter()
         .all(|k| Category::parse(k.as_str()) == Some(*k)));
     assert_eq!(Category::parse("comida"), None);
+    assert_eq!(Category::parse("fuera"), Some(Category::Fuera));
+    assert_eq!(Category::parse("tomar"), Some(Category::Tomar));
 }

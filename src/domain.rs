@@ -16,7 +16,7 @@ macro_rules! words {
     };
 }
 words!(Category {
-    Casa = "casa", Super = "super", Fuera = "fuera", Transporte = "transporte", Moto = "moto", Suscripciones = "suscripciones",
+    Casa = "casa", Super = "super", Fuera = "fuera", Tomar = "tomar", Transporte = "transporte", Moto = "moto", Suscripciones = "suscripciones",
     Ocio = "ocio", Compras = "compras", Ropa = "ropa", Tecnologia = "tecnologia", Salud = "salud", Deporte = "deporte",
     Cuidado = "cuidado", Regalos = "regalos", Formacion = "formacion", Mascota = "mascota", Seguros = "seguros", Viajes = "viajes",
     // The monthly bill of a credit card.

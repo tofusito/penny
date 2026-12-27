@@ -4,7 +4,7 @@ import { CATEGORIES, eur, hidden, monthName, NAME } from "../format";
 import { Sheet } from "../layers";
 import { Empty } from "../ui";
 import { Bubbles, href, isOver, usedOf, type Item } from "./Bubbles";
-import { countOf } from "./MonthView";
+import { countOf, DiningSubtotal } from "./MonthView";
 import { Row, type Opened } from "./payments";
 
 export type PocketId = Category | "sin";
@@ -45,6 +45,7 @@ export function Pockets({ m }: { m: Month }) {
       ) : (
         <Empty art={<Art of="none" />} title={`Sin gastos en ${monthName(m.month)}`} />
       )}
+      <DiningSubtotal categories={m.pockets} />
       {unused.length > 0 && (
         <details className="unused" open={!used.length}>
           <summary>{unused.length === 1 ? "Una categoría sin gasto" : `${unused.length} categorías sin gasto`}</summary>

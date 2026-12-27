@@ -1,5 +1,5 @@
 """Keyboard walkthrough and user flows against dev/server.mjs, made-up data only.
-Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|questions|review|hidden|rest|received|payroll|cobro|bill|balance|blockers|house|default]
+Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|questions|review|hidden|rest|received|payroll|cobro|bill|balance|blockers|house|default|consumir]
 The parts can run at the same time, each with its own server."""
 import sys, re
 from playwright.sync_api import sync_playwright
@@ -507,7 +507,7 @@ with sync_playwright() as p:
                 check(f"hidden, nothing on what the wallet holds on {view} ({name})", not re.search(r"\d+,\d\d|-|\u2212", " ".join(slips)), slips)
                 if view in ("mes", "bolsillos", "ano"):
                     ids = page.evaluate("[...document.querySelectorAll('.spend, .bubble')].map(e => e.hash.split('/').pop())")
-                    fixed = "casa super fuera transporte moto suscripciones ocio compras ropa tecnologia salud deporte cuidado regalos formacion mascota seguros viajes credito otros sin".split()
+                    fixed = "casa super fuera tomar transporte moto suscripciones ocio compras ropa tecnologia salud deporte cuidado regalos formacion mascota seguros viajes credito otros sin".split()
                     check(f"hidden, fixed order on {view} ({name})", ids == sorted(ids, key=fixed.index), ids)
             ctx.close()
 
@@ -1259,7 +1259,73 @@ with sync_playwright() as p:
         check("reduced motion: the camera does not travel", page.evaluate("() => parseFloat(getComputedStyle(document.querySelector('.h-house')).transitionDuration) <= .01"))
         ctx.close()
 
-    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll, "default": default, "cobro": cobro, "house": house}
+    def consumir():
+        ctx, page = open_page("/?s=consumir#/mes")
+        month = page.evaluate("new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Madrid'}).format(new Date()).slice(0, 7)")
+        def get(path): return page.request.get(base + "/api" + path).json()
+        def totals(): return get(f"/month/{month}")
+        def payment(data, name): return next(p for p in data["payments"] if p["merchant"] == name)
+        def amount(data, group, category): return next(p["spent_cents"] for p in data[group] if p["category"] == category)
+        before = totals()
+        before_rules = get("/settings")["rules"]
+        check("both categories start separate, with no cap for the new one",
+            amount(before, "pockets", "fuera") == 3200 and amount(before, "pockets", "tomar") == 450
+            and next(p for p in before["pockets"] if p["category"] == "tomar")["cap_cents"] is None)
+        for view in ("mes", "ano", "bolsillos"):
+            page.goto(base + "/#/" + view); settle(page)
+            subtotal = page.locator(".dining-subtotal")
+            check(f"one subtotal on {view}", subtotal.count() == 1 and "36,50" in subtotal.inner_text())
+        page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
+        check("subtotal respects hidden amounts", "36,50" not in page.locator(".dining-subtotal").inner_text())
+        page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
+
+        page.goto(base + "/#/bolsillos/fuera"); settle(page)
+        page.locator("dialog .row", has_text="Mesón Olivar").click()
+        page.get_by_role("button", name="Editar", exact=True).click(); settle(page)
+        page.locator("dialog select[name=category]").select_option("tomar")
+        page.get_by_role("button", name="Guardar cambios").click(); settle(page)
+        after = totals()
+        restaurant = payment(before, "Mesón Olivar")
+        edited = payment(after, "Mesón Olivar")
+        keep = ("id", "amount_cents", "eur_cents", "merchant", "occurred_at", "card_last4", "note", "receipts")
+        check("editing one category leaves the rest of the payment, total and rules alone",
+            edited["category"] == "tomar" and all(restaurant[k] == edited[k] for k in keep)
+            and after["spent_cents"] == before["spent_cents"] and get("/settings")["rules"] == before_rules
+            and payment(before, "Mercado del Puente") == payment(after, "Mercado del Puente"))
+
+        page.goto(base + "/#/revisar"); settle(page)
+        case = page.locator(".case")
+        coin = case.get_by_role("button", name="Tomar algo", exact=True)
+        if not coin.count():
+            case.get_by_role("button", name=re.compile("^Ver las otras")).click()
+        coin.click(); settle(page)
+        check("review classifies as Tomar algo", payment(totals(), "Bar Limonero")["category"] == "tomar")
+
+        page.goto(base + "/#/mes"); settle(page)
+        page.get_by_role("button", name="Añadir pago").first.click(); settle(page)
+        sheet = page.locator("dialog")
+        sheet.locator("input[name=amount]").fill("2,50")
+        sheet.get_by_label("Comercio", exact=True).fill("Café del Faro")
+        sheet.get_by_role("button", name="Tomar algo", exact=True).click()
+        sheet.get_by_role("button", name="Añadir pago", exact=True).click(); settle(page)
+        current = totals()
+        annual = get(f"/year/{month[:4]}")
+        check("new payment and statistics use the new key exactly once",
+            payment(current, "Café del Faro")["category"] == "tomar"
+            and amount(current, "pockets", "tomar") == 4500
+            and amount(annual, "categories", "tomar") == 4500
+            and all(x["category"] != "consumir" for x in current["pockets"] + annual["categories"])
+            and current["spent_cents"] == before["spent_cents"] + 250 == annual["spent_cents"])
+        page.goto(base + "/#/ajustes"); settle(page)
+        caps = page.locator("details", has=page.locator('input[name="cap_tomar"]'))
+        caps.locator("summary").click()
+        caps.locator('input[name="cap_tomar"]').fill("40")
+        caps.locator('input[name="cap_fuera"]').fill("120")
+        page.locator("form", has=caps).get_by_role("button", name=re.compile("^Guardar desde")).click(); settle(page)
+        check("both caps save separately", all(totals()["plan"]["caps"][k] == v for k, v in (("tomar", 4000), ("fuera", 12000))))
+        ctx.close()
+
+    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll, "default": default, "cobro": cobro, "house": house, "consumir": consumir}
     for name in sys.argv[2:] or parts: parts[name]()
     browser.close()
 

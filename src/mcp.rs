@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 /// Tells the assistants apart the categories whose name is not enough.
-const CATEGORY_GUIDE: &str = "Guía: super = la compra de casa; fuera = restaurantes, cafés y comida a domicilio; casa = alquiler, luz, agua, internet; moto = gasolina, taller, seguro y parking de la moto; transporte = metro, taxi, tren; suscripciones = lo que se cobra solo cada mes; compras = tiendas sin categoría propia; seguros = otros seguros, impuestos y comisiones; credito = el recibo mensual de una tarjeta de crédito, nunca una compra hecha con ella. Si dudas, no propongas ninguna";
+const CATEGORY_GUIDE: &str = "Guía: super = la compra de casa; fuera (Comer fuera) = comidas en restaurantes y pedidos de comida; tomar (Tomar algo) = café, cerveza, refrescos y aperitivos; casa = alquiler, luz, agua, internet; moto = gasolina, taller, seguro y parking de la moto; transporte = metro, taxi, tren; suscripciones = lo que se cobra solo cada mes; compras = tiendas sin categoría propia; seguros = otros seguros, impuestos y comisiones; credito = el recibo mensual de una tarjeta de crédito, nunca una compra hecha con ella. No deduzcas la categoría por el importe. Si el aviso no distingue una comida de tomar algo, deja la categoría para revisión. Si dudas, no propongas ninguna";
 
 fn tools(by: Agent) -> Value {
     let categories: Vec<_> = Category::ALL.iter().map(|k| k.as_str()).collect();

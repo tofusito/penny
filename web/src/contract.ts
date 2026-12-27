@@ -3,6 +3,7 @@ export type Category =
   | "casa"
   | "super"
   | "fuera"
+  | "tomar"
   | "transporte"
   | "moto"
   | "suscripciones"

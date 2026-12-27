@@ -238,6 +238,25 @@ export function Share({
 export const countOf = (n: number) => (n === 0 ? "Sin pagos" : n === 1 ? "Un pago" : `${n} pagos`);
 
 type Used = Month["pockets"];
+
+export function DiningSubtotal({
+  categories,
+}: {
+  categories: Pick<Used[number], "category" | "spent_cents" | "count">[];
+}) {
+  const dining = categories.filter(c => c.category === "fuera" || c.category === "tomar");
+  if (!dining.some(c => c.count > 0)) return null;
+  return (
+    <dl className="legend dining-subtotal">
+      <div>
+        <dt>
+          Consumir fuera <span className="meta">Comer fuera y Tomar algo</span>
+        </dt>
+        <dd>{eur(dining.reduce((sum, c) => sum + c.spent_cents, 0))}</dd>
+      </div>
+    </dl>
+  );
+}
 function Where({ used }: { used: Used }) {
   return (
     <section className="block" aria-labelledby="where">
@@ -263,6 +282,7 @@ function Where({ used }: { used: Used }) {
           );
         })}
       </ul>
+      <DiningSubtotal categories={used} />
     </section>
   );
 }

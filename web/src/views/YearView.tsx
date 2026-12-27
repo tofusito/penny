@@ -6,7 +6,7 @@ import { byMoney, CATEGORIES, cap, eur, hidden, merchantName, monthName, NAME, t
 import { Page, Wallet } from "../frame";
 import { Sheet, useRoomy } from "../layers";
 import { Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
-import { countOf as payments, Share } from "./MonthView";
+import { countOf as payments, DiningSubtotal, Share } from "./MonthView";
 
 /** An average is only worth saying when something is spent in a normal month. */
 const usual = (average: number | null) =>
@@ -130,6 +130,7 @@ export function YearView({
                 </Share>
               ))}
             </ul>
+            <DiningSubtotal categories={data.categories} />
           </section>
           <Figures data={data} by={m => m.spent_cents} see={see} />
           {!roomy && <Shops key={year} shops={data.merchants} />}

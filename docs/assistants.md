@@ -41,6 +41,7 @@ WHAT TO RECORD
 - card_last4: the last four digits of the card, only if the message shows them. For Apple Pay, use the device ending only if confirmed as a saved alias in Ahorro. Never substitute account digits.
 - account_name: for a direct charge without a card, use the exact account name only when explicitly supplied. Never guess from the bank or merchant or send an IBAN. Penny can match a known direct debit by merchant.
 - category: only when it is obvious, and one that the tool offers. It is a proposal: I decide.
+- Use fuera for a meal at a restaurant or a delivered meal. Use tomar for coffee, drinks or a social snack. A beer with dinner stays with the meal. If the receipt only identifies a bar or restaurant, do not guess from its name or the amount. Leave the category open for review.
 - Record each charge of a message. If two have the same amount, use item: 1 and item: 2.
 
 MONEY THAT COMES IN

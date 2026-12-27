@@ -30,6 +30,15 @@ const ART: Record<Category | "none" | "in", React.ReactNode> = {
       <path d="M24 57c8 6 36 6 48 0" fill="none" stroke="#FFF8EC" />
     </g>
   ),
+  tomar: (
+    <g {...k}>
+      <path d="M66 40h10a11 11 0 010 22H64" fill="none" strokeWidth="5" />
+      <path d="M25 35h43v23a19 19 0 01-19 19h-5a19 19 0 01-19-19z" fill="#84D6D5" />
+      <ellipse cx="46.5" cy="35" rx="21.5" ry="6" fill="#96512F" />
+      <path d="M44 21c-6-4 5-7 0-13M57 22c-5-4 4-6 0-10" fill="none" />
+      <path d="M14 77h66a13 13 0 01-13 9H27a13 13 0 01-13-9z" fill="#FFF8EC" />
+    </g>
+  ),
   super: (
     <g {...k}>
       <path d="M30 40c-4-14 4-22 12-16M44 38c-4-18 8-26 16-14" fill="#9DBB6A" />

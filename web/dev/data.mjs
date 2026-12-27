@@ -60,6 +60,15 @@ function normal() {
 export function scenario(name) {
   if (name === "vacio") { id = 0; return { payments: [], plans: {}, cards: [], rules: [], accounts: [], goals: [], history: [], house: house("vacio") }; }
   const s = normal();
+  if (name === "consumir") {
+    s.payments = [
+      P(0, "09:00", "Mesón Olivar", 3200, "fuera"),
+      P(0, "10:00", "Cafetería Níspero", 450, "tomar"),
+      P(0, "11:00", "Bar Limonero", 600, null, { issues: ["category"] }),
+      P(0, "12:00", "Mercado del Puente", 2100, "super"),
+    ];
+    s.rules.push({ id: 3, merchant: "Mesón Olivar", category: "fuera" });
+  }
   Object.assign(s, wealth(), { house: house(name) });
   if (name === "undia") { s.history = s.history.slice(-1); s.accounts = s.accounts.filter(a => a.group !== "investment"); }
   if (name === "uno") { s.accounts = [s.accounts[0]]; s.goals = []; s.history = []; }

@@ -44,6 +44,7 @@
   --casa: #c3dbff;
   --super: #cdebc0;
   --fuera: #ffd5ae;
+  --tomar: #b4e5e3;
   --transporte: #bdebd6;
   --moto: #ffcfc2;
   --suscripciones: #cfd6ff;
@@ -104,6 +105,7 @@
     --casa: #23406b;
     --super: #2c4f22;
     --fuera: #66391a;
+    --tomar: #205451;
     --transporte: #154d3a;
     --moto: #6b2a1c;
     --suscripciones: #2c3470;
@@ -133,6 +135,9 @@
 }
 .c-fuera {
   --c: var(--fuera);
+}
+.c-tomar {
+  --c: var(--tomar);
 }
 .c-transporte {
   --c: var(--transporte);
