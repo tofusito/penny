@@ -81,6 +81,10 @@ fn saved_payroll(c: &Connection, month: &str) -> Res<Option<Payroll>> {
     body.as_deref().map(read_body).transpose()
 }
 
+pub(super) fn saved_payroll_left(c: &Connection, month: &str) -> Res<Option<i64>> {
+    Ok(saved_payroll(c, month)?.and_then(|p| p.left()))
+}
+
 /// The account of the latest payday while it is open, else the first open day to day one.
 fn suggested_account(c: &Connection) -> Res<Option<i64>> {
     Ok(c.query_row(

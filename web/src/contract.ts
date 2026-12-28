@@ -119,6 +119,14 @@ export interface PayrollMonth extends Payroll {
 export type Due =
   | { key: string; kind: "payday"; month: string }
   | { key: string; kind: "bill"; month: string; last4: string; name: string };
+export interface PersonalMonth {
+  budget_cents: number | null;
+  spent_cents: number;
+  left_cents: number | null;
+  previous_cents: number | null;
+  bills_spent_cents: number | null;
+  bills_budget_cents: number;
+}
 export interface Month {
   month: string;
   today: string;
@@ -134,6 +142,8 @@ export interface Month {
   previous_cents: number | null;
   /** allowance − spent + income. */
   left_cents: number | null;
+  /** Absent on older servers; null when the personal account cannot be identified. */
+  personal?: PersonalMonth | null;
   pockets: { category: Category | null; spent_cents: number; cap_cents: number | null; count: number }[];
   payments: Payment[];
   /** Open issues in every month, not only this one. */

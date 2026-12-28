@@ -1,5 +1,5 @@
 """Keyboard walkthrough and user flows against dev/server.mjs, made-up data only.
-Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|questions|review|hidden|rest|received|payroll|cobro|bill|balance|blockers|house|default|consumir|methods]
+Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|questions|review|hidden|rest|received|payroll|cobro|bill|balance|blockers|house|default|consumir|methods|personal-month]
 The parts can run at the same time, each with its own server."""
 import sys, re
 from playwright.sync_api import sync_playwright
@@ -1410,7 +1410,69 @@ with sync_playwright() as p:
         check("a recurrent charge can be moved to another cash account", debit["account_id"] == bank["id"])
         ctx.close()
 
-    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll, "default": default, "cobro": cobro, "house": house, "consumir": consumir, "methods": methods}
+    def personal_month():
+        for width, scheme in ((320, "dark"), (390, "light"), (1440, "dark")):
+            ctx, page = open_page("/?s=normal#/mes", width, color_scheme=scheme, reduced_motion="reduce")
+            state = "personal"
+            totals = {"budget_cents": 42000, "spent_cents": 7350, "left_cents": 34650, "previous_cents": 5100,
+                      "bills_spent_cents": 17725, "bills_budget_cents": 16000}
+
+            def inject(route):
+                original = route.fetch()
+                month = original.json()
+                month.update(spent_cents=88888, previous_cents=12300, allowance_cents=92000, left_cents=3112)
+                if state == "personal":
+                    month["personal"] = totals
+                elif state == "negative":
+                    month["personal"] = {**totals, "left_cents": -850, "spent_cents": 42850}
+                elif state == "unknown-budget":
+                    month["personal"] = {**totals, "budget_cents": None, "left_cents": None, "bills_spent_cents": None}
+                elif state == "unidentified":
+                    month["personal"] = None
+                route.fulfill(response=original, json=month)
+
+            def main():
+                return page.locator("main").inner_text().replace("\xa0", " ")
+
+            def hero():
+                return page.locator(".front").inner_text().replace("\xa0", " ")
+
+            page.route("**/api/month/*", inject)
+            page.reload(); settle(page)
+            facts = page.get_by_role("region", name="Presupuesto y facturas")
+            copy = facts.inner_text().replace("\xa0", " ")
+            check(f"{width} personal available and spend use the API figures",
+                  "Disponible · Revolut Personal" in hero() and "346,50" in hero() and "73,50" in hero()
+                  and "888,88" not in main() and "31,12" not in hero(), hero())
+            check(f"{width} budget, comparison and bills are distinct",
+                  all(w in copy for w in ("Presupuesto personal", "420,00", "22,50", "Facturas · Cuenta Nómina", "177,25", "160,00")), copy)
+            check(f"{width} categories and payments name their scope",
+                  page.get_by_role("heading", name="Gasto total por categoría").count() == 1
+                  and page.get_by_role("heading", name="Últimos pagos de todos los métodos").count() == 1)
+            check(f"{width} the actual balance remains separate", page.locator(".front-balance").count() == 1)
+            check(f"{width} no horizontal overflow", page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
+            check(f"{width} hidden mode masks personal figures and suppresses comparison and balance",
+                  not any(n in main() for n in ("346,50", "73,50", "420,00", "177,25", "160,00", "22,50"))
+                  and "Gasto personal ·" not in main() and page.locator(".front-balance").count() == 0
+                  and page.locator(".seam > span").count() == 0)
+            page.evaluate("localStorage.removeItem('hide-figures')")
+            state = "negative"
+            page.reload(); settle(page)
+            check(f"{width} the available figure keeps its minus sign", "−8,50" in hero(), hero())
+            state = "unknown-budget"
+            page.get_by_role("button", name="Mes anterior").click(); settle(page)
+            check(f"{width} no imaginary available amount or balance",
+                  "Gastado · Revolut Personal" in hero() and "Sin fijar" in main()
+                  and "Sin datos de gasto en facturas" in main() and page.locator(".front-balance").count() == 0)
+            for fallback in ("unidentified", "legacy"):
+                state = fallback
+                page.reload(); settle(page)
+                check(f"{width} {fallback} shows a labelled global fallback",
+                      "total" in hero() and "31,12" in hero() and facts.count() == 0, hero())
+            ctx.close()
+
+    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll, "default": default, "cobro": cobro, "house": house, "consumir": consumir, "methods": methods, "personal-month": personal_month}
     for name in sys.argv[2:] or parts: parts[name]()
     browser.close()
 

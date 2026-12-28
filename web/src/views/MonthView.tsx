@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { api } from "../api";
 import { Art, Coin, Icon } from "../art";
-import type { Category, Month, NetWorth, Payment, Settings } from "../contract";
+import type { Category, Month, NetWorth, Payment, PersonalMonth, Settings } from "../contract";
 import { byMoney, cap, eur, hidden, monthName, NAME, shiftMonth, today } from "../format";
 import { Page, Wallet } from "../frame";
 import { useRoomy } from "../layers";
@@ -62,7 +62,9 @@ type Props = {
   setOpen: (o: Opened) => void;
 };
 export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Props) {
-  const { data: m, stale, error, reload } = useLoad(ctx, month, () => api<Month>("GET", `/month/${month}`));
+  const { data, stale, error, reload } = useLoad(ctx, month, () => api<Month>("GET", `/month/${month}`));
+  const m = view === "mes" && stale ? undefined : data;
+  const personal = view === "mes" ? m?.personal : null;
   const settings = useLoad(ctx, "settings", () => api<Settings>("GET", "/settings"));
   const [shown, setShown] = useState<string | null>(null);
   const cards = settings.data?.cards ?? [],
@@ -76,7 +78,7 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
   const now = month === today().slice(0, 7) && !hidden();
   const balance = now && main && account ? { name: main.name, cents: account.value_cents } : null;
   const waiting = now && ((!settings.data && !settings.error) || (!!main && !worth.data && !worth.error));
-  const wallet = purse(m, month, balance, waiting),
+  const wallet = personal ? personalPurse(personal, balance) : purse(m, month, balance, waiting, view === "mes"),
     slips = m
       ? cards
           .filter(c => !c.archived || m.payments.some(p => p.card_last4 === c.last4))
@@ -90,7 +92,7 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
       {view === "historial" && spent.length ? (
         <Where used={spent} />
       ) : (
-        <Latest m={m} setOpen={setOpen} see={see} aside />
+        <Latest m={m} setOpen={setOpen} see={see} aside global={view === "mes"} />
       )}
     </div>
   );
@@ -134,7 +136,7 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
                 <Overview
                   ctx={ctx}
                   m={m}
-                  than={balance || m.left_cents !== null ? compared(m) : null}
+                  than={personal ? compared(m, personal) : balance || m.left_cents !== null ? compared(m) : null}
                   setOpen={setOpen}
                   see={see}
                   roomy={roomy}
@@ -154,14 +156,25 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
 
 /** What is left of the salary if there is one; what has been spent otherwise, and always while figures are hidden. */
 type Balance = { name: string; cents: number } | null;
-function purse(m: Month | undefined, month: string, balance: Balance, waiting: boolean): Parameters<typeof Wallet>[0] {
+function purse(
+  m: Month | undefined,
+  month: string,
+  balance: Balance,
+  waiting: boolean,
+  global: boolean,
+): Parameters<typeof Wallet>[0] {
   const now = month === today().slice(0, 7);
-  if (!m) return { label: now ? "Llevas gastado" : `Gastaste en ${monthName(month)}`, cents: null };
+  if (!m)
+    return {
+      label: global ? "Resumen del mes" : now ? "Llevas gastado" : `Gastaste en ${monthName(month)}`,
+      cents: null,
+    };
+  const total = global ? " · total" : "";
   const here = m.month === m.today.slice(0, 7);
   if (hidden() || m.left_cents === null) {
     const back = m.spent_cents < 0 && !hidden();
     return {
-      label: back ? "Te han devuelto" : here ? "Llevas gastado" : `Gastaste en ${monthName(m.month)}`,
+      label: (back ? "Te han devuelto" : here ? "Llevas gastado" : `Gastaste en ${monthName(m.month)}`) + total,
       cents: Math.abs(m.spent_cents),
       balance,
       sub: balance || waiting ? null : compared(m),
@@ -170,7 +183,7 @@ function purse(m: Month | undefined, month: string, balance: Balance, waiting: b
   const has = Math.max(0, m.allowance_cents ?? 0) + m.income_cents,
     left = m.left_cents;
   return {
-    label: left < 0 ? "Te has pasado" : here ? "Te quedan" : "Te quedaron",
+    label: (left < 0 ? "Te has pasado" : here ? "Te quedan" : "Te quedaron") + total,
     cents: Math.abs(left),
     over: left < 0,
     balance: m.allowance_cents! < 0 ? null : balance,
@@ -180,14 +193,52 @@ function purse(m: Month | undefined, month: string, balance: Balance, waiting: b
         ? `El reparto supera tu nómina en ${eur(-m.allowance_cents!)}`
         : m.spent_cents < 0
           ? `Te han devuelto ${eur(-m.spent_cents)}`
-          : `${eur(m.spent_cents)} gastados`,
+          : `${eur(m.spent_cents)} gastados${global ? " en total" : ""}`,
   };
 }
-function compared(m: Month) {
-  if (m.previous_cents === null || hidden()) return null;
-  const more = m.spent_cents - m.previous_cents,
+function personalPurse(personal: PersonalMonth, balance: Balance): Parameters<typeof Wallet>[0] {
+  const { budget_cents: budget, left_cents: left, spent_cents: spent } = personal;
+  if (hidden() || left === null) return { label: "Gastado · Revolut Personal", cents: spent, balance };
+  return {
+    label: "Disponible · Revolut Personal",
+    cents: left,
+    sub: `Gastado ${eur(spent)}`,
+    over: left < 0,
+    progress: budget !== null && budget > 0 ? spent / budget : null,
+    balance,
+  };
+}
+
+function compared(m: Month, figures: Pick<Month, "spent_cents" | "previous_cents"> = m) {
+  if (figures.previous_cents === null || hidden()) return null;
+  const more = figures.spent_cents - figures.previous_cents,
     before = monthName(shiftMonth(m.month, -1));
   return `${more === 0 ? "Lo mismo que" : `${eur(Math.abs(more))} ${more > 0 ? "más" : "menos"} que`} en ${before}${m.month === m.today.slice(0, 7) ? " a estas alturas" : ""}`;
+}
+
+function PersonalFigures({ personal, comparison }: { personal: PersonalMonth; comparison: string | null }) {
+  return (
+    <section className="block" aria-label="Presupuesto y facturas">
+      <dl className="legend">
+        <div>
+          <dt>Presupuesto personal</dt>
+          <dd>{personal.budget_cents === null ? "Sin fijar" : eur(personal.budget_cents)}</dd>
+        </div>
+      </dl>
+      {comparison && <p className="facts-line">Gasto personal · {comparison}</p>}
+      <dl className="legend">
+        <div>
+          <dt>Facturas · Cuenta Nómina</dt>
+          <dd>
+            {personal.bills_spent_cents === null
+              ? `${eur(personal.bills_budget_cents)} de presupuesto`
+              : `${eur(personal.bills_spent_cents)} de ${eur(personal.bills_budget_cents)}`}
+          </dd>
+        </div>
+      </dl>
+      {personal.bills_spent_cents === null && <p className="facts-line">Sin datos de gasto en facturas</p>}
+    </section>
+  );
 }
 
 /** One line of "where it goes": the bar is only drawing, against the biggest one. */
@@ -257,10 +308,10 @@ export function DiningSubtotal({
     </dl>
   );
 }
-function Where({ used }: { used: Used }) {
+function Where({ used, global = false }: { used: Used; global?: boolean }) {
   return (
     <section className="block" aria-labelledby="where">
-      <h2 id="where">En qué se te va</h2>
+      <h2 id="where">{global ? "Gasto total por categoría" : "En qué se te va"}</h2>
       <ul className="rows">
         {used.map(p => {
           const over = isOver({ spent: p.spent_cents, cap: p.cap_cents });
@@ -302,11 +353,13 @@ function Latest({
   setOpen,
   see,
   aside = false,
+  global = false,
 }: {
   m: Month;
   setOpen: (o: Opened) => void;
   see: (p: Payment) => void;
   aside?: boolean;
+  global?: boolean;
 }) {
   const latest = m.payments.slice(0, aside ? 15 : 6),
     all = (
@@ -318,11 +371,11 @@ function Latest({
     <section className="block" aria-labelledby="latest">
       {aside ? (
         <div className="block-head">
-          <h2 id="latest">Últimos pagos</h2>
+          <h2 id="latest">{global ? "Últimos pagos de todos los métodos" : "Últimos pagos"}</h2>
           {latest.length > 0 && all}
         </div>
       ) : (
-        <h2 id="latest">Últimos pagos</h2>
+        <h2 id="latest">{global ? "Últimos pagos de todos los métodos" : "Últimos pagos"}</h2>
       )}
       {latest.length ? (
         <>
@@ -360,6 +413,7 @@ function Overview({
   const used = byMoney(m.pockets.filter(p => p.count > 0));
   return (
     <>
+      {m.personal && <PersonalFigures personal={m.personal} comparison={than} />}
       <Dues ctx={ctx} due={m.due} setOpen={setOpen} />
       {m.review_count > 0 && (
         <ul className="rows">
@@ -375,7 +429,7 @@ function Overview({
                 </b>
                 {m.uncounted_cents > 0 && !hidden() && (
                   <span className="meta">
-                    {eur(m.uncounted_cents)} de {monthName(m.month)} sin contar
+                    {eur(m.uncounted_cents)} de {monthName(m.month)} sin contar en el total
                   </span>
                 )}
               </span>
@@ -384,13 +438,13 @@ function Overview({
           </li>
         </ul>
       )}
-      {(than || m.income_cents > 0) && (
+      {((!m.personal && than) || m.income_cents > 0) && (
         <div>
-          {than && <p className="facts-line">{than}</p>}
-          {m.income_cents > 0 && <p className="facts-line in">Han entrado {eur(m.income_cents)}</p>}
+          {!m.personal && than && <p className="facts-line">{than}</p>}
+          {m.income_cents > 0 && <p className="facts-line in">Han entrado {eur(m.income_cents)} en total</p>}
         </div>
       )}
-      {used.length > 0 && <Where used={used} />}
+      {used.length > 0 && <Where used={used} global />}
       <ul className="rows to-pay">
         <li>
           <a className="row" href={`#/nomina/${m.month}`}>
@@ -406,7 +460,7 @@ function Overview({
         </li>
       </ul>
       {!roomy ? (
-        <Latest m={m} setOpen={setOpen} see={see} />
+        <Latest m={m} setOpen={setOpen} see={see} global />
       ) : (
         !m.payments.length && <Nothing m={m} setOpen={setOpen} />
       )}
@@ -433,7 +487,7 @@ function Split({ m }: { m: Month }) {
         <h2 id="split">Nómina</h2>
         <b>{eur(salary)}</b>
       </div>
-      {!hidden() && (
+      {!m.personal && !hidden() && (
         <div className="split-bar" aria-hidden="true">
           {bar.map(x => (
             <span key={x.key} className={"seg-" + x.cls} style={{ flexGrow: x.cents }} />
@@ -453,11 +507,11 @@ function Split({ m }: { m: Month }) {
         <div>
           <dt>
             <i className="seg-free" />
-            Paga personal
+            {m.personal ? "Después del reparto" : "Paga personal"}
           </dt>
           <dd>{eur(allowance)}</dd>
         </div>
-        {m.income_cents > 0 && (
+        {!m.personal && m.income_cents > 0 && (
           <div>
             <dt>
               <i className="seg-free" />
@@ -466,13 +520,15 @@ function Split({ m }: { m: Month }) {
             <dd>+{eur(m.income_cents)}</dd>
           </div>
         )}
-        <div className="strong">
-          <dt>
-            <i className="seg-spent" />
-            Gastado
-          </dt>
-          <dd>{eur(m.spent_cents)}</dd>
-        </div>
+        {!m.personal && (
+          <div className="strong">
+            <dt>
+              <i className="seg-spent" />
+              Gasto total
+            </dt>
+            <dd>{eur(m.spent_cents)}</dd>
+          </div>
+        )}
       </dl>
       <a className="link" href="#/ajustes">
         Cambiar el reparto

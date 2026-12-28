@@ -129,9 +129,7 @@ fn password(a: &App) -> bool {
     matches!(a.web, WebAuth::Password(_))
 }
 async fn month(State(a): S, Path(m): Path<String>) -> Res<Response> {
-    let mut month = store::month(&a.db(), a.now().today, &m)?;
-    month.password = password(&a);
-    Ok(Json(month).into_response())
+    Ok(Json(store::web_month(&a.db(), a.now().today, &m, password(&a))?).into_response())
 }
 #[derive(Deserialize)]
 struct Span {

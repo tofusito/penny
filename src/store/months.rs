@@ -113,7 +113,11 @@ pub struct Month {
 
 /// What the month before had spent by the same day, so that a month under way compares fairly;
 /// all of it once the month is over. None when nothing counted in that month.
-fn spent_before(all: &[Row], today: Date, start: Date) -> Option<i64> {
+fn spent_before<'a>(
+    all: impl IntoIterator<Item = &'a Row>,
+    today: Date,
+    start: Date,
+) -> Option<i64> {
     let before = start
         .saturating_sub(1.month())
         .strftime("%Y-%m")
@@ -124,7 +128,7 @@ fn spent_before(all: &[Row], today: Date, start: Date) -> Option<i64> {
         "31".into()
     };
     let counted: Vec<(&str, i64)> = all
-        .iter()
+        .into_iter()
         .filter(|p| p.month() == before)
         .map(|p| (&p.occurred_at[8..10], p.verdict()))
         .filter(|(_, v)| v.counts)
@@ -141,7 +145,10 @@ fn spent_before(all: &[Row], today: Date, start: Date) -> Option<i64> {
 
 pub fn month(c: &Connection, today: Date, month: &str) -> Res<Month> {
     let start = month_start(month)?;
-    let all = listed(c)?;
+    month_view(c, today, month, start, listed(c)?)
+}
+
+fn month_view(c: &Connection, today: Date, month: &str, start: Date, all: Vec<Row>) -> Res<Month> {
     let previous_cents = spent_before(&all, today, start);
     let review_count = all
         .iter()
@@ -194,6 +201,115 @@ pub fn month(c: &Connection, today: Date, month: &str) -> Res<Month> {
         uncounted_cents: uncounted,
         due: due(c, today, month)?,
         password: false,
+    })
+}
+
+#[derive(Serialize)]
+pub(crate) struct WebMonth {
+    #[serde(flatten)]
+    month: Month,
+    personal: Option<PersonalMonth>,
+}
+
+#[derive(Serialize)]
+struct PersonalMonth {
+    budget_cents: Option<i64>,
+    spent_cents: i64,
+    left_cents: Option<i64>,
+    previous_cents: Option<i64>,
+    bills_spent_cents: Option<i64>,
+    bills_budget_cents: i64,
+}
+
+fn personal_accounts(c: &Connection) -> Res<(Option<i64>, Option<i64>)> {
+    let mut q = c.prepare(
+        "SELECT id,name,grp FROM accounts WHERE quote IS NULL AND grp IN ('daily','bills')",
+    )?;
+    let accounts = q.query_map([], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
+    let (mut personal, mut payroll, mut bills) = (Vec::new(), Vec::new(), Vec::new());
+    for account in accounts {
+        let (id, name, group) = account?;
+        let name = normalize(&name);
+        match name.as_str() {
+            "revolut personal" if group == "daily" => personal.push(id),
+            "cuenta nomina" | "santander cuenta nomina" => payroll.push(id),
+            "revolut personal" => {}
+            _ if group == "bills"
+                && !name.split_whitespace().any(|word| {
+                    matches!(
+                        word,
+                        "conjunta" | "conjunto" | "joint" | "ahorro" | "ahorros" | "savings"
+                    )
+                }) =>
+            {
+                bills.push(id)
+            }
+            _ => {}
+        }
+    }
+    let one = |ids: &[i64]| match ids {
+        [id] => Some(*id),
+        _ => None,
+    };
+    let payroll = if payroll.is_empty() {
+        one(&bills)
+    } else {
+        one(&payroll)
+    };
+    Ok((one(&personal), payroll))
+}
+
+fn on_account(rows: &[Row], account: i64) -> impl Iterator<Item = &Row> {
+    rows.iter()
+        .filter(move |p| p.account_id.or(p.card_account_id) == Some(account))
+}
+
+fn account_spending(rows: &[Row], account: i64, month: &str) -> i64 {
+    on_account(rows, account)
+        .filter(|p| p.month() == month)
+        .map(Row::verdict)
+        .filter(|v| v.counts)
+        .map(|v| v.value)
+        .sum()
+}
+
+pub(crate) fn web_month(c: &Connection, today: Date, month: &str, password: bool) -> Res<WebMonth> {
+    let start = month_start(month)?;
+    let all = listed(c)?;
+    let (personal, bills) = personal_accounts(c)?;
+    let details = if let Some(account) = personal {
+        let budget = super::payroll::saved_payroll_left(c, month)?;
+        Some((
+            budget,
+            account_spending(&all, account, month),
+            spent_before(on_account(&all, account), today, start),
+            bills.map(|id| account_spending(&all, id, month)),
+        ))
+    } else {
+        None
+    };
+    let mut view = month_view(c, today, month, start, all)?;
+    view.password = password;
+    let personal = details.map(|(budget, spent_cents, previous_cents, bills_spent_cents)| {
+        let budget_cents = budget.or(view.allowance_cents);
+        PersonalMonth {
+            budget_cents,
+            spent_cents,
+            left_cents: budget_cents.map(|budget| budget - spent_cents),
+            previous_cents,
+            bills_spent_cents,
+            bills_budget_cents: 16_000,
+        }
+    });
+    Ok(WebMonth {
+        month: view,
+        personal,
     })
 }
 
