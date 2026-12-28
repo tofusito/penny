@@ -10,7 +10,7 @@ import { isOver } from "./Bubbles";
 import { cardSlip, CardSheet } from "./cards";
 import { Dues } from "./due";
 import { History } from "./History";
-import { Row, type Opened } from "./payments";
+import { PaymentPanel, Row, type Opened } from "./payments";
 import { PocketSheet, Pockets, asPocket } from "./Pockets";
 
 /** "Diciembre", or "Dic 2025" when it is not this year. */
@@ -51,6 +51,8 @@ export const SPENDING = [
 ] as const;
 export type SpendingView = (typeof SPENDING)[number][0];
 const TITLE: Record<SpendingView, string> = { mes: "Tu mes", bolsillos: "Categorías", historial: "Pagos" };
+const DETAIL = "month-payment-detail";
+const SIDE_PAYMENTS = 15;
 
 type Props = {
   ctx: Ctx;
@@ -68,10 +70,22 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
   const settings = useLoad(ctx, "settings", () => api<Settings>("GET", "/settings"));
   const [shown, setShown] = useState<string | null>(null);
   const [incomeMonth, setIncomeMonth] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: number; month: string; button: HTMLButtonElement } | null>(null);
+  const roomy = useRoomy();
+  const panel = roomy && view === "mes";
+  const selected =
+    panel && selection?.month === month ? m?.payments.slice(0, SIDE_PAYMENTS).find(p => p.id === selection.id) : null;
+  if (selection && (!panel || selection.month !== month || (m && !selected))) setSelection(null);
   const cards = settings.data?.cards ?? [],
     card = cards.find(c => c.last4 === shown),
     pocket = view === "historial" ? null : asPocket(sub);
   const see = (p: Payment) => setOpen({ mode: "view", p });
+  const select = (p: Payment, button: HTMLButtonElement) => setSelection({ id: p.id, month, button });
+  const closeDetail = (removed?: boolean) => {
+    if (removed) document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true });
+    else selection?.button.focus({ preventScroll: true });
+    setSelection(null);
+  };
   const worth = useLoad(ctx, "networth-wallet", () => api<NetWorth>("GET", "/networth?days=1"));
   const main = cards.find(c => !c.archived && c.type === "debit" && c.account_id !== null);
   const accountId = personal ? personal.account_id : main?.account_id;
@@ -94,14 +108,20 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
           .map(c => cardSlip(m, c, () => setShown(c.last4)))
       : [];
   // Under the wallet, what the sheet beside it is not already showing.
-  const roomy = useRoomy(),
-    spent = m ? byMoney(m.pockets.filter(p => p.count > 0)) : [];
+  const spent = m ? byMoney(m.pockets.filter(p => p.count > 0)) : [];
   const side = roomy && m && (
     <div className={"month" + (stale ? " stale" : "")}>
       {view === "historial" && spent.length ? (
         <Where used={spent} />
       ) : (
-        <Latest m={m} setOpen={setOpen} see={see} aside global={view === "mes"} />
+        <Latest
+          m={m}
+          setOpen={setOpen}
+          see={panel ? select : see}
+          selected={panel ? (selected?.id ?? null) : undefined}
+          aside
+          global={view === "mes"}
+        />
       )}
     </div>
   );
@@ -141,7 +161,16 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
             !error && <Loading />
           ) : (
             <div className={"month" + (stale ? " stale" : "")}>
-              {view === "mes" ? (
+              {selected ? (
+                <PaymentPanel
+                  key={selected.id}
+                  id={DETAIL}
+                  ctx={ctx}
+                  p={selected}
+                  setOpen={setOpen}
+                  onClose={closeDetail}
+                />
+              ) : view === "mes" ? (
                 <Overview
                   ctx={ctx}
                   m={m}
@@ -399,16 +428,18 @@ function Latest({
   m,
   setOpen,
   see,
+  selected,
   aside = false,
   global = false,
 }: {
   m: Month;
   setOpen: (o: Opened) => void;
-  see: (p: Payment) => void;
+  see: (p: Payment, button: HTMLButtonElement) => void;
+  selected?: number | null;
   aside?: boolean;
   global?: boolean;
 }) {
-  const latest = m.payments.slice(0, aside ? 15 : 6),
+  const latest = m.payments.slice(0, aside ? SIDE_PAYMENTS : 6),
     all = (
       <a className="link" href="#/historial">
         Ver todos<span className={aside ? "sr" : undefined}> los pagos</span>
@@ -428,7 +459,13 @@ function Latest({
         <>
           <ul className="rows">
             {latest.map(p => (
-              <Row key={p.id} p={p} date onOpen={see} />
+              <Row
+                key={p.id}
+                p={p}
+                date
+                onOpen={see}
+                detail={selected === undefined ? undefined : { id: DETAIL, selected: selected === p.id }}
+              />
             ))}
           </ul>
           {!aside && <div>{all}</div>}

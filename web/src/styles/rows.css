@@ -18,6 +18,28 @@
     background-color 0.15s,
     transform 0.14s var(--out);
 }
+.row.payment-select {
+  position: relative;
+}
+.row.payment-select:active {
+  transform: none;
+}
+.payment-select::before {
+  content: "";
+  position: absolute;
+  inset: 14px auto 14px 3px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--focus);
+  opacity: 0;
+  transition: opacity 150ms var(--out);
+}
+.row.payment-select[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--accent) 15%, var(--bg));
+}
+.payment-select[aria-expanded="true"]::before {
+  opacity: 1;
+}
 .chip {
   width: 44px;
   height: 44px;

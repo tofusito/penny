@@ -1,4 +1,33 @@
 /* A payment */
+.payment-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  overflow-wrap: anywhere;
+}
+.payment-panel > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.payment-panel > header h2 {
+  margin-block: 8px;
+  font-size: 22px;
+}
+.payment-panel > header .icon-btn {
+  flex: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .payment-panel {
+    animation: fade 150ms var(--out) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .payment-panel {
+    animation-name: none !important;
+  }
+}
 .ticket {
   display: grid;
   justify-items: center;

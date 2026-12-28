@@ -1,5 +1,5 @@
 """Keyboard walkthrough and user flows against dev/server.mjs, made-up data only.
-Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|questions|review|hidden|rest|received|payroll|cobro|bill|balance|blockers|house|default|consumir|methods|personal-month]
+Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|questions|review|hidden|rest|received|payroll|cobro|bill|balance|blockers|house|default|consumir|methods|personal-month|month-selection]
 The parts can run at the same time, each with its own server."""
 import sys, re
 from playwright.sync_api import sync_playwright
@@ -1499,7 +1499,99 @@ with sync_playwright() as p:
                       "total" in hero() and "31,12" in hero() and facts.count() == 0 and income.count() == 0, hero())
             ctx.close()
 
-    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll, "default": default, "cobro": cobro, "house": house, "consumir": consumir, "methods": methods, "personal-month": personal_month}
+    def month_selection():
+        for scheme, motion in (("light", "no-preference"), ("dark", "reduce")):
+            ctx, page = open_page("/?s=normal#/mes", 1440, color_scheme=scheme, reduced_motion=motion)
+            rows = page.locator(".side button.row")
+            panel = page.get_by_role("region").filter(has=page.get_by_role("button", name="Cerrar detalle"))
+            stats = page.get_by_role("heading", name="Gasto total por categoría")
+            side = page.locator(".side")
+            first, second = rows.nth(0), rows.nth(1)
+            side.evaluate("e => Promise.all(e.getAnimations().map(a => a.finished))")
+            first.focus()
+            before = first.bounding_box()
+            scroll = side.evaluate("e => e.scrollTop")
+            count = rows.count()
+            page.keyboard.press("Enter")
+            panel.wait_for()
+            after = first.bounding_box()
+            check(f"{scheme} the left list stays in place and the detail replaces statistics",
+                  rows.count() == count and after == before and side.evaluate("e => e.scrollTop") == scroll
+                  and stats.count() == 0 and page.locator("dialog").count() == 0, (before, after))
+            check(f"{scheme} selection styles and focus match preferences",
+                  first.get_attribute("aria-expanded") == "true"
+                  and first.evaluate("e => getComputedStyle(e, '::before').content") == '""'
+                  and (first.evaluate("e => parseFloat(getComputedStyle(e).transitionDuration)") == 0) == (motion == "reduce")
+                  and panel.evaluate("e => getComputedStyle(e).animationName") == ("none" if motion == "reduce" else "fade")
+                  and focused(page) == "H2:" + first.locator("b").first.inner_text()[:40])
+            second.click()
+            check(f"{scheme} another row directly replaces the detail",
+                  panel.locator("h2").inner_text() == second.locator("b").first.inner_text()
+                  and first.get_attribute("aria-expanded") == "false" and second.get_attribute("aria-expanded") == "true")
+            if scheme == "light":
+                edit = panel.get_by_role("button", name="Editar", exact=True)
+                edit.click()
+                editor = page.get_by_role("dialog")
+                editor.get_by_label("Comercio", exact=True).fill("Almacén Editorial Internacional del Barrio")
+                editor.get_by_role("button", name="Guardar cambios").click()
+                panel.get_by_role("heading", name="Almacén Editorial Internacional del Barrio").wait_for()
+                check("the detail refreshes after editing and restores focus to Editar",
+                      second.get_attribute("aria-expanded") == "true" and edit.evaluate("e => e === document.activeElement"))
+                panel.get_by_role("button", name="Borrar", exact=True).click()
+                stats.wait_for()
+                check("deleting returns to statistics and offers undo", focused(page) == "H1:Tu mes")
+                page.get_by_role("button", name="Deshacer", exact=True).click()
+                rows.get_by_text("Almacén Editorial Internacional del Barrio", exact=True).wait_for()
+                second.click()
+                panel.get_by_role("button", name="Cerrar detalle").click()
+            else:
+                page.keyboard.press("Escape")
+            check(f"{scheme} closing clears selection and returns focus",
+                  stats.is_visible() and panel.count() == 0 and second.get_attribute("aria-expanded") == "false"
+                  and second.evaluate("e => e === document.activeElement"))
+            lower = rows.last
+            lower.scroll_into_view_if_needed()
+            scroll = side.evaluate("e => e.scrollTop")
+            lower.click()
+            panel.get_by_role("button", name="Cerrar detalle").click()
+            check(f"{scheme} opening and closing preserves a scrolled list",
+                  scroll > 0 and side.evaluate("e => e.scrollTop") == scroll)
+            first.click()
+            page.get_by_role("button", name="Mes anterior").click()
+            check(f"{scheme} changing month clears the detail", panel.count() == 0)
+            ctx.close()
+
+        for width, scheme in ((320, "dark"), (390, "light")):
+            ctx, page = open_page("/?s=normal#/mes", width, color_scheme=scheme, reduced_motion="reduce")
+            row = page.locator(".board section").filter(has=page.locator("#latest")).locator("button.row").first
+            row.click()
+            dialog = page.get_by_role("dialog")
+            dialog.wait_for()
+            check(f"{width} opens the existing mobile detail with no overflow",
+                  dialog.get_by_role("button", name="Editar", exact=True).is_visible()
+                  and row.get_attribute("aria-expanded") is None
+                  and page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+            page.keyboard.press("Escape")
+            dialog.wait_for(state="detached")
+            check(f"{width} closing restores focus", row.evaluate("e => e === document.activeElement"))
+            ctx.close()
+
+        ctx, page = open_page("/?s=vacio#/mes", 1440)
+        check("empty month has no selectable payments", page.locator(".side button.row").count() == 0
+              and page.get_by_text("Aquí irán saliendo los pagos del mes.").is_visible())
+        ctx.close()
+
+        ctx, page = open_page("/?s=guardar#/mes", 1440, expected=True)
+        row = page.locator(".side button.row").first
+        row.click()
+        page.get_by_role("button", name="Borrar", exact=True).click()
+        page.get_by_text("No se ha podido guardar.", exact=False).wait_for()
+        check("failed deletion keeps the selected payment and allows retry",
+              row.get_attribute("aria-expanded") == "true"
+              and page.get_by_role("button", name="Borrar", exact=True).is_enabled())
+        ctx.close()
+
+    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll, "default": default, "cobro": cobro, "house": house, "consumir": consumir, "methods": methods, "personal-month": personal_month, "month-selection": month_selection}
     for name in sys.argv[2:] or parts: parts[name]()
     browser.close()
 

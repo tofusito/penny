@@ -1,5 +1,6 @@
+import { useLayoutEffect, useRef } from "react";
 import { api } from "../api";
-import { Art } from "../art";
+import { Art, Icon } from "../art";
 import type { Account, DirectDebit, Payment } from "../contract";
 import { dayTitle, eur, inCash, masked, merchantName, money, NAME, received, SOURCE, time, whyNot } from "../format";
 import { Sheet } from "../layers";
@@ -9,7 +10,17 @@ import { came, Editor, KIND } from "./editor";
 
 const label = (p: Payment) => (received(p) ? KIND[p.kind] : NAME[p.category ?? "none"]);
 
-export function Row({ p, onOpen, date }: { p: Payment; onOpen: (p: Payment) => void; date?: boolean }) {
+export function Row({
+  p,
+  onOpen,
+  date,
+  detail,
+}: {
+  p: Payment;
+  onOpen: (p: Payment, button: HTMLButtonElement) => void;
+  date?: boolean;
+  detail?: { id: string; selected: boolean };
+}) {
   const why = whyNot(p),
     plus = came(p),
     arrived = received(p);
@@ -36,7 +47,12 @@ export function Row({ p, onOpen, date }: { p: Payment; onOpen: (p: Payment) => v
   ].filter(Boolean);
   return (
     <li>
-      <button className={"row" + (why ? " out" : "")} onClick={() => onOpen(p)}>
+      <button
+        className={"row" + (why ? " out" : "") + (detail ? " payment-select" : "")}
+        aria-expanded={detail?.selected}
+        aria-controls={detail?.selected ? detail.id : undefined}
+        onClick={e => onOpen(p, e.currentTarget)}
+      >
         <span className={`chip c-${arrived ? "in" : (p.category ?? "none")}`}>
           <Art of={arrived ? "in" : (p.category ?? "none")} />
         </span>
@@ -83,7 +99,6 @@ export function PaymentSheet({
   setOpen: (o: Opened) => void;
 }) {
   const close = () => setOpen(null);
-  const [busy, once] = useOnce();
   if (open.mode !== "view")
     return (
       <Editor
@@ -95,16 +110,70 @@ export function PaymentSheet({
         onClose={close}
       />
     );
-  const p = open.p,
-    why = whyNot(p);
+  return (
+    <Sheet lift title={merchantName(open.p)} onClose={close}>
+      <PaymentDetails
+        ctx={ctx}
+        p={open.p}
+        setOpen={setOpen}
+        onClose={removed => {
+          if (removed) {
+            const dialog = document.querySelector<HTMLElement>("dialog[open]");
+            if (dialog) dialog.dataset.return = "title";
+          }
+          close();
+        }}
+      />
+    </Sheet>
+  );
+}
+
+type DetailProps = {
+  ctx: Ctx;
+  p: Payment;
+  setOpen: (o: Opened) => void;
+  onClose: (removed?: boolean) => void;
+};
+
+export function PaymentPanel({ id, ctx, p, setOpen, onClose }: DetailProps & { id: string }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    heading.current?.closest(".board")?.scrollTo(0, 0);
+    heading.current?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <section
+      className="payment-panel"
+      id={id}
+      aria-labelledby={id + "-title"}
+      onKeyDown={e => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          onClose();
+        }
+      }}
+    >
+      <header>
+        <h2 id={id + "-title"} tabIndex={-1} ref={heading}>
+          {merchantName(p)}
+        </h2>
+        <button type="button" className="icon-btn" aria-label="Cerrar detalle" onClick={() => onClose()}>
+          <Icon of="close" />
+        </button>
+      </header>
+      <PaymentDetails ctx={ctx} p={p} setOpen={setOpen} onClose={removed => heading.current && onClose(removed)} />
+    </section>
+  );
+}
+
+function PaymentDetails({ ctx, p, setOpen, onClose }: DetailProps) {
+  const [busy, once] = useOnce();
+  const why = whyNot(p);
   const remove = () =>
     once(async () => {
       try {
         await api("DELETE", `/payments/${p.id}`);
-        // The row that opened this is about to go: send focus to the title instead.
-        const dialog = document.querySelector<HTMLElement>("dialog[open]");
-        if (dialog) dialog.dataset.return = "title";
-        close();
+        onClose(true);
         ctx.changed({ text: `Borrado: ${merchantName(p)}`, undo: () => api("POST", `/payments/${p.id}/restore`) });
       } catch (e) {
         ctx.say({ text: ctx.fail(e), bad: true });
@@ -114,14 +183,14 @@ export function PaymentSheet({
     once(async () => {
       try {
         await api("POST", `/payments/${p.id}/mine`);
-        close();
+        onClose();
         ctx.changed({ text: `${merchantName(p)} vuelve a ser tuyo` });
       } catch (e) {
         ctx.say({ text: ctx.fail(e), bad: true });
       }
     });
   return (
-    <Sheet lift title={merchantName(p)} onClose={close}>
+    <>
       <div className={`ticket c-${received(p) ? "in" : (p.category ?? "none")}`}>
         <Art of={received(p) ? "in" : (p.category ?? "none")} />
         <b>
@@ -244,6 +313,6 @@ export function PaymentSheet({
           </button>
         )}
       </div>
-    </Sheet>
+    </>
   );
 }
