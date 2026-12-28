@@ -276,10 +276,13 @@ fn candidates(c: &Connection, p: &Row) -> Res<Vec<Row>> {
         "WHERE merged_into IS NULL AND (kind=?1 OR (?5 AND kind IN('income','payback'))) AND ((amount_cents=?2 AND currency=?3) OR eur_cents=?4)",
         params![p.kind.as_str(), amount, p.currency, p.eur_cents, p.kind.received()],
     )?;
+    let direct =
+        p.kind.sign() != 0 && p.card_last4.is_none() && p.account_id.is_some() && !p.needs_account;
     let mut near: Vec<Row> = found
         .into_iter()
         // Within a day; a whole date counts when either side has no time.
         .filter(|o| apart(p, o) <= 86_400)
+        .filter(|o| !direct || !o.confirmed_cash())
         .filter(|o| !matches!((&p.card_last4, &o.card_last4), (Some(a), Some(b)) if a != b))
         .collect();
     if near.iter().any(|o| !o.hidden()) {

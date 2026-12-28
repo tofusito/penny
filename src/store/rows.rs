@@ -112,6 +112,14 @@ impl Row {
     pub(super) fn hidden(&self) -> bool {
         self.tracking == Tracking::Other && !self.manual
     }
+    pub(super) fn confirmed_cash(&self) -> bool {
+        self.kind.sign() != 0
+            && self.category != Some(Category::Credito)
+            && self.card_answered
+            && !self.needs_account
+            && self.card_last4.is_none()
+            && self.account_id.is_none()
+    }
     pub(crate) fn verdict(&self) -> Verdict {
         let waiting = self.tracking == Tracking::Waiting;
         judge(&Facts {

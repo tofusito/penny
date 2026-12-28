@@ -102,16 +102,16 @@ export function PurchasePicker({
 }
 
 /** The account the money went into. Its estimated balance rises with it. */
-export function AccountField({ ctx, value, outgoing = false }: { ctx: Ctx; value: number | null; outgoing?: boolean }) {
+export function AccountField({ ctx, value }: { ctx: Ctx; value: number | null }) {
   const { data } = useLoad(ctx, "accounts", () => api<NetWorth>("GET", "/networth?days=1"));
   const [id, setId] = useState(value === null ? "" : String(value));
   const open = data?.accounts.filter(a => a.money && (!a.closed || a.id === value)) ?? [];
   if (!open.length && value === null) return null;
   return (
     <label>
-      {outgoing ? "Cuenta del cargo (opcional)" : "¿En qué cuenta ha entrado? (opcional)"}
+      ¿En qué cuenta ha entrado? (opcional)
       <select name="account" value={id} onChange={e => setId(e.target.value)}>
-        <option value="">{outgoing ? "Ninguna, efectivo" : "Sin decir"}</option>
+        <option value="">Sin decir</option>
         {!data && value !== null && <option value={value}>Cargando</option>}
         {open.map(a => (
           <option key={a.id} value={a.id}>
@@ -120,9 +120,7 @@ export function AccountField({ ctx, value, outgoing = false }: { ctx: Ctx; value
         ))}
       </select>
       <span className="meta">
-        {outgoing
-          ? "El cargo se descuenta de esta cuenta en Ahorro."
-          : "Su saldo en Ahorro sube solo. Si ya lo habías puesto al día con este dinero, déjalo sin decir."}
+        Su saldo en Ahorro sube solo. Si ya lo habías puesto al día con este dinero, déjalo sin decir.
       </span>
     </label>
   );

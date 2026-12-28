@@ -241,6 +241,9 @@ fn record_due(c: &Connection, now: Now, p: &mut Row, from: Date) -> Res<i64> {
         .into_iter()
         .filter(|o| !o.hidden() && !o.on_bill && normalize(&o.merchant) == merchant)
     {
+        if o.confirmed_cash() {
+            continue;
+        }
         if o.card_last4.is_some()
             && (o.eur_cents != p.eur_cents || o.date() < before || o.date() > after)
         {

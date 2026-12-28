@@ -404,3 +404,156 @@ async fn credit_by_bill_does_not_count_card_purchases_after_archiving() {
         .iter()
         .all(|d| d["kind"] != "bill"));
 }
+
+#[tokio::test]
+async fn editing_the_payment_method_moves_only_that_payment() {
+    let t = ready().await;
+    accounts(&t);
+    t.ok(
+        "PUT",
+        "/api/settings/cards",
+        json!([{"last4":"1111","name":"Débito prueba","type":"debit","account_id":2}]),
+    )
+    .await;
+    t.iphone(wallet(
+        "Comercio Wallet",
+        "11,00 €",
+        "1111",
+        "2026-12-12T10:00:00",
+    ))
+    .await;
+    let wallet = movements(&t, 2, "2026-12").await;
+    assert_eq!(wallet.len(), 1);
+    assert_eq!(wallet[0]["card_last4"], "1111");
+
+    let mut body = edit("Cargo inventado", 700, "2026-12-15");
+    body["card_last4"] = Value::Null;
+    body["account_id"] = json!(1);
+    let id = t.ok("POST", "/api/payments", body.clone()).await["id"].clone();
+    let path = format!("/api/payments/{id}");
+    let saved = t.get(&path).await;
+    assert_eq!(saved["account_id"], 1);
+    assert_eq!(saved["card_last4"], Value::Null);
+    assert_eq!(movements(&t, 1, "2026-12").await, vec![saved]);
+    assert_eq!(money(&t, 1).await, 99_300);
+    assert_eq!(money(&t, 2).await, 48_900);
+
+    body["amount_cents"] = json!(800);
+    body.as_object_mut().unwrap().remove("account_id");
+    t.ok("PUT", &path, body.clone()).await;
+    assert_eq!(t.get(&path).await["account_id"], 1);
+    assert_eq!(money(&t, 1).await, 99_200);
+
+    body["account_id"] = json!(99);
+    assert_eq!(
+        t.call("PUT", &path, body.clone()).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(money(&t, 1).await, 99_200);
+
+    body["account_id"] = json!(2);
+    t.ok("PUT", &path, body.clone()).await;
+    assert!(movements(&t, 1, "2026-12").await.is_empty());
+    assert_eq!(movements(&t, 2, "2026-12").await[0]["id"], id);
+    assert_eq!(money(&t, 1).await, 100_000);
+    assert_eq!(money(&t, 2).await, 48_100);
+
+    body["card_last4"] = json!("1111");
+    body["account_id"] = Value::Null;
+    t.ok("PUT", &path, body.clone()).await;
+    assert_eq!(t.get(&path).await["card_last4"], "1111");
+    assert_eq!(t.get(&path).await["account_id"], Value::Null);
+    assert_eq!(money(&t, 2).await, 48_100);
+
+    body["card_last4"] = Value::Null;
+    t.ok("PUT", &path, body.clone()).await;
+    assert_eq!(movements(&t, 2, "2026-12").await, wallet);
+    assert_eq!(money(&t, 2).await, 48_900);
+
+    body["account_id"] = json!(1);
+    body["occurred_at"] = json!("2026-11-30");
+    t.ok("PUT", &path, body).await;
+    assert_eq!(movements(&t, 1, "2026-11").await[0]["id"], id);
+    assert!(movements(&t, 1, "2026-12").await.is_empty());
+    assert!(movements(&t, 2, "2026-11").await.is_empty());
+    assert_eq!(movements(&t, 2, "2026-12").await, wallet);
+    assert_eq!(
+        money(&t, 1).await,
+        100_000,
+        "the older charge is included in the reading"
+    );
+}
+
+#[tokio::test]
+async fn fixed_debits_use_their_own_account_and_do_not_consume_cash_payments() {
+    let t = ready().await;
+    accounts(&t);
+    let mut first = debit("Agua vecinal", Some(1200), 23, true);
+    for id in [1, 2] {
+        first["account_id"] = json!(id);
+        t.ok("POST", "/api/direct-debits", first.clone()).await;
+        t.ok("POST", "/api/direct-debits", first.clone()).await;
+    }
+    let mut cash = edit("Agua vecinal", 1200, "2026-12-22");
+    cash["card_last4"] = Value::Null;
+    cash["account_id"] = Value::Null;
+    let cash_id = t.ok("POST", "/api/payments", cash).await["id"].clone();
+
+    for _ in 0..2 {
+        run_due(&t, 2026, 12, 23);
+    }
+    for (account, key, name, balance) in [
+        (1, FINO, "Recibos inventados", 98_800),
+        (2, DOT, "Diaria inventada", 48_800),
+    ] {
+        let list = movements(&t, account, "2026-12").await;
+        assert_eq!(list.len(), 1, "account {account} needs its own charge");
+        let p = &list[0];
+        assert_eq!(p["account_id"], account);
+        assert_ne!(p["id"], cash_id);
+        assert_eq!(p["card_last4"], Value::Null);
+
+        let mut notice = email(name, "Agua vecinal", "12,00 €", "2026-12-23");
+        notice["account_name"] = json!(name);
+        let result = t.register(key, notice.clone()).await;
+        assert_eq!(result["result"], "merged");
+        assert_eq!(result["id"], p["id"]);
+        assert_eq!(result["counts"], true);
+        assert!(result.get("account_id").is_none());
+        assert!(result.get("account_name").is_none());
+        assert_eq!(t.register(key, notice).await["result"], "already");
+        assert_eq!(movements(&t, account, "2026-12").await.len(), 1);
+        assert_eq!(money(&t, account as usize).await, balance);
+    }
+    assert_eq!(t.all().await.len(), 3);
+}
+
+#[tokio::test]
+async fn an_early_bank_notice_does_not_merge_into_confirmed_cash() {
+    let t = ready().await;
+    accounts(&t);
+    t.ok(
+        "POST",
+        "/api/direct-debits",
+        debit("Fibra inventada", Some(1600), 23, true),
+    )
+    .await;
+    let mut cash = edit("Fibra inventada", 1600, "2026-12-22");
+    cash["card_last4"] = Value::Null;
+    cash["account_id"] = Value::Null;
+    let cash_id = t.ok("POST", "/api/payments", cash).await["id"].clone();
+
+    let mut notice = email("early-bank", "Fibra inventada", "16,00 €", "2026-12-22");
+    notice["account_name"] = json!("Recibos inventados");
+    let entered = t.register(FINO, notice).await;
+    assert_eq!(entered["result"], "created");
+    assert_ne!(entered["id"], cash_id);
+    assert_eq!(entered["counts"], true);
+
+    run_due(&t, 2026, 12, 23);
+    let list = movements(&t, 1, "2026-12").await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["id"], entered["id"]);
+    assert_eq!(money(&t, 1).await, 98_400);
+    assert_eq!(t.all().await.len(), 2);
+}

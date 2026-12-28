@@ -116,7 +116,14 @@ function DebitForm({
             const category = CATEGORIES.find(c => c === f.get("category"));
             const day = Number(f.get("day"));
             const amount = fixed ? cents(String(f.get("cents") ?? "")) : null;
-            if (!accounts.some(a => a.id === account_id && !a.closed)) throw new Error("Elige una cuenta abierta");
+            const active = f.has("active");
+            if (
+              !accounts.some(
+                a => a.money && a.id === account_id && (!a.closed || (!active && debit?.account_id === a.id)),
+              )
+            ) {
+              throw new Error("Elige una cuenta abierta");
+            }
             if (!category) throw new Error("Elige una categoría");
             if (!Number.isInteger(day) || day < 1 || day > 31) throw new Error("Escribe un día entre el 1 y el 31");
             if (fixed && !amount) throw new Error("Escribe un importe fijo mayor que cero");
@@ -127,7 +134,7 @@ function DebitForm({
               day,
               cents: amount,
               automatic: fixed && automatic,
-              active: f.has("active"),
+              active,
             };
             await api(debit ? "PUT" : "POST", debit ? `/direct-debits/${debit.id}` : "/direct-debits", body);
             onClose();
@@ -139,10 +146,10 @@ function DebitForm({
             <input name="merchant" maxLength={120} autoComplete="off" defaultValue={debit?.merchant} required />
           </label>
           <label>
-            Cuenta
+            Cuenta bancaria
             <select name="account" defaultValue={debit?.account_id ?? account.id} required>
               {accounts
-                .filter(a => !a.closed || a.id === account.id)
+                .filter(a => a.money && (!a.closed || a.id === debit?.account_id))
                 .map(a => (
                   <option key={a.id} value={a.id}>
                     {a.name}

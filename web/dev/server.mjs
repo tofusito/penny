@@ -32,6 +32,9 @@ const value = p => (p.kind === "refund" ? -1 : 1) * p.own_cents;
 const arrived = p => (p.kind === "payback" || p.kind === "income") && !p.excluded && p.issues.every(i => i === "purchase");
 /** Another person's card, told by an automatic notice: kept, but shown nowhere. */
 const shown = p => p.excluded !== "untracked_card" || p.receipts.some(r => r.source === "manual");
+const cardRoutes = new WeakMap();
+const cardAccount = (s, last4) => s.cards.find(c => c.last4 === last4)?.account_id ?? null;
+const movementAccount = (s, p) => p.account_id ?? (cardRoutes.has(p) ? cardRoutes.get(p) : cardAccount(s, p.card_last4));
 const newest = (a, b) => b.occurred_at.localeCompare(a.occurred_at) || b.id - a.id;
 const sum = list => list.reduce((t, p) => t + value(p), 0);
 /** Spent the month before, up to the same day while `m` is the current month. Null when nothing counted. */
@@ -118,6 +121,10 @@ function save(s, p, b) {
   if (got) b = { ...b, card_last4: null, category: null, mine_cents: null };
   const known = !b.card_last4 || s.cards.some(c => c.last4 === b.card_last4);
   const { remember, purchase_id, ...fields } = b;
+  if (b.account_id != null && b.account_id !== p.account_id && !openMoney(s, b.account_id)) {
+    return "Elige una cuenta abierta.";
+  }
+  if (b.card_last4 !== p.card_last4 || !s.payments.includes(p)) cardRoutes.set(p, cardAccount(s, b.card_last4));
   p.for_payment = b.kind === "payback" ? purchase_id : null;
   Object.assign(p, fields, { excluded: known ? null : "untracked_card", issues: b.eur_cents === null ? ["fx"] : [], duplicate_of: null });
   if (remember && b.category && b.merchant) rule(s, b.merchant, b.category);
@@ -134,10 +141,10 @@ function account(s, a) {
     const { id, name, group, closed, investment: v, value: worth } = a;
     return { id, name, group, closed, value_cents: worth, money: null, investment: { ...v, units: v.price === null ? null : v.units, market_cents: worth - v.start_cents - v.added_cents } };
   }
-  const { reading, older } = a.money, cards = s.cards.filter(c => c.account_id === a.id).map(c => c.last4);
-  const after = p => derive(p, s).counts && cards.includes(p.card_last4) && (p.occurred_at.length > 10 ? p.occurred_at > reading.at : p.occurred_at > reading.at.slice(0, 10));
+  const { reading, older } = a.money;
+  const after = p => derive(p, s).counts && movementAccount(s, p) === a.id && when(p);
   const when = p => (p.occurred_at.length > 10 ? p.occurred_at > reading.at : p.occurred_at > reading.at.slice(0, 10));
-  const paid = s.payments.filter(after), got = s.payments.filter(p => derive(p, s) && p.account_id === a.id && when(p) && (arrived(p) || (p.kind === "refund" && p.counts)));
+  const paid = s.payments.filter(after), got = s.payments.filter(p => derive(p, s) && p.account_id === a.id && when(p) && (arrived(p)));
   const moves = moved(s).filter(([at, id, cents]) => id === a.id && cents && when({ occurred_at: at }));
   return { id: a.id, name: a.name, group: a.group, closed: a.closed, value_cents: reading.cents - paid.reduce((t, p) => t + (p.kind === "refund" ? -p.eur_cents : p.eur_cents), 0) + got.reduce((t, p) => t + p.eur_cents, 0) + moves.reduce((t, x) => t + x[2], 0),
     money: { estimated: paid.length + got.length + moves.length > 0, reading, can_undo: older.length > 0 }, investment: null };
@@ -296,7 +303,11 @@ function route(s, method, url, body) {
     if (body.issue === "category") { p.category = body.category; if (body.remember && p.merchant) rule(s, p.merchant, body.category); }
     if (body.issue === "amount") Object.assign(p, { amount_cents: body.amount_cents, currency: body.currency, eur_cents: body.eur_cents, issues: body.eur_cents === null ? [...p.issues, "fx"] : p.issues });
     if (body.issue === "fx") p.eur_cents = body.eur_cents;
-    if (body.issue === "card") p.card_last4 = body.card_last4;
+    if (body.issue === "card") {
+      p.card_last4 = body.card_last4 ?? null;
+      p.account_id = body.account_id ?? null;
+      cardRoutes.set(p, cardAccount(s, p.card_last4));
+    }
     if (body.issue === "share") p.mine_cents = body.mine_cents;
     if (body.issue === "purchase") { p.for_payment = body.purchase_id; if (!body.purchase_id) p.kind = "income"; }
     derive(p, s); return [204];
@@ -309,6 +320,14 @@ function route(s, method, url, body) {
       investment: body.group === "investment" ? { quote: body.quote, units: body.units, units_estimated: false, price: null, price_date: null, price_state: "waiting", new_price: null, start_cents: body.cents, added_cents: 0 } : null };
     if (a.investment) a.value = body.cents;
     s.accounts.push(a); return [201, { id: a.id }];
+  }
+  if ((m = path.match(/^\/accounts\/(\d+)\/movements$/)) && method === "GET") {
+    const a = s.accounts.find(x => x.id === +m[1]);
+    if (!a) return [404, { error: "Esa cuenta no existe." }];
+    const month = q.get("month");
+    if (!a.money || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month ?? "")) return [400, { error: "Cuenta o mes no válido." }];
+    return [200, s.payments.filter(p => p.occurred_at.startsWith(month + "-") && shown(p) && movementAccount(s, p) === a.id)
+      .sort(newest).map(p => derive(p, s))];
   }
   if ((m = path.match(/^\/accounts\/(\d+)(?:\/(reading|units|price|close|reopen))?$/))) {
     const a = s.accounts.find(x => x.id === +m[1]); if (!a) return [404, { error: "Esa cuenta ya no existe." }];
@@ -394,8 +413,22 @@ function route(s, method, url, body) {
     return [204];
   }
   if (path === "/direct-debits" && method === "GET") return [200, s.debits ?? []];
+  if ((m = path.match(/^\/direct-debits(?:\/(\d+))?$/)) && (method === "POST" || method === "PUT")) {
+    const list = (s.debits ??= []);
+    const old = list.find(d => d.id === +m[1]);
+    if (method === "PUT" && !old) return [404, { error: "Esa domiciliación no existe." }];
+    if ((body.active || old?.account_id !== body.account_id) && !openMoney(s, body.account_id)) {
+      return [400, { error: "Elige una cuenta abierta." }];
+    }
+    if (old) Object.assign(old, body);
+    else list.push({ ...body, id: Date.now() });
+    return [204];
+  }
   if (path === "/settings") return [200, { cards: s.cards.map((c, i) => ({ ...c, default: s.usual === undefined ? !i : c.last4 === s.usual })), rules: s.rules, password: true }];
   if (path === "/settings/cards") {
+    for (const p of s.payments) {
+      if (!cardRoutes.has(p)) cardRoutes.set(p, cardAccount(s, p.card_last4));
+    }
     if (!body.length) delete s.usual; else if (body.some(c => "default" in c)) s.usual = body.find(c => c.default)?.last4 ?? null;
     s.cards = body.map(c => ({ account_id: s.cards.find(x => x.last4 === c.last4)?.account_id ?? null, by_bill: false, ...c })); return [204]; }
   if (path === "/rules" && method === "PUT") { rule(s, body.merchant, body.category); return [204]; }

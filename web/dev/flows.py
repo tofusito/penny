@@ -1,5 +1,5 @@
 """Keyboard walkthrough and user flows against dev/server.mjs, made-up data only.
-Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|questions|review|hidden|rest|received|payroll|cobro|bill|balance|blockers|house|default|consumir]
+Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|questions|review|hidden|rest|received|payroll|cobro|bill|balance|blockers|house|default|consumir|methods]
 The parts can run at the same time, each with its own server."""
 import sys, re
 from playwright.sync_api import sync_playwright
@@ -1325,7 +1325,92 @@ with sync_playwright() as p:
         check("both caps save separately", all(totals()["plan"]["caps"][k] == v for k, v in (("tomar", 4000), ("fuera", 12000))))
         ctx.close()
 
-    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll, "default": default, "cobro": cobro, "house": house, "consumir": consumir}
+    def methods():
+        # One method in the form, one actual route, including after a card moves.
+        ctx, page = open_page("/?s=normal#/mes", 390)
+        get = lambda path: page.request.get(base + "/api" + path).json()
+        accounts = get("/networth?days=1")["accounts"]
+        bank = next(a for a in accounts if a["name"] == "Banco del día a día")
+        other = next(a for a in accounts if a["name"] == "Ahorro para el verano")
+        month = page.evaluate("new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Madrid' }).format(new Date()).slice(0, 7)")
+        shop = "Café de prueba bancaria"
+        d = page.locator("dialog").last
+        page.get_by_role("button", name="Añadir pago").first.click(); settle(page)
+        method = d.locator("select[name=card]")
+        check("the default card remains selected and bank accounts are grouped",
+              method.input_value() == "1111" and method.locator('optgroup[label="Cuentas bancarias"]').count() == 1
+              and not any("Cuenta antigua" in label for label in method.locator("option").all_text_contents()))
+        method.select_option(label=bank["name"])
+        d.locator("input[name=amount]").fill("3,25")
+        d.get_by_label("Comercio", exact=True).fill(shop)
+        d.get_by_role("button", name="Súper", exact=True).click()
+        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/api/payments")) as sent:
+            d.get_by_role("button", name="Añadir pago", exact=True).click()
+        body = sent.value.post_data_json
+        check("a charge sends only the selected account", body["account_id"] == bank["id"] and body["card_last4"] is None)
+        settle(page)
+
+        page.goto(base + "/#/historial"); settle(page)
+        pick = page.get_by_label("Método de pago", exact=True)
+        pick.select_option(label=bank["name"]); settle(page)
+        check("history reads monthly movements for the account",
+              "GET /accounts/" + str(bank["id"]) + "/movements?month=" + month in page.requests
+              and page.locator(".row", has_text=shop).count() == 1)
+        page.get_by_label("Categoría", exact=True).select_option("super")
+        page.get_by_role("searchbox").fill(shop); settle(page)
+        check("category and search narrow the account filter", page.locator(".row").count() == 1)
+        row = page.locator(".row", has_text=shop)
+        row.click()
+        d.get_by_role("button", name="Editar", exact=True).click(); settle(page)
+        check("editing reselects the original account", method.input_value() == f"account:{bank['id']}")
+        method.select_option(label="Virtual, 2222")
+        with page.expect_request(lambda r: r.method == "PUT" and "/api/payments/" in r.url) as sent:
+            d.get_by_role("button", name="Guardar cambios").click()
+        body = sent.value.post_data_json
+        check("a switch to card explicitly clears the account", body["account_id"] is None and body["card_last4"] == "2222")
+        settle(page)
+        check("the edited charge leaves the account results", row.count() == 0)
+        pick.select_option(label="Virtual, 2222"); settle(page)
+        row.click(); d.get_by_role("button", name="Editar", exact=True).click(); settle(page)
+        method.select_option(label="Efectivo")
+        with page.expect_request(lambda r: r.method == "PUT" and "/api/payments/" in r.url) as sent:
+            d.get_by_role("button", name="Guardar cambios").click()
+        body = sent.value.post_data_json
+        check("cash explicitly clears both fields", body["account_id"] is None and body["card_last4"] is None)
+        settle(page)
+        page.get_by_role("button", name="Quitar filtros").click(); settle(page)
+
+        cards = get("/settings")["cards"]
+        original = get(f"/accounts/{bank['id']}/movements?month={month}")
+        charged = next(p for p in original if p["card_last4"] == "1111")
+        cards = [{**c, "account_id": other["id"]} if c["last4"] == "1111" else c for c in cards]
+        check("test card moves", page.request.put(base + "/api/settings/cards", data=cards).ok)
+        pick.select_option(label=bank["name"]); settle(page)
+        check("historical card payment is still in the original account", page.locator(".row", has_text=charged["merchant"]).count() == 1)
+        pick.select_option(label=other["name"]); settle(page)
+        check("historical card payment is absent from the new account", page.locator(".row", has_text=charged["merchant"]).count() == 0)
+
+        page.goto(base + "/#/ahorro"); settle(page)
+        page.locator("button.account", has_text=bank["name"]).click()
+        d.locator("summary", has_text="Domiciliaciones").click()
+        d.get_by_role("button", name="Añadir domiciliación").click()
+        d.get_by_label("Comercio").fill("Recibo ficticio")
+        d.get_by_label("Categoría").select_option("casa")
+        d.get_by_label("Día del mes").fill("10")
+        d.get_by_label("Cuenta bancaria").select_option(label=other["name"])
+        d.get_by_role("button", name="Guardar domiciliación").click(); settle(page)
+        page.reload(); settle(page)
+        page.locator("button.account", has_text=other["name"]).click()
+        d.locator("summary", has_text="Domiciliaciones").click()
+        d.get_by_role("button", name=re.compile("^Recibo ficticio")).click()
+        check("the recurrent charge opens with its saved account", d.get_by_label("Cuenta bancaria").input_value() == str(other["id"]))
+        d.get_by_label("Cuenta bancaria").select_option(label=bank["name"])
+        d.get_by_role("button", name="Guardar domiciliación").click(); settle(page)
+        debit = next(d for d in get("/direct-debits") if d["merchant"] == "Recibo ficticio")
+        check("a recurrent charge can be moved to another cash account", debit["account_id"] == bank["id"])
+        ctx.close()
+
+    parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll, "default": default, "cobro": cobro, "house": house, "consumir": consumir, "methods": methods}
     for name in sys.argv[2:] or parts: parts[name]()
     browser.close()
 

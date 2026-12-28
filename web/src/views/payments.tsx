@@ -182,13 +182,23 @@ export function PaymentSheet({
         )}
         {!received(p) && (
           <>
-            <dt>Tarjeta</dt>
-            <dd>{p.card_last4 ? `Acabada en ${p.card_last4}` : inCash(p) ? "Ninguna, en efectivo" : "Sin tarjeta"}</dd>
+            <dt>Método de pago</dt>
+            <dd>
+              {p.card_last4 ? (
+                `Tarjeta acabada en ${p.card_last4}`
+              ) : p.account_id !== null ? (
+                <AccountName ctx={ctx} id={p.account_id} />
+              ) : inCash(p) ? (
+                "Efectivo"
+              ) : (
+                "Sin tarjeta"
+              )}
+            </dd>
           </>
         )}
-        {p.account_id !== null && (
+        {received(p) && p.account_id !== null && (
           <>
-            <dt>{received(p) ? "Entró en" : "Cuenta"}</dt>
+            <dt>Entró en</dt>
             <dd>
               <AccountName ctx={ctx} id={p.account_id} />
             </dd>

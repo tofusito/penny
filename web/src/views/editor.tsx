@@ -2,11 +2,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { Art, Icon } from "../art";
-import type { Card, Category, Kind, Payment, PaymentEdit, Settings, Year } from "../contract";
+import type { Card, Category, Kind, NetWorth, Payment, PaymentEdit, Settings, Year } from "../contract";
 import { asText, billCard, CATEGORIES, cents, hidden, NAME, received, time, today, usualCard } from "../format";
 import { fly } from "../flights";
 import { Sheet } from "../layers";
 import { Failure, Form, Loading, useLoad, Revealed, type Ctx } from "../ui";
+import { accountMethod, accountOfMethod, BankOptions } from "./paymentMethods";
 import type { DirectCharge } from "./payments";
 import { AccountField, PurchasePicker, type Paid } from "./received";
 
@@ -200,19 +201,17 @@ function Fields({
   const [out, setOut] = useState<Kind>(p && !came(p) ? p.kind : "purchase");
   const [into, setInto] = useState<Kind | null>(purchase ? "payback" : p && came(p) ? p.kind : null);
   const [of, setOf] = useState<Paid>(purchase ?? p?.purchase ?? null);
-  // Also the usual one while a notice still asks which card it was.
-  const [card, setCard] = useState(
-    (charge
-      ? null
-      : bill
-        ? billCard(cards, bill.last4)
-        : p && !p.issues.includes("card")
-          ? p.card_last4
-          : usualCard(cards)) ?? "",
-  );
+  const [method, setMethod] = useState(() => {
+    if (charge) return "";
+    if (bill) return billCard(cards, bill.last4) ?? "";
+    if (p && !p.card_last4 && p.account_id !== null && !received(p)) return accountMethod(p.account_id);
+    return p?.card_last4 ?? (p && !p.issues.includes("card") ? "" : (usualCard(cards) ?? ""));
+  });
   const [at, setAt] = useState(p ? time(p.occurred_at) : purchase || bill || charge ? now() : "");
   const kind = arrives ? into : out,
     arrived = kind !== null && received({ kind });
+  const bank = kind === "purchase" || kind === "refund";
+  const selectedMethod = !bank && accountOfMethod(method) !== null ? "" : method;
   const currencies = CURRENCIES.includes(currency) ? CURRENCIES : [...CURRENCIES, currency];
   const turn = (v: boolean) => {
     setArrives(v);
@@ -247,20 +246,23 @@ function Fields({
       if (mine_cents === null) throw new Error("Escribe tu parte en euros");
       if (eur_cents !== null && mine_cents > eur_cents) throw new Error("Tu parte no puede ser mayor que el total");
     }
+    const method = text("card"),
+      bankId = accountOfMethod(method),
+      atTime = text("time") || (!p && bankId !== null && text("date") === today() ? now() : "");
     const body: PaymentEdit = {
-      occurred_at: text("time") ? `${text("date")}T${text("time")}:00` : text("date"),
+      occurred_at: atTime ? `${text("date")}T${atTime}:00` : text("date"),
       merchant: text("merchant"),
       kind,
       amount_cents,
       currency,
       eur_cents,
       mine_cents,
-      card_last4: text("card") || null,
+      card_last4: bankId === null ? method || null : null,
       category: (text("category") || null) as Category | null,
       note: text("note"),
       remember: f.has("remember"),
       purchase_id: kind === "payback" ? of!.id : null,
-      account_id: charge?.account.id ?? (+text("account") || null),
+      account_id: charge?.account.id ?? (arrived ? +text("account") || null : bankId),
     };
     await api(p ? "PUT" : "POST", p ? `/payments/${p.id}` : "/payments", body);
     const draft = document.querySelector<HTMLElement>("dialog .draft");
@@ -268,8 +270,6 @@ function Fields({
     onClose();
     ctx.changed({ text: p ? "Cambios guardados" : arrives ? "Cobro añadido" : "Pago añadido" });
   }
-  const usable = cards.filter(c => !c.archived || c.last4 === p?.card_last4);
-  const unknownCard = p?.card_last4 && !usable.some(c => c.last4 === p.card_last4);
   const name = (
     <label>
       {kind === "payback" ? "Quién te paga (opcional)" : kind === "income" ? "De qué es" : "Comercio"}
@@ -318,18 +318,15 @@ function Fields({
     </label>
   );
   const paidWith = !arrived && !charge && (
-    <label>
-      Tarjeta
-      <select name="card" value={card} onChange={e => setCard(e.target.value)}>
-        {usable.map(c => (
-          <option key={c.last4} value={c.last4}>
-            {c.name}, {c.last4}
-          </option>
-        ))}
-        {unknownCard && <option value={p.card_last4!}>No seguida, {p.card_last4}</option>}
-        <option value="">Sin tarjeta</option>
-      </select>
-    </label>
+    <PaymentMethod
+      ctx={ctx}
+      cards={cards}
+      previousCard={p?.card_last4}
+      previousAccount={p?.account_id}
+      allowBank={bank}
+      value={selectedMethod}
+      onChange={setMethod}
+    />
   );
   const rest: ReactNode = (
     <>
@@ -359,9 +356,7 @@ function Fields({
           )}
         </>
       )}
-      {!charge && (arrived || (!card && (arrives || kind === "purchase"))) && (
-        <AccountField ctx={ctx} value={p?.account_id ?? null} outgoing={!arrives} />
-      )}
+      {arrived && !charge && <AccountField ctx={ctx} value={p?.account_id ?? null} />}
       <label>
         Nota
         <textarea name="note" rows={2} maxLength={500} defaultValue={p?.note ?? ""} />
@@ -471,5 +466,63 @@ function Fields({
         )
       )}
     </Form>
+  );
+}
+
+function PaymentMethod({
+  ctx,
+  cards,
+  previousCard,
+  previousAccount,
+  allowBank,
+  value,
+  onChange,
+}: {
+  ctx: Ctx;
+  cards: Card[];
+  previousCard?: string | null;
+  previousAccount?: number | null;
+  allowBank: boolean;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { data, error, reload } = useLoad(ctx, String(allowBank), () =>
+    allowBank ? api<NetWorth>("GET", "/networth?days=1") : Promise.resolve(null),
+  );
+  const usable = cards.filter(c => !c.archived || c.last4 === previousCard);
+  const accounts = (data?.accounts ?? []).filter(a => a.money && (!a.closed || a.id === previousAccount));
+  const historicalAccount = previousAccount ?? accountOfMethod(value);
+  return (
+    <div className="stack">
+      <label>
+        Método de pago
+        <select name="card" value={value} onChange={e => onChange(e.target.value)}>
+          {usable.map(c => (
+            <option key={c.last4} value={c.last4}>
+              {c.name}, {c.last4}
+              {c.archived ? " (caducada)" : ""}
+            </option>
+          ))}
+          {previousCard && !usable.some(c => c.last4 === previousCard) && (
+            <option value={previousCard}>No seguida, {previousCard}</option>
+          )}
+          {allowBank && <BankOptions accounts={accounts} keep={historicalAccount} />}
+          <option value="">{allowBank ? "Efectivo" : "Sin tarjeta"}</option>
+        </select>
+        {allowBank && !data && !error && (
+          <span className="meta" role="status">
+            Cargando cuentas…
+          </span>
+        )}
+      </label>
+      {allowBank && error && (
+        <div className="notice bad" role="alert">
+          <p>No se han podido cargar las cuentas.</p>
+          <button type="button" className="btn" onClick={reload}>
+            Reintentar
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

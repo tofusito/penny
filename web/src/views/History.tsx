@@ -1,12 +1,39 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Art, Icon } from "../art";
-import type { Category, Payment } from "../contract";
+import type { Category, NetWorth, Payment, Settings } from "../contract";
 import { CATEGORIES, dayTitle, monthTitle, NAME, shiftMonth, today } from "../format";
 import { Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
+import { accountOfMethod, BankOptions } from "./paymentMethods";
 import { Row, type Opened } from "./payments";
 
 type Page = { items: Payment[]; next: string | null };
+
+async function readHistory(
+  query: string,
+  method: string,
+  month: string,
+  narrow: boolean,
+  before: string | null = null,
+) {
+  const account = accountOfMethod(method);
+  const movements =
+    account === null ? null : await api<Payment[]>("GET", `/accounts/${account}/movements?month=${month}`);
+  if (movements && (!narrow || !movements.length)) return { items: movements, next: null };
+  const ids = movements && new Set(movements.map(p => p.id));
+  let next = before;
+  for (;;) {
+    const suffix = next ? `&before=${encodeURIComponent(next)}` : "";
+    const page = await api<Page>("GET", `/payments?${query}${suffix}`);
+    const items = ids
+      ? page.items.filter(p => ids.has(p.id))
+      : method
+        ? page.items.filter(p => p.card_last4 === method)
+        : page.items;
+    next = page.next;
+    if (items.length || !next) return { items, next };
+  }
+}
 
 export function History({ ctx, search, setOpen }: { ctx: Ctx; search: string; setOpen: (o: Opened) => void }) {
   const [text, setText] = useState(search);
@@ -14,14 +41,22 @@ export function History({ ctx, search, setOpen }: { ctx: Ctx; search: string; se
   const [month, setMonth] = useState("");
   const [category, setCategory] = useState<Category | "">("");
   const [came, setCame] = useState(false);
+  const [method, setMethod] = useState("");
+  const settings = useLoad(ctx, "settings", () => api<Settings>("GET", "/settings"));
+  const worth = useLoad(ctx, "bank-accounts", () => api<NetWorth>("GET", "/networth?days=1"));
+  const account = accountOfMethod(method);
+  const current = today().slice(0, 7);
+  const chosenMonth = month || (account !== null ? current : "");
   useEffect(() => {
     const t = setTimeout(() => setQ(text.trim()), 250);
     return () => clearTimeout(t);
   }, [text]);
-  const query = `q=${encodeURIComponent(q)}&month=${month}&category=${category}&flow=${came ? "in" : ""}`;
-  const first = useLoad(ctx, query, () => api<Page>("GET", `/payments?${query}`));
+  const query = `q=${encodeURIComponent(q)}&month=${chosenMonth}&category=${category}&flow=${came ? "in" : ""}`;
+  const key = `${query}|${method}`;
+  const narrow = Boolean(q || category || came);
+  const first = useLoad(ctx, key, () => readHistory(query, method, chosenMonth, narrow));
   const [more, setMore] = useState<{
-    query: string;
+    key: string;
     items: Payment[];
     next: string | null;
     busy?: boolean;
@@ -29,18 +64,20 @@ export function History({ ctx, search, setOpen }: { ctx: Ctx; search: string; se
   } | null>(null);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- fresh first page drops the extra pages
   useEffect(() => setMore(null), [first.data]);
-  const items = [...(first.data?.items ?? []), ...(more?.items ?? [])];
-  const next = more ? more.next : (first.data?.next ?? null);
+  const extra = more?.key === key ? more : null;
+  const items = first.stale ? [] : [...(first.data?.items ?? []), ...(extra?.items ?? [])];
+  const next = first.stale ? null : extra ? extra.next : (first.data?.next ?? null);
   const loadMore = async () => {
-    if (!next || more?.busy) return;
-    const have = more?.items ?? [];
-    setMore({ query, items: have, next, busy: true });
+    if (!next || extra?.busy) return;
+    const have = extra?.items ?? [];
+    const loading = { key, items: have, next, busy: true };
+    setMore(loading);
     try {
-      const page = await api<Page>("GET", `/payments?${query}&before=${encodeURIComponent(next)}`);
-      setMore(m => (m?.query === query ? { query, items: [...have, ...page.items], next: page.next } : m));
+      const page = await readHistory(query, method, chosenMonth, narrow, next);
+      setMore(m => (m === loading ? { key, items: [...have, ...page.items], next: page.next } : m));
     } catch (e) {
       const error = ctx.fail(e);
-      setMore(m => (m?.query === query ? { query, items: have, next, error } : m));
+      setMore(m => (m === loading ? { key, items: have, next, error } : m));
     }
   };
   const days = new Map<string, Payment[]>();
@@ -48,8 +85,8 @@ export function History({ ctx, search, setOpen }: { ctx: Ctx; search: string; se
     const d = p.occurred_at.slice(0, 10);
     days.set(d, [...(days.get(d) ?? []), p]);
   }
-  const months = Array.from({ length: 24 }, (_, i) => shiftMonth(today().slice(0, 7), -i));
-  const filtered = q || month || category || came;
+  const months = Array.from({ length: 24 }, (_, i) => shiftMonth(current, -i));
+  const filtered = q || month || category || came || method;
   return (
     <>
       <div className="filters" role="search">
@@ -63,8 +100,8 @@ export function History({ ctx, search, setOpen }: { ctx: Ctx; search: string; se
             onChange={e => setText(e.target.value)}
           />
         </label>
-        <select aria-label="Mes" value={month} onChange={e => setMonth(e.target.value)}>
-          <option value="">Meses</option>
+        <select aria-label="Mes" value={chosenMonth} onChange={e => setMonth(e.target.value)}>
+          {account === null && <option value="">Meses</option>}
           {months.map(m => (
             <option key={m} value={m}>
               {monthTitle(m)}
@@ -79,6 +116,16 @@ export function History({ ctx, search, setOpen }: { ctx: Ctx; search: string; se
             </option>
           ))}
         </select>
+        <select aria-label="Método de pago" value={method} onChange={e => setMethod(e.target.value)}>
+          <option value="">Cualquier método</option>
+          {settings.data?.cards.map(c => (
+            <option key={c.last4} value={c.last4}>
+              {c.name}, {c.last4}
+              {c.archived ? " (caducada)" : ""}
+            </option>
+          ))}
+          <BankOptions accounts={(worth.data?.accounts ?? []).filter(a => a.money)} keep={account} />
+        </select>
         <div className="seg" role="group" aria-label="Qué pagos ver">
           {[false, true].map(v => (
             <button key={String(v)} aria-pressed={came === v} onClick={() => setCame(v)}>
@@ -87,12 +134,14 @@ export function History({ ctx, search, setOpen }: { ctx: Ctx; search: string; se
           ))}
         </div>
       </div>
+      {settings.error && <Failure text={settings.error} retry={settings.reload} />}
+      {worth.error && <Failure text={worth.error} retry={worth.reload} />}
       {first.error && <Failure text={first.error} retry={first.reload} />}
-      {!first.data ? (
+      {!first.data || first.stale ? (
         !first.error && <Loading />
       ) : (
-        <div className={"month" + (first.stale ? " stale" : "")} aria-busy={first.stale}>
-          {!items.length && !first.stale && (
+        <div className="month">
+          {!items.length && (
             <Empty art={<Art of="none" />} title={filtered ? "Nada coincide" : "Aún no hay pagos"}>
               {filtered ? (
                 <button
@@ -103,6 +152,7 @@ export function History({ ctx, search, setOpen }: { ctx: Ctx; search: string; se
                     setMonth("");
                     setCategory("");
                     setCame(false);
+                    setMethod("");
                   }}
                 >
                   Quitar filtros
@@ -124,14 +174,14 @@ export function History({ ctx, search, setOpen }: { ctx: Ctx; search: string; se
               </ul>
             </section>
           ))}
-          {more?.error && (
+          {extra?.error && (
             <p className="form-error" role="alert">
-              {more.error}
+              {extra.error}
             </p>
           )}
           {next && (
-            <button className="btn more" aria-disabled={more?.busy} onClick={loadMore}>
-              {more?.busy ? "Cargando" : "Ver pagos anteriores"}
+            <button className="btn more" aria-disabled={extra?.busy} onClick={loadMore}>
+              {extra?.busy ? "Cargando" : "Ver pagos anteriores"}
             </button>
           )}
         </div>
