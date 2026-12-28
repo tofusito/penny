@@ -123,7 +123,8 @@ type WalletProps = {
   cents: number | null;
   sub?: ReactNode;
   /** What the account holds now, on a line of its own. */
-  balance?: { name: string; cents: number } | null;
+  balance?: { label: string; cents: number } | null;
+  personal?: { budget: string | null; income?: { label: string; open: () => void } };
   /** From 0 to 1, along the seam. Null: nothing is drawn. */
   progress?: number | null;
   over?: boolean;
@@ -138,6 +139,7 @@ export function Wallet({
   cents,
   sub,
   balance,
+  personal,
   progress = null,
   over,
   slips = [],
@@ -231,7 +233,7 @@ export function Wallet({
       )}
       <div className="layer l2">
         {opens && !out && <button className="mouth" tabIndex={-1} aria-hidden="true" onClick={toggle} />}
-        <div className="front">
+        <div className={personal ? "front front-personal" : "front"}>
           <p className="front-label">{label}</p>
           {cents === null ? <span className="amount" /> : <Amount cents={cents} />}
           <span className="seam" aria-hidden="true">
@@ -240,10 +242,18 @@ export function Wallet({
             )}
           </span>
           {sub && <p className="front-sub">{sub}</p>}
+          {personal?.budget && <p className="front-budget">{personal.budget}</p>}
           {balance && (
             <p className="front-balance">
-              <span>Saldo en {balance.name}</span> <b>{eur(balance.cents)}</b>
+              <span>{balance.label}</span> <b>{eur(balance.cents)}</b>
             </p>
+          )}
+          {personal?.income && (
+            <button type="button" className="front-income" aria-haspopup="dialog" onClick={personal.income.open}>
+              <span>Ingresos extra</span>
+              <b>{personal.income.label}</b>
+              <span aria-hidden="true">›</span>
+            </button>
           )}
           {opens && (
             <button

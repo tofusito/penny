@@ -413,6 +413,55 @@ html:not(.seen) .hero ~ .board {
 .front:has(.front-sub + .front-balance) .amount {
   margin-bottom: 12px;
 }
+.front-personal {
+  height: 236px;
+  padding-top: 27px;
+  padding-bottom: 10px;
+}
+.front-personal .front-label {
+  font-size: 14px;
+}
+.front-personal .amount,
+.front-personal .amount > span[aria-hidden] {
+  height: 52px;
+  line-height: 52px;
+}
+.front-personal .amount {
+  margin: 4px 0 6px;
+}
+.front-budget {
+  margin-top: 5px;
+  color: var(--wallet-mut);
+  font-size: 13px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.front-personal .front-balance {
+  margin-top: 7px;
+  font-size: 14px;
+}
+.front-income {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  gap: 6px;
+  align-items: center;
+  text-align: left;
+  color: #b7f4cb;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.front-income b {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+.front-income:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+  border-radius: 6px;
+}
 .over .front-balance {
   color: #ffd9e0;
 }

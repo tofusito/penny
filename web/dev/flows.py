@@ -1414,19 +1414,29 @@ with sync_playwright() as p:
         for width, scheme in ((320, "dark"), (390, "light"), (1440, "dark")):
             ctx, page = open_page("/?s=normal#/mes", width, color_scheme=scheme, reduced_motion="reduce")
             state = "personal"
-            totals = {"budget_cents": 42000, "spent_cents": 7350, "left_cents": 34650, "previous_cents": 5100,
+            totals = {"account_id": 2, "income_cents": 4600, "income_payment_ids": [55001, 55002],
+                      "budget_cents": 42000, "spent_cents": 7350, "left_cents": 34650, "previous_cents": 5100,
                       "bills_spent_cents": 17725, "bills_budget_cents": 16000}
 
             def inject(route):
                 original = route.fetch()
                 month = original.json()
-                month.update(spent_cents=88888, previous_cents=12300, allowance_cents=92000, left_cents=3112)
-                if state == "personal":
-                    month["personal"] = totals
-                elif state == "negative":
-                    month["personal"] = {**totals, "left_cents": -850, "spent_cents": 42850}
-                elif state == "unknown-budget":
-                    month["personal"] = {**totals, "budget_cents": None, "left_cents": None, "bills_spent_cents": None}
+                month.update(spent_cents=88888, previous_cents=12300, allowance_cents=92000, left_cents=3112, income_cents=9999)
+                month.pop("personal", None)
+                if state in ("personal", "over", "unknown-budget"):
+                    month["personal"] = totals if state == "personal" else {
+                        **totals, **({"spent_cents": 42850, "left_cents": -850, "income_cents": 0, "income_payment_ids": []}
+                                     if state == "over" else {"budget_cents": None, "left_cents": None, "bills_spent_cents": None})
+                    }
+                    if month["payments"]:
+                        sample = month["payments"][0]
+                        for id_, merchant, cents_, account_id in (
+                            (55001, "Venta de prueba", 3000, 2), (55002, "Regalo de prueba", 1600, 2),
+                            (55003, "Ingreso de otra cuenta", 5399, 1),
+                        ):
+                            month["payments"].append(dict(sample, id=id_, kind="income", merchant=merchant,
+                                account_id=account_id, card_last4=None, amount_cents=cents_, eur_cents=cents_, currency="EUR",
+                                mine_cents=None, back_cents=0, purchase=None, own_cents=None, issues=[], excluded=None))
                 elif state == "unidentified":
                     month["personal"] = None
                 route.fulfill(response=original, json=month)
@@ -1439,37 +1449,54 @@ with sync_playwright() as p:
 
             page.route("**/api/month/*", inject)
             page.reload(); settle(page)
-            facts = page.get_by_role("region", name="Presupuesto y facturas")
+            facts = page.get_by_role("region", name="Comparativa y facturas")
             copy = facts.inner_text().replace("\xa0", " ")
-            check(f"{width} personal available and spend use the API figures",
-                  "Disponible · Revolut Personal" in hero() and "346,50" in hero() and "73,50" in hero()
-                  and "888,88" not in main() and "31,12" not in hero(), hero())
-            check(f"{width} budget, comparison and bills are distinct",
-                  all(w in copy for w in ("Presupuesto personal", "420,00", "22,50", "Facturas · Cuenta Nómina", "177,25", "160,00")), copy)
-            check(f"{width} categories and payments name their scope",
-                  page.get_by_role("heading", name="Gasto total por categoría").count() == 1
-                  and page.get_by_role("heading", name="Últimos pagos de todos los métodos").count() == 1)
-            check(f"{width} the actual balance remains separate", page.locator(".front-balance").count() == 1)
+            check(f"{width} spending leads, using the supplied budget including extra income",
+                  all(w in hero() for w in ("Gastado este mes", "Revolut Personal", "73,50", "18 %", "420,00"))
+                  and "346,50" not in hero() and "888,88" not in main() and "Han entrado 99,99" not in main(), hero())
+            check(f"{width} comparison and bills stay separate",
+                  all(w in copy for w in ("22,50", "Facturas · Cuenta Nómina", "177,25", "160,00")) and "420,00" not in copy, copy)
+            accounts = page.request.get(base + "/api/networth?days=1").json()["accounts"]
+            expected = next(a["value_cents"] for a in accounts if a["id"] == totals["account_id"])
+            balance = page.locator(".front-balance")
+            shown = int(re.sub(r"[^0-9-]", "", balance.locator("b").inner_text().replace("−", "-")))
+            check(f"{width} the balance is for the API account, not the first card or the budget",
+                  "Te queda en Revolut" in balance.inner_text() and shown == expected and shown != totals["left_cents"])
+            income = page.get_by_role("button", name=re.compile("^Ingresos extra"))
+            check(f"{width} extra income is visible in the card",
+                  "+46,00" in income.inner_text() and income.evaluate("e => e.getBoundingClientRect().bottom <= e.closest('.front').getBoundingClientRect().bottom"))
+            income.focus(); page.keyboard.press("Enter"); settle(page)
+            sheet = page.get_by_role("dialog", name="Ingresos extra")
+            check(f"{width} income detail uses the explicit payment ids",
+                  "Venta de prueba" in sheet.inner_text() and "Regalo de prueba" in sheet.inner_text()
+                  and "Ingreso de otra cuenta" not in sheet.inner_text() and sheet.locator(".row").count() == 2)
+            page.keyboard.press("Escape"); settle(page)
+            check(f"{width} closing restores focus to extra income", income.evaluate("e => e === document.activeElement"))
             check(f"{width} no horizontal overflow", page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
             page.get_by_role("button", name="Ocultar cifras").click(); settle(page)
-            check(f"{width} hidden mode masks personal figures and suppresses comparison and balance",
-                  not any(n in main() for n in ("346,50", "73,50", "420,00", "177,25", "160,00", "22,50"))
-                  and "Gasto personal ·" not in main() and page.locator(".front-balance").count() == 0
-                  and page.locator(".seam > span").count() == 0)
+            check(f"{width} hidden mode masks income, spending, percentage and balance",
+                  not any(n in main() for n in ("73,50", "420,00", "177,25", "160,00", "22,50", "46,00"))
+                  and "consumido" not in hero() and balance.count() == 0 and page.locator(".seam > span").count() == 0)
+            income.click(); settle(page)
+            hidden_amounts = sheet.locator(".row-money").all_inner_texts()
+            check(f"{width} hidden mode also masks detail amounts",
+                  len(hidden_amounts) == 2 and all("••••" in t for t in hidden_amounts))
+            page.keyboard.press("Escape"); settle(page)
             page.evaluate("localStorage.removeItem('hide-figures')")
-            state = "negative"
+            state = "over"
             page.reload(); settle(page)
-            check(f"{width} the available figure keeps its minus sign", "−8,50" in hero(), hero())
+            check(f"{width} overspending keeps the wallet blue and removes the empty income action",
+                  "102 %" in hero() and income.count() == 0 and page.locator(".wallet-box.over").count() == 0)
             state = "unknown-budget"
             page.get_by_role("button", name="Mes anterior").click(); settle(page)
-            check(f"{width} no imaginary available amount or balance",
-                  "Gastado · Revolut Personal" in hero() and "Sin fijar" in main()
-                  and "Sin datos de gasto en facturas" in main() and page.locator(".front-balance").count() == 0)
+            check(f"{width} the past shows no current balance or invented budget",
+                  "Gastado en el mes" in hero() and "Sin presupuesto personal" in hero()
+                  and "Sin datos de gasto en facturas" in main() and balance.count() == 0)
             for fallback in ("unidentified", "legacy"):
                 state = fallback
                 page.reload(); settle(page)
                 check(f"{width} {fallback} shows a labelled global fallback",
-                      "total" in hero() and "31,12" in hero() and facts.count() == 0, hero())
+                      "total" in hero() and "31,12" in hero() and facts.count() == 0 and income.count() == 0, hero())
             ctx.close()
 
     parts = {"start": start, "questions": questions, "review": review_and_setup, "hidden": hidden, "rest": rest, "received": received, "bill": bill, "balance": balance, "blockers": blockers, "payroll": payroll, "default": default, "cobro": cobro, "house": house, "consumir": consumir, "methods": methods, "personal-month": personal_month}

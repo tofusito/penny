@@ -4,7 +4,7 @@ import { Art, Coin, Icon } from "../art";
 import type { Category, Month, NetWorth, Payment, PersonalMonth, Settings } from "../contract";
 import { byMoney, cap, eur, hidden, monthName, NAME, shiftMonth, today } from "../format";
 import { Page, Wallet } from "../frame";
-import { useRoomy } from "../layers";
+import { Sheet, useRoomy } from "../layers";
 import { Empty, Failure, Loading, useLoad, type Ctx } from "../ui";
 import { isOver } from "./Bubbles";
 import { cardSlip, CardSheet } from "./cards";
@@ -67,18 +67,27 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
   const personal = view === "mes" ? m?.personal : null;
   const settings = useLoad(ctx, "settings", () => api<Settings>("GET", "/settings"));
   const [shown, setShown] = useState<string | null>(null);
+  const [incomeMonth, setIncomeMonth] = useState<string | null>(null);
   const cards = settings.data?.cards ?? [],
     card = cards.find(c => c.last4 === shown),
     pocket = view === "historial" ? null : asPocket(sub);
   const see = (p: Payment) => setOpen({ mode: "view", p });
   const worth = useLoad(ctx, "networth-wallet", () => api<NetWorth>("GET", "/networth?days=1"));
-  // The account behind the first debit card. Only for the month in course: a past one has no balance of its own.
-  const main = cards.find(c => !c.archived && c.type === "debit" && c.account_id !== null),
-    account = worth.data?.accounts.find(a => a.id === main?.account_id && a.money && !a.closed);
+  const main = cards.find(c => !c.archived && c.type === "debit" && c.account_id !== null);
+  const accountId = personal ? personal.account_id : main?.account_id;
+  const account = worth.data?.accounts.find(a => a.id === accountId && a.money && !a.closed);
   const now = month === today().slice(0, 7) && !hidden();
-  const balance = now && main && account ? { name: main.name, cents: account.value_cents } : null;
+  const balance =
+    now && account
+      ? {
+          label: personal ? "Te queda en Revolut" : `Saldo en ${main?.name ?? account.name}`,
+          cents: account.value_cents,
+        }
+      : null;
   const waiting = now && ((!settings.data && !settings.error) || (!!main && !worth.data && !worth.error));
-  const wallet = personal ? personalPurse(personal, balance) : purse(m, month, balance, waiting, view === "mes"),
+  const wallet = personal
+      ? personalPurse(personal, balance, month === m?.today.slice(0, 7), () => setIncomeMonth(month))
+      : purse(m, month, balance, waiting, view === "mes"),
     slips = m
       ? cards
           .filter(c => !c.archived || m.payments.some(p => p.card_last4 === c.last4))
@@ -149,13 +158,16 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
         </>
       )}
       {m && pocket && <PocketSheet key={pocket} id={pocket} m={m} onClose={back} setOpen={setOpen} />}
+      {m && personal && personal.income_cents > 0 && incomeMonth === month && (
+        <ExtraIncome m={m} personal={personal} see={see} onClose={() => setIncomeMonth(null)} />
+      )}
       {m && card && <CardSheet m={m} card={card} onClose={() => setShown(null)} setOpen={setOpen} />}
     </Page>
   );
 }
 
 /** What is left of the salary if there is one; what has been spent otherwise, and always while figures are hidden. */
-type Balance = { name: string; cents: number } | null;
+type Balance = { label: string; cents: number } | null;
 function purse(
   m: Month | undefined,
   month: string,
@@ -196,17 +208,58 @@ function purse(
           : `${eur(m.spent_cents)} gastados${global ? " en total" : ""}`,
   };
 }
-function personalPurse(personal: PersonalMonth, balance: Balance): Parameters<typeof Wallet>[0] {
-  const { budget_cents: budget, left_cents: left, spent_cents: spent } = personal;
-  if (hidden() || left === null) return { label: "Gastado · Revolut Personal", cents: spent, balance };
+function personalPurse(
+  personal: PersonalMonth,
+  balance: Balance,
+  current: boolean,
+  openIncome: () => void,
+): Parameters<typeof Wallet>[0] {
+  const { budget_cents: budget, income_cents: income, spent_cents: spent } = personal;
+  const progress = !hidden() && budget !== null && budget > 0 ? Math.max(0, spent / budget) : null;
   return {
-    label: "Disponible · Revolut Personal",
-    cents: left,
-    sub: `Gastado ${eur(spent)}`,
-    over: left < 0,
-    progress: budget !== null && budget > 0 ? spent / budget : null,
+    label: `Gastado ${current ? "este mes" : "en el mes"} · Revolut Personal`,
+    cents: spent,
+    progress,
     balance,
+    personal: {
+      budget: hidden()
+        ? null
+        : budget === null
+          ? "Sin presupuesto personal"
+          : progress === null
+            ? `Presupuesto ${eur(budget)}`
+            : `${progress.toLocaleString("es-ES", { style: "percent", maximumFractionDigits: 0 })} consumido de ${eur(budget)}`,
+      income: income > 0 ? { label: `+${eur(income)}`, open: openIncome } : undefined,
+    },
   };
+}
+
+function ExtraIncome({
+  m,
+  personal,
+  see,
+  onClose,
+}: {
+  m: Month;
+  personal: PersonalMonth;
+  see: (p: Payment) => void;
+  onClose: () => void;
+}) {
+  const ids = new Set(personal.income_payment_ids);
+  const payments = m.payments.filter(p => ids.has(p.id));
+  return (
+    <Sheet title="Ingresos extra" onClose={onClose}>
+      {payments.length ? (
+        <ul className="rows">
+          {payments.map(p => (
+            <Row key={p.id} p={p} date onOpen={see} />
+          ))}
+        </ul>
+      ) : (
+        <p className="meta">El desglose aún no está disponible.</p>
+      )}
+    </Sheet>
+  );
 }
 
 function compared(m: Month, figures: Pick<Month, "spent_cents" | "previous_cents"> = m) {
@@ -218,13 +271,7 @@ function compared(m: Month, figures: Pick<Month, "spent_cents" | "previous_cents
 
 function PersonalFigures({ personal, comparison }: { personal: PersonalMonth; comparison: string | null }) {
   return (
-    <section className="block" aria-label="Presupuesto y facturas">
-      <dl className="legend">
-        <div>
-          <dt>Presupuesto personal</dt>
-          <dd>{personal.budget_cents === null ? "Sin fijar" : eur(personal.budget_cents)}</dd>
-        </div>
-      </dl>
+    <section className="block" aria-label="Comparativa y facturas">
       {comparison && <p className="facts-line">Gasto personal · {comparison}</p>}
       <dl className="legend">
         <div>
@@ -438,9 +485,9 @@ function Overview({
           </li>
         </ul>
       )}
-      {((!m.personal && than) || m.income_cents > 0) && (
+      {!m.personal && (than || m.income_cents > 0) && (
         <div>
-          {!m.personal && than && <p className="facts-line">{than}</p>}
+          {than && <p className="facts-line">{than}</p>}
           {m.income_cents > 0 && <p className="facts-line in">Han entrado {eur(m.income_cents)} en total</p>}
         </div>
       )}

@@ -120,6 +120,10 @@ export type Due =
   | { key: string; kind: "payday"; month: string }
   | { key: string; kind: "bill"; month: string; last4: string; name: string };
 export interface PersonalMonth {
+  account_id: number;
+  income_cents: number;
+  income_payment_ids: number[];
+  /** Personal budget including extra income, or null until there is a base budget. */
   budget_cents: number | null;
   spent_cents: number;
   left_cents: number | null;

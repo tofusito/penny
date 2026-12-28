@@ -213,6 +213,9 @@ pub(crate) struct WebMonth {
 
 #[derive(Serialize)]
 struct PersonalMonth {
+    account_id: i64,
+    income_cents: i64,
+    income_payment_ids: Vec<i64>,
     budget_cents: Option<i64>,
     spent_cents: i64,
     left_cents: Option<i64>,
@@ -283,30 +286,41 @@ pub(crate) fn web_month(c: &Connection, today: Date, month: &str, password: bool
     let start = month_start(month)?;
     let all = listed(c)?;
     let (personal, bills) = personal_accounts(c)?;
-    let details = if let Some(account) = personal {
-        let budget = super::payroll::saved_payroll_left(c, month)?;
-        Some((
-            budget,
-            account_spending(&all, account, month),
-            spent_before(on_account(&all, account), today, start),
-            bills.map(|id| account_spending(&all, id, month)),
-        ))
+    let mut personal = if let Some(account_id) = personal {
+        let mut income_cents = 0;
+        let mut income_payment_ids = Vec::new();
+        for p in
+            on_account(&all, account_id).filter(|p| p.month() == month && p.kind == Kind::Income)
+        {
+            let received = p.verdict().received;
+            if received > 0 {
+                income_cents += received;
+                income_payment_ids.push(p.id);
+            }
+        }
+        Some(PersonalMonth {
+            account_id,
+            income_cents,
+            income_payment_ids,
+            budget_cents: super::payroll::saved_payroll_left(c, month)?,
+            spent_cents: account_spending(&all, account_id, month),
+            left_cents: None,
+            previous_cents: spent_before(on_account(&all, account_id), today, start),
+            bills_spent_cents: bills.map(|id| account_spending(&all, id, month)),
+            bills_budget_cents: 16_000,
+        })
     } else {
         None
     };
     let mut view = month_view(c, today, month, start, all)?;
     view.password = password;
-    let personal = details.map(|(budget, spent_cents, previous_cents, bills_spent_cents)| {
-        let budget_cents = budget.or(view.allowance_cents);
-        PersonalMonth {
-            budget_cents,
-            spent_cents,
-            left_cents: budget_cents.map(|budget| budget - spent_cents),
-            previous_cents,
-            bills_spent_cents,
-            bills_budget_cents: 16_000,
-        }
-    });
+    if let Some(p) = &mut personal {
+        p.budget_cents = p
+            .budget_cents
+            .or(view.allowance_cents)
+            .map(|base| base + p.income_cents);
+        p.left_cents = p.budget_cents.map(|budget| budget - p.spent_cents);
+    }
     Ok(WebMonth {
         month: view,
         personal,
