@@ -112,7 +112,7 @@ with sync_playwright() as p:
         m = get(f"/month/{NOW}")
         go(page, "mes")
         check("main figure is what the server says", euros(m["spent_cents"]) in page.locator(".hero").inner_text().replace("\xa0", " "), page.locator(".hero").inner_text())
-        check("what is left comes second", f"Te quedan {euros(m['left_cents'])}" in " ".join(page.locator(".front-label, .front .amount .sr").all_inner_texts()).replace("\xa0", " ") or m["left_cents"] < 0)
+        check("the demo labels the global remainder", m["personal"] is None and f"Te quedan · total {euros(m['left_cents'])}" in " ".join(page.locator(".front-label, .front .amount .sr").all_inner_texts()).replace("\xa0", " "))
         y = get("/year/2026")
         for view, whole in (("ano", y), ("ano/super", next(c for c in y["categories"] if c["category"] == "super"))):
             go(page, view)
