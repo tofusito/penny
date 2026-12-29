@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { Art, Icon } from "../art";
 import type { Card, Category, Kind, NetWorth, Payment, PaymentEdit, Settings, Year } from "../contract";
-import { asText, billCard, CATEGORIES, cents, hidden, NAME, received, time, today, usualCard } from "../format";
+import { asText, billCard, CATEGORIES, cents, eur, hidden, NAME, received, time, today, usualCard } from "../format";
 import { fly } from "../flights";
 import { Sheet } from "../layers";
 import { Failure, Form, Loading, useLoad, Revealed, type Ctx } from "../ui";
@@ -165,6 +165,24 @@ function Categories({ ctx, first }: { ctx: Ctx; first?: Category }) {
   );
 }
 
+type Split = "half" | "percent" | "euros";
+const SPLITS: [Split, string, string][] = [
+  ["half", "Mitad", "Mitad"],
+  ["percent", "%", "Porcentaje"],
+  ["euros", "€", "Euros"],
+];
+/** "33,3" to hundredths of a percent. Null when it is not between 0 and 100. */
+const percent = (text: string) => {
+  const t = text.replace(/[\s%]/g, "").replace(",", ".");
+  return /^\d{1,3}(\.\d{1,2})?$/.test(t) && +t <= 100 ? Math.round(+t * 100) : null;
+};
+/** The person's part in cents. An odd half cent is theirs. Null while something is missing. */
+function partOf(total: number | null, split: Split, rate: string, mine: string) {
+  if (split === "euros") return cents(mine);
+  const h = split === "half" ? 5000 : percent(rate);
+  return total === null || h === null ? null : Math.round((total * h) / 10000);
+}
+
 type FieldsProps = Amounts & {
   ctx: Ctx;
   p?: Payment;
@@ -198,6 +216,13 @@ function Fields({
 }: FieldsProps) {
   const [more, setMore] = useState(false);
   const [shared, setShared] = useState(p?.mine_cents != null);
+  // Only the euros are stored, so a saved part opens in euros.
+  const [split, setSplit] = useState<Split>(p?.mine_cents != null ? "euros" : "half");
+  const [rate, setRate] = useState("");
+  const [mine, setMine] = useState(asText(p?.mine_cents ?? null));
+  const [inEuros, setInEuros] = useState(asText(p?.eur_cents ?? null));
+  const total = cents(currency === "EUR" ? amount : inEuros),
+    part = partOf(total, split, rate, mine);
   const [out, setOut] = useState<Kind>(p && !came(p) ? p.kind : "purchase");
   const [into, setInto] = useState<Kind | null>(purchase ? "payback" : p && came(p) ? p.kind : null);
   const [of, setOf] = useState<Paid>(purchase ?? p?.purchase ?? null);
@@ -242,9 +267,11 @@ function Fields({
       currency === "EUR" ? amount_cents : text("eur") ? need("eur", "Revisa el importe en euros") : null;
     let mine_cents: number | null = null;
     if (shared && !arrived) {
-      mine_cents = cents(text("mine"));
-      if (mine_cents === null) throw new Error("Escribe tu parte en euros");
-      if (eur_cents !== null && mine_cents > eur_cents) throw new Error("Tu parte no puede ser mayor que el total");
+      if (eur_cents === null) throw new Error("Escribe el importe en euros para saber tu parte");
+      mine_cents = partOf(eur_cents, split, rate, mine);
+      if (mine_cents === null)
+        throw new Error(split === "percent" ? "Escribe un porcentaje entre 0 y 100" : "Escribe tu parte en euros");
+      if (mine_cents > eur_cents) throw new Error("Tu parte no puede ser mayor que el total");
     }
     const method = text("card"),
       bankId = accountOfMethod(method),
@@ -295,8 +322,16 @@ function Fields({
   const euros = currency !== "EUR" && (
     <label>
       En euros
-      <input name="eur" inputMode="decimal" autoComplete="off" defaultValue={asText(p?.eur_cents ?? null)} />
-      <span className="meta">Si no lo sabes, déjalo vacío y quedará por revisar.</span>
+      <input
+        name="eur"
+        inputMode="decimal"
+        autoComplete="off"
+        value={inEuros}
+        onChange={e => setInEuros(e.target.value)}
+      />
+      <span className="meta">
+        {shared && !arrived ? "Hace falta para saber tu parte." : "Si no lo sabes, déjalo vacío y quedará por revisar."}
+      </span>
     </label>
   );
   const when = (
@@ -349,10 +384,51 @@ function Fields({
             {arrives ? "Solo una parte es mía" : "Es un gasto compartido"}
           </label>
           {shared && (
-            <label>
-              Tu parte en euros
-              <input name="mine" inputMode="decimal" autoComplete="off" defaultValue={asText(p?.mine_cents ?? null)} />
-            </label>
+            <>
+              <div className="seg way" role="group" aria-label="Tu parte">
+                {SPLITS.map(([s, face, name]) => (
+                  <button
+                    type="button"
+                    key={s}
+                    aria-label={name}
+                    aria-pressed={split === s}
+                    onClick={() => setSplit(s)}
+                  >
+                    {face}
+                  </button>
+                ))}
+              </div>
+              {split === "percent" && (
+                <label>
+                  Tu porcentaje
+                  <input
+                    name="rate"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder="30"
+                    value={rate}
+                    onChange={e => setRate(e.target.value)}
+                  />
+                </label>
+              )}
+              {split === "euros" && (
+                <label>
+                  Tu parte en euros
+                  <input
+                    name="mine"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={mine}
+                    onChange={e => setMine(e.target.value)}
+                  />
+                </label>
+              )}
+              {total !== null && part !== null && part <= total && (
+                <p className="meta" role="status">
+                  {arrives ? "Te tocan" : "Pagas"} <b>{eur(part)}</b> de {eur(total)}
+                </p>
+              )}
+            </>
           )}
         </>
       )}
