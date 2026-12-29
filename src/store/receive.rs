@@ -203,7 +203,11 @@ fn understand(c: &Connection, today: Date, by: Agent, i: &PaymentIn) -> Res<Row>
         p.needs_account = archived(c, card)?;
     }
     if kind.sign() != 0 {
-        p.category = rule.or(bill.then_some(Category::Credito));
+        p.category = if by == Agent::Iphone {
+            i.category.or(rule).or(bill.then_some(Category::Credito))
+        } else {
+            rule.or(bill.then_some(Category::Credito))
+        };
         if p.category.is_none() && matches!(by, Agent::Dot | Agent::Fino) {
             p.proposal = i.category.map(|k| (k, by));
         }
@@ -225,7 +229,18 @@ fn understand(c: &Connection, today: Date, by: Agent, i: &PaymentIn) -> Res<Row>
                 }
             }
         } else {
-            p.account_id = named;
+            let from_card = if kind.received() && named.is_none() && i.account_name.is_none() {
+                match &i.card {
+                    Some(t) => match card_of(c, t)? {
+                        Some(last4) => current_card_account(c, &last4)?,
+                        None => None,
+                    },
+                    None => None,
+                }
+            } else {
+                None
+            };
+            p.account_id = named.or(from_card);
             if kind == Kind::Purchase && !bill && p.category != Some(Category::Credito) {
                 match debit_hint(c, &p, named)? {
                     DebitHint::Clear(id, category) => {
@@ -702,6 +717,17 @@ pub fn from_iphone(body: &[u8]) -> PaymentIn {
         .get("amount")
         .and_then(amount_of)
         .or(note.amount.map(Amount::Text));
+    let kind = field("kind")
+        .and_then(|s| match s.trim().to_ascii_lowercase().as_str() {
+            "purchase" => Some(Kind::Purchase),
+            "income" => Some(Kind::Income),
+            "payback" => Some(Kind::Payback),
+            "refund" => Some(Kind::Refund),
+            _ => None,
+        })
+        .or_else(|| note.refund.then_some(Kind::Refund));
+    let category = field("category").and_then(|s| Category::parse(&s.trim().to_ascii_lowercase()));
+    let account_name = field("account").map(|s| s.trim().to_string());
     PaymentIn {
         source,
         external_id: field("id"),
@@ -712,9 +738,9 @@ pub fn from_iphone(body: &[u8]) -> PaymentIn {
         currency: None,
         eur_cents: None,
         card: field("card").or(note.card),
-        account_name: None,
-        kind: note.refund.then_some(Kind::Refund),
-        category: None,
+        account_name,
+        kind,
+        category,
         raw,
         item: 1,
         purchase: None,
