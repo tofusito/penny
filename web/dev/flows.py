@@ -600,6 +600,30 @@ with sync_playwright() as p:
         sheet.locator("input[name=amount]").fill("50"); sheet.get_by_role("button", name="Añadir cobro").click(); settle(page)
         check("never more than what is left", "más de lo que queda" in sheet.inner_text()); page.keyboard.press("Escape"); settle(page)
 
+        # Editing the purchase, their part is added to it: the purchase stays
+        row.click(); sheet.get_by_role("button", name="Editar").click(); settle(page)
+        sheet.get_by_role("button", name="Ha entrado").click(); sheet.get_by_role("radio", name="Me pagan su parte").click(); settle(page)
+        check("their part never replaces the purchase", sheet.locator("h2").inner_text() == "Añadir cobro" and sheet.locator(".chosen").inner_text().startswith("Trenes del Valle"), sheet.inner_text())
+        page.keyboard.press("Escape"); settle(page)
+
+        # Deleting a purchase that was paid back asks about that money, and undoing brings back both
+        was = month(page); paid = page.locator(".row", has_text="Persona Inventada")
+        def delete(how):
+            row.click(); sheet.get_by_role("button", name="Borrar").click(); settle(page)
+            sheet.get_by_role("button", name=how).click(); settle(page)
+        row.click(); sheet.get_by_role("button", name="Borrar").click(); settle(page)
+        check("it says what was paid back", "Te han pagado 20,00" in sheet.inner_text().replace("\xa0", " "), sheet.inner_text())
+        sheet.get_by_role("button", name="Cancelar").click(); page.keyboard.press("Escape"); settle(page)
+        check("nothing goes until it is answered", month(page) == was)
+        delete("Borrar compra y cobro")
+        check("both go", paid.count() == 0 and was["spent_cents"] - month(page)["spent_cents"] == 4280 and month(page)["review_count"] == was["review_count"], toast(page))
+        page.get_by_role("button", name="Deshacer").click(); settle(page)
+        check("and both come back", paid.count() == 1 and month(page)["spent_cents"] == was["spent_cents"])
+        delete("Solo la compra")
+        check("or the money waits for another purchase", "queda por revisar" in toast(page) and month(page)["review_count"] == was["review_count"] + 1, toast(page))
+        page.get_by_role("button", name="Deshacer").click(); settle(page)
+        check("until the purchase returns", month(page)["review_count"] == was["review_count"])
+
         # A sale: apart from the spending, and it adds to what is left
         page.goto(base + "/#/mes"); settle(page); was = month(page); start("Un ingreso")
         check("no card nor category for income", sheet.locator("select[name=card], select[name=category]").count() == 0)
@@ -668,7 +692,7 @@ with sync_playwright() as p:
         check("closing it returns to the year", page.url.endswith("#/ano") and not page.locator("dialog").count() and focused(page) != "BODY", (page.url, focused(page)))
         page.get_by_role("link", name=re.compile("Mercado del Puente")).click(); settle(page)
         check("a shop opens its payments", page.get_by_role("searchbox").input_value() == "Mercado del Puente" and all("Mercado del Puente" in t for t in page.locator(".row").all_inner_texts()))
-        page.locator(".tab-ano").click(); settle(page)
+        page.locator(".tab-mes").click(); settle(page); page.locator(".seg").get_by_role("link", name="Año").click(); settle(page)
         page.get_by_role("button", name="Año anterior").click(); settle(page)
         check("the year before loads", str(data["year"] - 1) in page.locator(".years").inner_text() and page.locator("button.strip").count() == 12)
         check("and stops at the first with payments", page.get_by_role("button", name="Año anterior").get_attribute("aria-disabled") == "true")
@@ -1056,7 +1080,9 @@ with sync_playwright() as p:
             tabs = page.evaluate("""() => [...document.querySelectorAll('.nav a, .nav button')].filter(e => e.offsetParent && e.offsetWidth)
               .map(e => { const r = e.getBoundingClientRect(); return [e.getAttribute('aria-label') || e.textContent.trim(), r.left, r.right, r.width, r.height] })""")
             names = " ".join(t[0] for t in tabs)
-            check(f"{width} the bar keeps every destination", all(n in names for n in ("Mes", "Casa", "Año", "Añadir pago", "Inversiones", "Ahorro")), names)
+            check(f"{width} the bar keeps every destination", all(n in names for n in ("Mes", "Casa", "Añadir pago", "Inversiones", "Ahorro")) and len(tabs) == 5, names)
+            add = next(t for t in tabs if t[0] == "Añadir pago")
+            check(f"{width} the round button stays in the middle", abs((add[1] + add[2]) / 2 - width / 2) <= 2, add)
             by_x = sorted(tabs, key=lambda t: t[1])
             check(f"{width} targets of 44px that do not overlap", all(t[3] >= 44 and t[4] >= 44 for t in tabs) and all(a[2] <= b[1] + .5 for a, b in zip(by_x, by_x[1:])) and by_x[0][1] >= 0 and by_x[-1][2] <= width, by_x)
             ctx.close()

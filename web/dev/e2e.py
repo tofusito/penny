@@ -101,7 +101,7 @@ with sync_playwright() as p:
         page.wait_for_timeout(500)
         page.locator("dialog").get_by_role("button", name="Añadir pago").click()
         page.wait_for_timeout(2600)
-        page.locator(".tab-ano").click()
+        page.locator(".seg").get_by_role("link", name="Año").click()
         page.wait_for_timeout(1800)
         page.locator("a.spend.c-super").click()
         page.wait_for_timeout(1800)

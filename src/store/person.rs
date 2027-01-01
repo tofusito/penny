@@ -169,15 +169,52 @@ pub fn update(c: &mut Connection, id: i64, e: &PaymentEdit) -> Res<()> {
 }
 
 /// Deleting is soft, so a retry from the source does not bring the payment back.
-pub fn set_deleted(c: &mut Connection, id: i64, deleted: bool) -> Res<()> {
+/// `paybacks`: what others paid back of this purchase goes too. Answers which ones went, to undo exactly that.
+pub fn delete(c: &mut Connection, id: i64, paybacks: bool) -> Res<Vec<i64>> {
     let tx = write(c)?;
-    let mut p = get(&tx, id)?
+    flag(&tx, id, true)?;
+    let mut gone = Vec::new();
+    if paybacks {
+        for p in select(&tx, "WHERE deleted=0 AND merged_into IS NULL", [])? {
+            if pays_back(&tx, &p, id)? {
+                flag(&tx, p.id, true)?;
+                gone.push(p.id);
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(gone)
+}
+
+/// Undoes `delete`, with the paybacks that went along.
+pub fn restore(c: &mut Connection, id: i64, paybacks: &[i64]) -> Res<()> {
+    let tx = write(c)?;
+    flag(&tx, id, false)?;
+    for &back in paybacks {
+        let p = get(&tx, back)?.ok_or_else(|| Error::missing("Ese pago no existe."))?;
+        if !pays_back(&tx, &p, id)? {
+            return Err(Error::bad("Ese cobro no es de esa compra."));
+        }
+        flag(&tx, back, false)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn flag(c: &Connection, id: i64, deleted: bool) -> Res<()> {
+    let mut p = get(c, id)?
         .filter(|p| p.merged_into.is_none())
         .ok_or_else(|| Error::missing("Ese pago no existe."))?;
     p.deleted = deleted;
-    save(&tx, &p)?;
-    tx.commit()?;
-    Ok(())
+    save(c, &p)
+}
+
+/// Whether it names this purchase, deleted or not.
+fn pays_back(c: &Connection, p: &Row, purchase: i64) -> Res<bool> {
+    Ok(match p.for_payment {
+        Some(of) if p.kind == Kind::Payback => follow(c, of)? == purchase,
+        _ => false,
+    })
 }
 
 /// Takes back "not mine": the payment counts again, or waits for what it still had open.

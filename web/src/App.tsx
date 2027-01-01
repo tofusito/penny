@@ -31,9 +31,10 @@ type View = keyof typeof VIEWS;
 /** Addresses from earlier versions. */
 const MOVED: Record<string, View> = { inicio: "mes", gastos: "mes", patrimonio: "ahorro" };
 const spending = (v: View): v is SpendingView => SPENDING.some(([x]) => x === v);
-/** Places in the menu: the three month views share one. */
-const PLACES: View[] = ["mes", "nomina", "casa", "ano", "inversiones", "ahorro", "revisar", "ajustes"];
-const place = (v: View) => PLACES.indexOf(spending(v) ? "mes" : v);
+/** The month views and the year: tabs of one place in the menu. */
+const tabbed = (v: View) => spending(v) || v === "ano";
+const PLACES: View[] = ["mes", "nomina", "casa", "inversiones", "ahorro", "revisar", "ajustes"];
+const place = (v: View) => PLACES.indexOf(tabbed(v) ? "mes" : v);
 /** Views whose second part is a layer over them, not another page. */
 const layered = (v: View) => v === "mes" || v === "bolsillos" || v === "ano";
 const route = () => {
@@ -160,8 +161,8 @@ export function App() {
     document.title = `${VIEWS[at.view]} | ${BRAND}`;
     // A layer that opens or closes looks after its own focus, and another payroll month keeps its place.
     if (from === at || (from.view === at.view && (layered(at.view) || at.view === "nomina"))) return;
-    // The three month tabs share the wallet: it stays as far away as it was.
-    const tabs = spending(from.view) && spending(at.view);
+    // These tabs share the wallet: it stays as far away as it was.
+    const tabs = tabbed(from.view) && tabbed(at.view);
     scrollTo(0, tabs ? Math.min(scrollY, 328) : 0);
     document.querySelector(".board")?.scrollTo(0, 0);
     document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true });
@@ -367,10 +368,9 @@ function Nav({
   return (
     <nav aria-label="Secciones" className="nav">
       <span ref={mark} className="nav-mark" aria-hidden="true" />
-      {link("mes", "month", "Mes", spending(view))}
+      {link("mes", "month", "Mes", tabbed(view))}
       {link("nomina", "pay", "Nómina")}
       {link("casa", "house", "Casa")}
-      {link("ano", "year", "Año")}
       <button className="add" aria-label="Añadir pago" onClick={onAdd}>
         <Icon of="plus" />
       </button>

@@ -39,6 +39,7 @@ export function Editor({
   purchase,
   bill,
   charge,
+  onPaid,
   onClose,
 }: {
   ctx: Ctx;
@@ -47,6 +48,8 @@ export function Editor({
   /** A credit card whose monthly bill is being written. */
   bill?: { last4: string; name: string };
   charge?: DirectCharge;
+  /** Editing a purchase, "Me pagan su parte" adds that money instead of turning the purchase into it. */
+  onPaid?: () => void;
   onClose: () => void;
 }) {
   const settings = useLoad(ctx, "settings", () => api<Settings>("GET", "/settings"));
@@ -67,7 +70,7 @@ export function Editor({
       ) : settings.data || charge ? (
         <Fields
           {...{ ctx, p, purchase, bill, charge, arrives, setArrives, amount, setAmount }}
-          {...{ currency, setCurrency, form, quick, onClose }}
+          {...{ currency, setCurrency, form, quick, onPaid, onClose }}
           cards={settings.data?.cards ?? []}
         />
       ) : settings.error ? (
@@ -195,6 +198,7 @@ type FieldsProps = Amounts & {
   form: string;
   quick: boolean;
   cards: Card[];
+  onPaid?: () => void;
   onClose: () => void;
 };
 function Fields({
@@ -212,6 +216,7 @@ function Fields({
   form,
   quick,
   cards,
+  onPaid,
   onClose,
 }: FieldsProps) {
   const [more, setMore] = useState(false);
@@ -463,7 +468,12 @@ function Fields({
           <legend>¿Qué es?</legend>
           {IN.map(([k, name, does]) => (
             <label key={k} className="option">
-              <input type="radio" name="into" checked={into === k} onChange={() => setInto(k)} />
+              <input
+                type="radio"
+                name="into"
+                checked={into === k}
+                onChange={() => (k === "payback" && onPaid ? onPaid() : setInto(k))}
+              />
               <span>
                 <b>{name}</b>
                 <span className="meta">{does}</span>
@@ -515,6 +525,7 @@ function Fields({
                 cents={currency === "EUR" ? cents(amount) : null}
                 chosen={of}
                 keep={p?.purchase?.id}
+                self={p?.id}
                 onPick={setOf}
               />
             )}

@@ -1,4 +1,6 @@
-# Contract v15
+# Contract v16
+
+v16 (2027-01-01): a purchase can be deleted and restored together with its paybacks. The database stays at version 5.
 
 v15 (2026-12-27): separate categories for eating out and going for a drink. The database stays at version 5.
 
@@ -152,8 +154,8 @@ Dot and FINO may read the same mailbox, so the key belongs to the message, never
 | `POST /api/payments` | `PaymentEdit` → 201 `{id}` |
 | `GET /api/payments/{id}` | → `Payment`; 404 if the list would not show it |
 | `PUT /api/payments/{id}` | `PaymentEdit` → 204. Saving clears the issues it answers |
-| `DELETE /api/payments/{id}` | → 204. Soft: a retry does not bring it back |
-| `POST /api/payments/{id}/restore` | → 204 (undo) |
+| `DELETE /api/payments/{id}` | → 204. Soft: a retry does not bring it back. With `?paybacks=all`, what was paid back of that purchase goes too → `{paybacks: id[]}` |
+| `POST /api/payments/{id}/restore?paybacks=` | → 204 (undo). `paybacks`: the ids that went along, separated by commas; 400 if one is not of that purchase |
 | `POST /api/payments/{id}/mine` | → 204. Takes back "not mine": it counts again, or waits for what it still had open |
 | `GET /api/review` | → `Payment[]` with open issues, newest first |
 | `POST /api/payments/{id}/resolve` | `Resolution` → 204; 409 if already resolved |

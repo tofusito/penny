@@ -371,7 +371,7 @@
   .bubble-name {
     font-size: 10.5px;
   }
-  /* Six places and the round button at 320: less margin, the same 12px labels. */
+  /* Four places and the round button at 320: less margin, the same 12px labels. */
   .nav {
     left: calc(8px + var(--safe-l));
     right: calc(8px + var(--safe-r));

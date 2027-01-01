@@ -125,6 +125,44 @@ async fn a_payback_needs_a_purchase_that_is_there() {
 }
 
 #[tokio::test]
+async fn a_purchase_can_go_with_its_paybacks_and_come_back() {
+    let t = ready().await;
+    let a = add(&t, edit("Tienda Ficticia", 5000, "2026-12-01")).await;
+    let other = add(&t, edit("Otra Tienda", 3000, "2026-12-01")).await;
+    let old = add(&t, payback(&a, 500)).await;
+    t.ok("DELETE", &format!("/api/payments/{old}"), Value::Null)
+        .await;
+    let back = add(&t, payback(&a, 1000)).await;
+    let apart = add(&t, payback(&other, 1000)).await;
+    assert_eq!(spent(&t, "2026-12").await, 6000);
+
+    let gone = t
+        .ok(
+            "DELETE",
+            &format!("/api/payments/{a}?paybacks=all"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(gone["paybacks"], json!([back]), "only its own, still there");
+    assert_eq!(spent(&t, "2026-12").await, 2000);
+    assert_eq!(
+        t.get("/api/review").await,
+        json!([]),
+        "nothing is left loose"
+    );
+
+    // Somebody else's payback cannot come along, and then nothing changes.
+    let undo = |ids: String| format!("/api/payments/{a}/restore?paybacks={ids}");
+    for ids in [format!("{back},{apart}"), "x".into()] {
+        assert_eq!(status(&t, "POST", &undo(ids), Value::Null).await, BAD);
+    }
+    assert_eq!(spent(&t, "2026-12").await, 2000);
+    t.ok("POST", &undo(back.to_string()), Value::Null).await;
+    assert_eq!(spent(&t, "2026-12").await, 6000);
+    assert_eq!(one(&t, &a).await["back_cents"], 1000);
+}
+
+#[tokio::test]
 async fn income_is_apart_and_adds_to_what_is_left() {
     let t = ready().await;
     add(&t, edit("Tienda Ficticia", 5000, "2026-12-01")).await;

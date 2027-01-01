@@ -49,6 +49,16 @@ export const SPENDING = [
   ["bolsillos", "Categorías"],
   ["historial", "Pagos"],
 ] as const;
+/** The same tabs on the month and on the year. */
+export const SpendingTabs = ({ view }: { view: SpendingView | "ano" }) => (
+  <nav className="seg" aria-label="Vistas de tus gastos">
+    {[...SPENDING, ["ano", "Año"] as const].map(([v, label]) => (
+      <a key={v} href={"#/" + v} aria-current={view === v ? "page" : undefined}>
+        {label}
+      </a>
+    ))}
+  </nav>
+);
 export type SpendingView = (typeof SPENDING)[number][0];
 const TITLE: Record<SpendingView, string> = { mes: "Tu mes", bolsillos: "Categorías", historial: "Pagos" };
 const DETAIL = "month-payment-detail";
@@ -144,13 +154,7 @@ export function Spending({ ctx, view, sub, back, month, setMonth, setOpen }: Pro
         )
       }
     >
-      <nav className="seg" aria-label="Vistas del mes">
-        {SPENDING.map(([v, label]) => (
-          <a key={v} href={"#/" + v} aria-current={view === v ? "page" : undefined}>
-            {label}
-          </a>
-        ))}
-      </nav>
+      <SpendingTabs view={view} />
       {view === "historial" ? (
         <History key={sub ?? ""} ctx={ctx} search={sub ?? ""} setOpen={setOpen} />
       ) : (

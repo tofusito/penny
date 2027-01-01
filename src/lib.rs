@@ -160,12 +160,26 @@ async fn update(State(a): S, Id(id): Id, Data(e): Data<PaymentEdit>) -> Res<Stat
     store::update(&mut a.db(), id, &e)?;
     Ok(StatusCode::NO_CONTENT)
 }
-async fn remove(State(a): S, Id(id): Id) -> Res<StatusCode> {
-    store::set_deleted(&mut a.db(), id, true)?;
-    Ok(StatusCode::NO_CONTENT)
+#[derive(Deserialize)]
+struct With {
+    /// Ids separated by commas when restoring; anything when deleting.
+    paybacks: Option<String>,
 }
-async fn restore(State(a): S, Id(id): Id) -> Res<StatusCode> {
-    store::set_deleted(&mut a.db(), id, false)?;
+async fn remove(State(a): S, Id(id): Id, Query(with): Query<With>) -> Res<Response> {
+    let gone = store::delete(&mut a.db(), id, with.paybacks.is_some())?;
+    Ok(match with.paybacks {
+        Some(_) => Json(json!({ "paybacks": gone })).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    })
+}
+async fn restore(State(a): S, Id(id): Id, Query(with): Query<With>) -> Res<StatusCode> {
+    let paybacks = with
+        .paybacks
+        .iter()
+        .flat_map(|ids| ids.split(',').filter(|x| !x.is_empty()))
+        .map(|x| x.parse().map_err(|_| invalid()))
+        .collect::<Res<Vec<i64>>>()?;
+    store::restore(&mut a.db(), id, &paybacks)?;
     Ok(StatusCode::NO_CONTENT)
 }
 async fn mine(State(a): S, Id(id): Id) -> Res<StatusCode> {

@@ -10,12 +10,13 @@ export type Paid = Payment["purchase"];
 const line = (p: { occurred_at: string; eur_cents: number | null }) =>
   `${dayTitle(p.occurred_at)}, ${eur(p.eur_cents ?? 0)}`;
 
-/** Finds the purchase somebody pays back: only those that still have room for the amount, newest first. `keep`: the one it already has. */
+/** Finds the purchase somebody pays back: only those that still have room for the amount, newest first. `keep`: the one it already has. `self`: what is being edited, which cannot pay itself. */
 export function PurchasePicker({
   ctx,
   cents,
   chosen,
   keep,
+  self,
   shut,
   onPick,
 }: {
@@ -23,6 +24,7 @@ export function PurchasePicker({
   cents: number | null;
   chosen: Paid;
   keep?: number;
+  self?: number;
   shut?: boolean;
   onPick: (p: Paid) => void;
 }) {
@@ -50,7 +52,10 @@ export function PurchasePicker({
     );
   const fit =
     data?.items.filter(
-      p => p.eur_cents !== null && (p.id === keep || p.eur_cents - p.back_cents >= Math.max(1, cents ?? 0)),
+      p =>
+        p.id !== self &&
+        p.eur_cents !== null &&
+        (p.id === keep || p.eur_cents - p.back_cents >= Math.max(1, cents ?? 0)),
     ) ?? [];
   return (
     <div className="finder" role="group" aria-labelledby={label}>

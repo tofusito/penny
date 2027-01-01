@@ -283,11 +283,15 @@ function route(s, method, url, body) {
     const p = find(m[1]); if (!p) return miss;
     if (method === "GET") return [200, derive(p, s)];
     if (method === "PUT") { const bad = save(s, p, body); return bad ? [400, { error: bad }] : [204]; }
-    s.deleted.set(p.id, p); s.payments.splice(s.payments.indexOf(p), 1); return [204];
+    const gone = q.has("paybacks") ? s.payments.filter(x => x.kind === "payback" && x.for_payment === p.id) : [];
+    for (const x of [p, ...gone]) { s.deleted.set(x.id, x); s.payments.splice(s.payments.indexOf(x), 1); }
+    return q.has("paybacks") ? [200, { paybacks: gone.map(x => x.id) }] : [204];
   }
   if ((m = path.match(/^\/payments\/(\d+)\/restore$/))) {
     const p = s.deleted.get(+m[1]); if (!p) return miss;
-    s.deleted.delete(p.id); s.payments.push(p); return [204];
+    const ids = (q.get("paybacks") ?? "").split(",").filter(Boolean);
+    for (const x of [p, ...ids.map(i => s.deleted.get(+i)).filter(Boolean)]) { s.deleted.delete(x.id); s.payments.push(x); }
+    return [204];
   }
   if ((m = path.match(/^\/payments\/(\d+)\/mine$/))) {
     const p = find(m[1]); if (!p) return miss;

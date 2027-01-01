@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { Art, Icon } from "../art";
 import type { Account, DirectDebit, Payment } from "../contract";
@@ -82,6 +82,9 @@ export function Row({
   );
 }
 
+/** Somebody can still pay the person a part of it. */
+const canBePaid = (p: Payment) => p.kind === "purchase" && p.counts && p.eur_cents! > p.back_cents;
+
 export type DirectCharge = { account: Account; debit?: DirectDebit };
 
 export type Opened =
@@ -107,6 +110,9 @@ export function PaymentSheet({
         purchase={open.mode === "new" ? open.purchase : undefined}
         bill={open.mode === "new" ? open.bill : undefined}
         charge={open.mode === "new" ? open.charge : undefined}
+        onPaid={
+          open.mode === "edit" && canBePaid(open.p) ? () => setOpen({ mode: "new", purchase: open.p }) : undefined
+        }
         onClose={close}
       />
     );
@@ -168,13 +174,23 @@ export function PaymentPanel({ id, ctx, p, setOpen, onClose }: DetailProps & { i
 
 function PaymentDetails({ ctx, p, setOpen, onClose }: DetailProps) {
   const [busy, once] = useOnce();
+  const [asking, setAsking] = useState(false);
   const why = whyNot(p);
-  const remove = () =>
+  /** A purchase somebody has paid back: its money goes with it or stays to be reviewed. */
+  const paid = p.kind === "purchase" && p.back_cents > 0;
+  const remove = (along: boolean) =>
     once(async () => {
       try {
-        await api("DELETE", `/payments/${p.id}`);
+        const gone = await api<{ paybacks: number[] } | undefined>(
+          "DELETE",
+          `/payments/${p.id}${along ? "?paybacks=all" : ""}`,
+        );
+        const back = gone?.paybacks.length ? `?paybacks=${gone.paybacks.join()}` : "";
         onClose(true);
-        ctx.changed({ text: `Borrado: ${merchantName(p)}`, undo: () => api("POST", `/payments/${p.id}/restore`) });
+        ctx.changed({
+          text: `Borrado: ${merchantName(p)}${along ? " y su cobro" : paid ? ". El cobro queda por revisar" : ""}`,
+          undo: () => api("POST", `/payments/${p.id}/restore${back}`),
+        });
       } catch (e) {
         ctx.say({ text: ctx.fail(e), bad: true });
       }
@@ -295,24 +311,44 @@ function PaymentDetails({ ctx, p, setOpen, onClose }: DetailProps) {
           </ul>
         </details>
       )}
-      <div className="actions">
-        <button className="btn pri" onClick={() => setOpen({ mode: "edit", p })}>
-          Editar
-        </button>
-        <button className="btn danger" aria-disabled={busy} onClick={remove}>
-          Borrar
-        </button>
-        {p.kind === "purchase" && p.counts && p.eur_cents! > p.back_cents && (
-          <button className="btn" onClick={() => setOpen({ mode: "new", purchase: p })}>
-            Me pagan su parte
+      {asking ? (
+        <div className="stack" role="group" aria-label="Borrar la compra">
+          <p className="notice">
+            Te han pagado {eur(p.back_cents)} de esta compra. Si borras solo la compra, ese cobro queda por revisar para
+            que elijas otra.
+          </p>
+          <div className="actions">
+            <button className="btn danger" aria-disabled={busy} onClick={() => remove(true)}>
+              Borrar compra y cobro
+            </button>
+            <button className="btn danger" aria-disabled={busy} onClick={() => remove(false)}>
+              Solo la compra
+            </button>
+            <button className="btn" autoFocus onClick={() => setAsking(false)}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="actions">
+          <button className="btn pri" onClick={() => setOpen({ mode: "edit", p })}>
+            Editar
           </button>
-        )}
-        {p.excluded === "person" && (
-          <button className="btn" aria-disabled={busy} onClick={mine}>
-            Sí es mío
+          <button className="btn danger" aria-disabled={busy} onClick={() => (paid ? setAsking(true) : remove(false))}>
+            Borrar
           </button>
-        )}
-      </div>
+          {canBePaid(p) && (
+            <button className="btn" onClick={() => setOpen({ mode: "new", purchase: p })}>
+              Me pagan su parte
+            </button>
+          )}
+          {p.excluded === "person" && (
+            <button className="btn" aria-disabled={busy} onClick={mine}>
+              Sí es mío
+            </button>
+          )}
+        </div>
+      )}
     </>
   );
 }
