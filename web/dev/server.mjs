@@ -135,7 +135,7 @@ function rule(s, merchant, category) {
   if (old) old.category = category; else s.rules.push({ id: Date.now(), merchant, category });
 }
 
-const nowStamp = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid", dateStyle: "short", timeStyle: "medium" }).format(new Date()).replace(" ", "T");
+const nowStamp = () => today + "T" + new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid", timeStyle: "medium" }).format(new Date());
 function account(s, a) {
   if (a.investment) {
     const { id, name, group, closed, investment: v, value: worth } = a;

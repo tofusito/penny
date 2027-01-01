@@ -3,7 +3,8 @@
 const CATS = ["casa", "super", "transporte", "ocio", "compras", "salud", "viajes", "otros", "fuera", "moto", "suscripciones", "ropa", "tecnologia", "deporte", "cuidado", "regalos", "formacion", "mascota", "seguros"];
 const SHOPS = ["Recibo del piso", "Mercado del Puente", "Tranvía municipal", "Teatro Corral", "Zapatería Lis", "Óptica Sur", "Hostal Mirador", "Kiosco Plaza", "Mesón La Parra", "Taller Dos Ruedas", "Música al día", "Modas Alba", "Electrónica Sol", "Club de Remo", "Peluquería Nube", "Floristería Iris", "Academia Delta", "Clínica Bigotes", "Seguros Marea"];
 const PRICES = [9500, 14200, 3100, 2800, 4600, 1900, 7300, 900, 5200, 2400, 1099, 3900, 2900, 2500, 1600, 2200, 1500, 1200, 1800];
-export const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid" }).format(new Date());
+/** The real day, or APP_TODAY so the checks do not depend on the calendar. */
+export const today = process.env.APP_TODAY || new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid" }).format(new Date());
 export const shift = (ym, n) => { const t = +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1 + n; return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, "0")}`; };
 const now = today.slice(0, 7);
 const day = (back, hm = "") => { const d = new Date(Date.parse(today) - back * 864e5).toISOString().slice(0, 10); return hm ? `${d}T${hm}:00` : d; };

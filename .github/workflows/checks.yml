@@ -63,6 +63,7 @@ jobs:
         with: { name: built, path: built }
       - run: pip install -q -r web/dev/requirements.txt && playwright install --with-deps --only-shell chromium
       - if: matrix.flows
+        env: { APP_TODAY: "2026-12-22" }
         run: |
           cp -r built/web web/dist
           node web/dev/server.mjs --port 4300 > server.log 2>&1 &

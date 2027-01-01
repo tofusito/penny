@@ -1,9 +1,9 @@
 """The whole app in a browser against the real server, loaded with tests/demo.py. Made-up data only.
-The server runs with APP_DEV=1 and the demo keys:  python e2e.py http://127.0.0.1:PORT OUT_DIR [shots|shots-light|shots-dark|flows|networth]
+The server runs with APP_DEV=1, APP_TODAY=2026-12-22 and the demo keys; give this script the same APP_TODAY:  python e2e.py http://127.0.0.1:PORT OUT_DIR [shots|shots-light|shots-dark|flows|networth]
 Without a part, shots and flows run. Each part needs its own empty server, so they can run at the same time.
 "networth" creates its own accounts through the API (also works against dev/server.mjs --scenario vacio).
 Cases that need a price (trade, split, doubtful price) are in flows.py, where the price is made up."""
-import json, pathlib, re, subprocess, sys, urllib.request
+import json, os, pathlib, re, subprocess, sys, urllib.request
 from playwright.sync_api import sync_playwright
 
 base, out = sys.argv[1], pathlib.Path(sys.argv[2])
@@ -30,6 +30,9 @@ def euros(c):
 if part != "networth":
     subprocess.run([sys.executable, "-I", str(root / "tests/demo.py"), base], check=True)
 NOW = "2026-12"
+# The browser lives on the server's day, at the real time. Timers are not touched.
+DAY = """(() => { const Real = Date, now = Real.now(), off = Real.parse("%s") - (now - now %% 864e5);
+  window.Date = class extends Real { constructor(...a) { a.length ? super(...a) : super(Real.now() + off); } static now() { return Real.now() + off; } }; })()""" % os.environ.get("APP_TODAY")
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -38,6 +41,8 @@ with sync_playwright() as p:
         phone = width < 600
         ctx = browser.new_context(viewport={"width": width, "height": 844 if phone else 900}, device_scale_factor=2 if phone else 1,
                                   is_mobile=phone, has_touch=phone, color_scheme=theme, locale="es-ES", timezone_id="Europe/Madrid", **kw)
+        if os.environ.get("APP_TODAY"):
+            ctx.add_init_script(DAY)
         page = ctx.new_page()
         page.set_default_timeout(6000)
         waiting[page] = set()

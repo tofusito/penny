@@ -1,7 +1,7 @@
 """Keyboard walkthrough and user flows against dev/server.mjs, made-up data only.
 Run with the server up: python -I dev/flows.py http://127.0.0.1:PORT [start|questions|review|hidden|rest|received|payroll|cobro|bill|balance|blockers|house|default|consumir|methods|personal-month|month-selection]
 The parts can run at the same time, each with its own server."""
-import sys, re
+import os, re, sys
 from playwright.sync_api import sync_playwright
 
 base = sys.argv[1]
@@ -18,11 +18,17 @@ def focused(page):
 def outline(page):
     return page.evaluate("() => { const s = getComputedStyle(document.activeElement); return s.outlineStyle + ' ' + s.outlineWidth; }")
 
+# The browser lives on the server's day, at the real time. Timers are not touched.
+DAY = """(() => { const Real = Date, now = Real.now(), off = Real.parse("%s") - (now - now %% 864e5);
+  window.Date = class extends Real { constructor(...a) { a.length ? super(...a) : super(Real.now() + off); } static now() { return Real.now() + off; } }; })()""" % os.environ.get("APP_TODAY")
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
 
     def open_page(path, width=390, expected=False, **kw):
         ctx = browser.new_context(viewport={"width": width, "height": 844}, locale="es-ES", timezone_id="Europe/Madrid", **kw)
+        if os.environ.get("APP_TODAY"):
+            ctx.add_init_script(DAY)
         page = ctx.new_page(); page.set_default_timeout(5000)
         page.on("console", lambda m: m.type in ("error", "warning") and not (expected and "Failed to load resource" in m.text) and problems.append(f"{path} console: {m.text}"))
         page.on("pageerror", lambda e: problems.append(f"{path} pageerror: {e}"))
